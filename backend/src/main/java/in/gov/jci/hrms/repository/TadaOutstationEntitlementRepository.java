@@ -1,0 +1,2 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.TadaOutstationEntitlement; import org.springframework.data.jpa.repository.JpaRepository; import java.util.*;
+public interface TadaOutstationEntitlementRepository extends JpaRepository<TadaOutstationEntitlement,Long>{ List<TadaOutstationEntitlement> findByPolicy_IdAndGradeScale_IdAndCityCategoryAndActiveTrue(Long policyId,Long gradeScaleId,String cityCategory); List<TadaOutstationEntitlement> findByPolicy_Id(Long policyId); }

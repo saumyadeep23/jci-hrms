@@ -1,0 +1,131 @@
+-------------------------------------------------------------------------------
+Test set: in.gov.jci.hrms.controller.PersonalFileLifecycleIT
+-------------------------------------------------------------------------------
+Tests run: 13, Failures: 10, Errors: 0, Skipped: 0, Time elapsed: 38.95 s <<< FAILURE! -- in in.gov.jci.hrms.controller.PersonalFileLifecycleIT
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.employeeCannotVerifyOrRejectOwnDocument_evenWithAVerifyGrant -- Time elapsed: 0.665 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.pendingReplacement(PersonalFileLifecycleIT.java:169)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.employeeCannotVerifyOrRejectOwnDocument_evenWithAVerifyGrant(PersonalFileLifecycleIT.java:291)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.storageFailureDuringReplacement_leavesNoOrphanedVersion_andV1Current -- Time elapsed: 0.258 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.storageFailureDuringReplacement_leavesNoOrphanedVersion_andV1Current(PersonalFileLifecycleIT.java:367)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.concurrentVerifyAndReject_ofTheSameReplacement_oneWins_neverTwoCurrent -- Time elapsed: 0.240 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.pendingReplacement(PersonalFileLifecycleIT.java:169)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.concurrentVerifyAndReject_ofTheSameReplacement_oneWins_neverTwoCurrent(PersonalFileLifecycleIT.java:307)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.fullReplacementLifecycle_overHttp_verifySupersedes_rejectPreservesV1_historyIsOrdered -- Time elapsed: 0.214 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.fullReplacementLifecycle_overHttp_verifySupersedes_rejectPreservesV1_historyIsOrdered(PersonalFileLifecycleIT.java:180)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.failureAfterSupersessionAndPromotion_rollsBackEverything_v1StaysCurrent_noHalfSupersededChain -- Time elapsed: 0.204 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.pendingReplacement(PersonalFileLifecycleIT.java:169)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.failureAfterSupersessionAndPromotion_rollsBackEverything_v1StaysCurrent_noHalfSupersededChain(PersonalFileLifecycleIT.java:350)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.concurrentReplacementUploads_createExactlyOnePendingVersion -- Time elapsed: 0.175 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.concurrentReplacementUploads_createExactlyOnePendingVersion(PersonalFileLifecycleIT.java:336)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.crossEmployee_outOfScope_regionFailClosed_andSystemAdmin_areDenied_onEveryP2Endpoint -- Time elapsed: 0.198 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.pendingReplacement(PersonalFileLifecycleIT.java:169)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.crossEmployee_outOfScope_regionFailClosed_andSystemAdmin_areDenied_onEveryP2Endpoint(PersonalFileLifecycleIT.java:258)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.historicalPreviewAndDownload_reapplyPolicy_andEachVersionIsItsOwnEncryptedObject -- Time elapsed: 0.190 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.pendingReplacement(PersonalFileLifecycleIT.java:169)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.historicalPreviewAndDownload_reapplyPolicy_andEachVersionIsItsOwnEncryptedObject(PersonalFileLifecycleIT.java:235)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.auditRecordsCarryActorAndSubject_forReplacementVerifyAndSupersession -- Time elapsed: 0.200 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.pendingReplacement(PersonalFileLifecycleIT.java:169)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.auditRecordsCarryActorAndSubject_forReplacementVerifyAndSupersession(PersonalFileLifecycleIT.java:379)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+in.gov.jci.hrms.controller.PersonalFileLifecycleIT.concurrentDoubleVerify_ofTheSameReplacement_oneWins_v1SupersededExactlyOnce -- Time elapsed: 0.170 s <<< FAILURE!
+java.lang.AssertionError: Status expected:<201> but was:<400>
+	at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)
+	at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)
+	at org.springframework.test.web.servlet.result.StatusResultMatchers.lambda$matcher$9(StatusResultMatchers.java:637)
+	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.uploadInitial(PersonalFileLifecycleIT.java:149)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.pendingReplacement(PersonalFileLifecycleIT.java:169)
+	at in.gov.jci.hrms.controller.PersonalFileLifecycleIT.concurrentDoubleVerify_ofTheSameReplacement_oneWins_v1SupersededExactlyOnce(PersonalFileLifecycleIT.java:323)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+

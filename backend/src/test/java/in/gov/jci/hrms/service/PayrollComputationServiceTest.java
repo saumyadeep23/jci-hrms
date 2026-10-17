@@ -17,7 +17,6 @@ import in.gov.jci.hrms.entity.RegularPayFixation;
 import in.gov.jci.hrms.entity.ScaleType;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
-import in.gov.jci.hrms.repository.DailyAttendanceRepository;
 import in.gov.jci.hrms.repository.EmployeeSuperannuationDetailsRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +39,7 @@ import static org.mockito.Mockito.when;
 class PayrollComputationServiceTest {
 
     @Mock
-    private DailyAttendanceRepository dailyAttendanceRepository;
+    private PayrollAttendanceGateway payrollAttendanceGateway;
     @Mock
     private DaRateHistoryRepository daRateHistoryRepository;
     @Mock
@@ -62,7 +61,7 @@ class PayrollComputationServiceTest {
         rateProperties.setHraPercentZ(new BigDecimal("8.00"));
         rateProperties.setTransportAllowanceBase(new BigDecimal("1600.00"));
 
-        payrollComputationService = new PayrollComputationService(dailyAttendanceRepository, daRateHistoryRepository,
+        payrollComputationService = new PayrollComputationService(payrollAttendanceGateway, daRateHistoryRepository,
                 rateProperties, superannuationDetailsRepository, regularPayFixationRepository);
 
         department = new Department("ENG", "Engineering");
@@ -110,15 +109,8 @@ class PayrollComputationServiceTest {
     // ---- computeLopDays ----
 
     @Test
-    void computeLopDays_countsAbsentAsFullDayAndHalfDayAsHalf_ignoresOtherStatuses() {
-        DailyAttendance absent = attendanceOn(LocalDate.of(2026, 8, 1), AttendanceStatus.ABSENT);
-        DailyAttendance halfDay = attendanceOn(LocalDate.of(2026, 8, 2), AttendanceStatus.HALF_DAY);
-        DailyAttendance present = attendanceOn(LocalDate.of(2026, 8, 3), AttendanceStatus.PRESENT);
-        DailyAttendance onLeave = attendanceOn(LocalDate.of(2026, 8, 4), AttendanceStatus.ON_LEAVE);
-
-        when(dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(1L,
-                LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25)))
-                .thenReturn(List.of(absent, halfDay, present, onLeave));
+    void computeLopDays_isTheFinalisedSnapshotsUnpaidDays_notADecisionOfPayroll() {
+        when(payrollAttendanceGateway.lossOfPayDays(1L, LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25))).thenReturn(new BigDecimal("1.5"));
 
         BigDecimal lopDays = payrollComputationService.computeLopDays(1L, LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25));
 
@@ -126,19 +118,12 @@ class PayrollComputationServiceTest {
     }
 
     @Test
-    void computeLopDays_withNoRecords_returnsZero() {
-        when(dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(1L,
-                LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25)))
-                .thenReturn(List.of());
+    void computeLopDays_failsClosedWhenThePeriodIsNotFinalised() {
+        when(payrollAttendanceGateway.lossOfPayDays(1L, LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25)))
+                .thenThrow(new in.gov.jci.hrms.exception.AttendancePeriodNotFinalisedException("payroll attendance period 2026-08 has no finalised attendance snapshot"));
 
-        BigDecimal lopDays = payrollComputationService.computeLopDays(1L, LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25));
-
-        assertThat(lopDays).isEqualByComparingTo("0");
-    }
-
-    private DailyAttendance attendanceOn(LocalDate date, AttendanceStatus status) {
-        Employee employee = employeeWith(null, EmployeeStatus.ACTIVE);
-        return new DailyAttendance(employee, date, status);
+        assertThatThrownBy(() -> payrollComputationService.computeLopDays(1L, LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25)))
+                .hasMessageContaining("ATTENDANCE_PERIOD_NOT_FINALISED");
     }
 
     // ---- computeBasicPay ----
@@ -299,9 +284,8 @@ class PayrollComputationServiceTest {
         PayrollRun run = new PayrollRun(2026, 8, LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25));
 
         when(regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(1L)).thenReturn(Optional.of(fixation));
-        when(dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(1L,
-                LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25)))
-                .thenReturn(List.of());
+        when(payrollAttendanceGateway.lossOfPayDays(1L,
+                LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25))).thenReturn(BigDecimal.ZERO);
         when(daRateHistoryRepository.findTopByScaleTypeAndActiveTrueAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
                 ScaleType.IDA, LocalDate.of(2026, 8, 25)))
                 .thenReturn(Optional.of(new DaRateHistory(ScaleType.IDA, LocalDate.of(2026, 4, 1), new BigDecimal("17.00"), true)));
@@ -330,9 +314,8 @@ class PayrollComputationServiceTest {
         PayrollRun run = new PayrollRun(2026, 8, LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25));
 
         when(regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(1L)).thenReturn(Optional.of(fixation));
-        when(dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(1L,
-                LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25)))
-                .thenReturn(List.of());
+        when(payrollAttendanceGateway.lossOfPayDays(1L,
+                LocalDate.of(2026, 7, 26), LocalDate.of(2026, 8, 25))).thenReturn(BigDecimal.ZERO);
         when(daRateHistoryRepository.findTopByScaleTypeAndActiveTrueAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
                 ScaleType.IDA, LocalDate.of(2026, 8, 25)))
                 .thenReturn(Optional.of(new DaRateHistory(ScaleType.IDA, LocalDate.of(2026, 4, 1), new BigDecimal("17.00"), true)));

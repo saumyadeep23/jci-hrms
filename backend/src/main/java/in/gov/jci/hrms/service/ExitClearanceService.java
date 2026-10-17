@@ -46,6 +46,9 @@ public class ExitClearanceService {
         this.employeeReleaseService = employeeReleaseService;
     }
 
+    private LeaveAdvanceLiabilityService lndLiabilities;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) void setLeaveAdvanceLiabilityService(LeaveAdvanceLiabilityService value) { this.lndLiabilities = value; }
+
     /** Creates the request and provisions all 7 ExitClearanceDepartment items PENDING. */
     @Transactional
     public ExitClearanceRequest initiateExit(Long employeeId, SeparationType separationType, LocalDate targetReleaseDate, String remarks) {
@@ -62,6 +65,8 @@ public class ExitClearanceService {
         for (ExitClearanceDepartment department : ExitClearanceDepartment.values()) {
             clearanceItemRepository.save(new ExitClearanceItem(request, department));
         }
+        // Leave Not Due: an outstanding advance-HPL liability is surfaced as a recovery requirement (PAYROLL_INTEGRATION_PENDING); nothing is erased or paid here
+        if (lndLiabilities != null) lndLiabilities.flagForSeparation(employeeId, request.getId());
 
         return request;
     }
@@ -124,6 +129,14 @@ public class ExitClearanceService {
                     "Clearance request " + clearanceRequestId + " cannot be finalized until all department clearances are CLEARED (current status: " + request.getStatus() + ")");
         }
 
+        if (lndLiabilities != null) {
+            var outstanding = lndLiabilities.flagForSeparation(request.getEmployee().getId(), request.getId());   // also catches a liability created after the exit was initiated
+            if (!outstanding.isEmpty()) {
+                java.math.BigDecimal days = outstanding.stream().map(LeaveAdvanceLiabilityService.OutstandingLnd::outstandingDays).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+                String note = "LND recovery outstanding: " + days.stripTrailingZeros().toPlainString() + " days (PAYROLL_INTEGRATION_PENDING; SEPARATION_HOOK_PENDING_LATER_INTEGRATION for Terminal Settlement)";
+                request.setRemarks(request.getRemarks() == null || request.getRemarks().isBlank() ? note : request.getRemarks() + "; " + note);
+            }
+        }
         request.setStatus(ExitClearanceStatus.RELEASE_ORDER_ISSUED);
         request.setReleaseOrderRefNo(orderRef);
         request.setReleaseOrderDate(releaseDate);

@@ -475,7 +475,8 @@ export function MasterDataConsolePage() {
   const requestedTab = searchParams.get('tab')
   const [tab, setTab] = useState<TabKey>(isTabKey(requestedTab) ? requestedTab : 'departments')
 
-  const visibleTabs = TABS.filter((t) => !('superAdminOnly' in t) || hasRole('SUPER_ADMIN'))
+  const canManageMasterData = hasRole('HR_ADMIN', 'HR_ADMIN_PERS')
+  const visibleTabs = TABS.filter((t) => !('superAdminOnly' in t) || canManageMasterData)
 
   function selectTab(next: TabKey) {
     setTab(next)
@@ -517,8 +518,8 @@ export function MasterDataConsolePage() {
         {tab === 'grade-scales' && <GradeScalesTab />}
         {tab === 'regional-offices' && <RoMasterPage />}
         {tab === 'dpcs' && <DpcMasterPage />}
-        {tab === 'states' && hasRole('SUPER_ADMIN') && <StateMasterPage />}
-        {tab === 'districts' && hasRole('SUPER_ADMIN') && <DistrictMasterPage />}
+        {tab === 'states' && canManageMasterData && <StateMasterPage />}
+        {tab === 'districts' && canManageMasterData && <DistrictMasterPage />}
         {tab === 'shifts' && <ShiftsMasterTab />}
         {tab === 'vendors' && <VendorsPanel />}
       </div>

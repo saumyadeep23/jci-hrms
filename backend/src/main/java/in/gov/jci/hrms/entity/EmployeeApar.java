@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -90,6 +91,17 @@ public class EmployeeApar implements Auditable {
 
     @Column(name = "representation_text")
     private String representationText;
+
+    /**
+     * Not persisted - AparService.initiate() stashes a summary of which of reportingOfficer/
+     * reviewingOfficer/acceptingAuthority were accepted from the PostAuthorityResolver/post-hierarchy
+     * suggestion vs explicitly overridden by HR here, purely so it rides along in the generic
+     * audit_logs CREATE row that AuditableEntityListener records (see auditSnapshot()) - same
+     * pattern as PostMaster.statusChangeRemark. The frozen reportingOfficer/reviewingOfficer/
+     * acceptingAuthority columns themselves are never affected by this note.
+     */
+    @Transient
+    private String authorityDerivationNote;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -210,6 +222,14 @@ public class EmployeeApar implements Auditable {
         this.representationText = representationText;
     }
 
+    public String getAuthorityDerivationNote() {
+        return authorityDerivationNote;
+    }
+
+    public void setAuthorityDerivationNote(String authorityDerivationNote) {
+        this.authorityDerivationNote = authorityDerivationNote;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -249,6 +269,9 @@ public class EmployeeApar implements Auditable {
         snapshot.put("reviewingScore", reviewingScore);
         snapshot.put("finalScore", finalScore);
         snapshot.put("finalGrading", finalGrading);
+        if (authorityDerivationNote != null) {
+            snapshot.put("authorityDerivationNote", authorityDerivationNote);
+        }
         snapshot.put("deletedAt", deletedAt);
         return snapshot;
     }

@@ -46,6 +46,7 @@ public class JciEccsLoanController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_PREPARE')")
     public ResponseEntity<JciEccsLoanResponse> createLoan(@Valid @RequestBody JciEccsLoanCreateRequest request,
                                                             Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);
@@ -60,11 +61,13 @@ public class JciEccsLoanController {
     /** Phase 4 - defaults to ACTIVE-only (the "Active Loans" page's own purpose); pass status=ALL for
      * the full history including CLOSED/RESTRUCTURED rows. */
     @GetMapping
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsLoanResponse> list(@RequestParam(required = false, defaultValue = "ACTIVE") String status) {
         return loanService.list("ALL".equalsIgnoreCase(status) ? null : JciEccsLoanStatus.valueOf(status));
     }
 
     @GetMapping("/{loanId}/schedule")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsLoanScheduleResponse> schedule(@PathVariable Long loanId) {
         return loanService.getSchedule(loanId);
     }
@@ -74,6 +77,7 @@ public class JciEccsLoanController {
      * load, occasionally losing a Postgres deadlock race - always safe to retry, since this call is already
      * idempotent on {@code request.idempotencyKey()}. */
     @PostMapping("/{loanId}/repayments")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_PREPARE')")
     public JciEccsLoanResponse postRepayment(@PathVariable Long loanId, @Valid @RequestBody JciEccsCashRepaymentRequest request,
                                               Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);
@@ -81,12 +85,14 @@ public class JciEccsLoanController {
     }
 
     @PostMapping("/{loanId}/restructure")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_PREPARE')")
     public JciEccsLoanResponse restructure(@PathVariable Long loanId, @Valid @RequestBody JciEccsRestructureRequest request,
                                             Authentication authentication) {
         return restructureService.restructure(loanId, request, SecurityUtils.currentEmployeeId(authentication));
     }
 
     @PostMapping("/{loanId}/top-up")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_PREPARE')")
     public JciEccsLoanResponse topUp(@PathVariable Long loanId, @Valid @RequestBody JciEccsTopUpRequest request,
                                       Authentication authentication) {
         return restructureService.topUp(loanId, request, SecurityUtils.currentEmployeeId(authentication));

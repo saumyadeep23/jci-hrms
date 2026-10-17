@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(CeaClaimController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 class CeaClaimControllerTest {
 
     @Autowired

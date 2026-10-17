@@ -26,4 +26,7 @@ public interface EmployeeCeaClaimRepository extends JpaRepository<EmployeeCeaCla
 
     /** CeaClaimController's officer-facing "History / Log" view - every claim regardless of status, most recent first. */
     List<EmployeeCeaClaim> findAllByOrderByCreatedAtDesc();
+
+    /** Employee Claims & Bill Workspace's payment-ready inbox - every bill-passed claim across all employees, not yet picked up by a payroll batch. */
+    List<EmployeeCeaClaim> findByClaimStatusAndPayrollProcessedFalse(CeaClaimStatus claimStatus);
 }

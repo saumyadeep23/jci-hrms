@@ -3,9 +3,11 @@ import { History } from 'lucide-react'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { formatDate } from '../../lib/date'
-import { serviceBookEventTitle } from '../../lib/serviceBookEvent'
+import { isCorrectionEvent, serviceBookEventTitle } from '../../lib/serviceBookEvent'
+import { LeaveSourceTrace } from '../../components/leave/LeaveSourceTrace'
 import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader } from '../../components/common/ui'
 import type { ServiceBookEventResponse } from '../../types/api'
+import { EsbSixPartServiceBook } from '../../components/esb/EsbSixPartServiceBook'
 
 /** Chronological pill tone per event type - the movement-lifecycle events (TRANSFER_RELEASE/TRANSFER_JOINING/TRANSFER_BENEFIT_EL_CREDIT/PAY_FIXATION) plus PROMOTION get a distinct color; anything else (legacy free-text included) falls back to neutral. */
 function eventTone(eventType: string): 'neutral' | 'success' | 'warning' | 'danger' | 'brand' {
@@ -20,11 +22,15 @@ function eventTone(eventType: string): 'neutral' | 'success' | 'warning' | 'dang
     case 'PAY_FIXATION':
       return 'brand'
     default:
-      return 'neutral'
+      return isCorrectionEvent(eventType) ? 'warning' : 'neutral'
   }
 }
 
 export function ServiceBookPage() {
+  return <EsbSixPartServiceBook />
+}
+
+export function LegacyServiceBookTimeline() {
   const { employeeId } = useAuth()
 
   const { data, isLoading, isError } = useQuery({
@@ -63,6 +69,7 @@ export function ServiceBookPage() {
                 ) : (
                   event.eventDescription && <p className="mt-1 text-sm text-slate-600">{event.eventDescription}</p>
                 )}
+                <LeaveSourceTrace event={event} />
                 <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-500 sm:grid-cols-4">
                   {event.orderNumber && (
                     <div>

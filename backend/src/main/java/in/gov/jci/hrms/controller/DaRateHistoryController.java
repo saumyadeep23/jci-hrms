@@ -35,20 +35,20 @@ public class DaRateHistoryController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_BILL') or @rbac.hasPermission(authentication, 'PAYROLL_MASTER_APPROVE')")
     public ResponseEntity<DaRateHistoryResponse> create(@Valid @RequestBody DaRateHistoryRequest request) {
         DaRateHistoryResponse created = daRateHistoryService.create(request);
         return ResponseEntity.created(URI.create("/api/da-rates/" + created.id())).body(created);
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'HR_ADMIN', 'HR_ADMIN_BILL') or @rbac.hasPermission(authentication, 'PAYROLL_MASTER_VIEW')")
     public List<DaRateHistoryResponse> list() {
         return daRateHistoryService.list();
     }
 
     @GetMapping("/current")
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'HR_ADMIN', 'HR_ADMIN_BILL') or @rbac.hasPermission(authentication, 'PAYROLL_MASTER_VIEW')")
     public DaRateHistoryResponse getCurrent(@RequestParam ScaleType scaleType, @RequestParam LocalDate effectiveDate) {
         return daRateHistoryService.getCurrent(scaleType, effectiveDate);
     }

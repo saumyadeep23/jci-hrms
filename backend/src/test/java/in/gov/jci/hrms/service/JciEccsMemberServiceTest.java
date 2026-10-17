@@ -81,6 +81,21 @@ class JciEccsMemberServiceTest {
     }
 
     @Test
+    void listMembers_enrichesLegacyPersonnelNumberWithNameAndPlaceOfPosting() {
+        employee.setEmployeeCode("2794");
+        employeeRepository.saveAndFlush(employee);
+        JciEccsMember legacyMember = memberRepository.save(
+                new JciEccsMember(2794L, "JECCS-MB-LEGACY-2794", LocalDate.now().minusYears(3), LocalDate.now().minusYears(3)));
+
+        List<JciEccsMemberResponse> members = memberService.listMembers();
+
+        JciEccsMemberResponse response = members.stream().filter(m -> m.id().equals(legacyMember.getId())).findFirst().orElseThrow();
+        assertThat(response.memberName()).isEqualTo("Member Tester");
+        assertThat(response.employeeCode()).isEqualTo("2794");
+        assertThat(response.placeOfPosting()).isEqualTo("Head Office - Kolkata");
+    }
+
+    @Test
     void changeStatus_toSuspended_withoutRemarks_isRejected() {
         assertThatThrownBy(() -> memberService.changeStatus(member.getId(),
                 new JciEccsMemberStatusChangeRequest(JciEccsMembershipStatus.SUSPENDED, LocalDate.now(), null), employee.getId()))

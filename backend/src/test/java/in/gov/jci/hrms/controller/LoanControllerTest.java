@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(LoanController.class)
-@Import({SecurityConfig.class, LoanSecurity.class})
+@Import({WebMvcSecuritySliceConfig.class, LoanSecurity.class})
 @WithMockUser(roles = "FINANCE_ADMIN")
 class LoanControllerTest {
 

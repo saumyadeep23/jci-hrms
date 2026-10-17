@@ -22,5 +22,7 @@ public enum AttendanceDetailStatus {
     WEEKOFF,
     ABSENT,
     /** Covers the spec's "ON_TOUR"/"OFFICIAL_DUTY" naming - one status for a day covered by an approved TourRequest. */
-    ON_TOUR
+    ON_TOUR,
+    /** An IN without a later OUT (or an OUT without a prior IN) on a closed day. NO time is ever fabricated: the day is unresolved until regularized (approved -> PRESENT; rejected -> the absence stands). */
+    MISSED_PUNCH
 }

@@ -3,8 +3,11 @@ package in.gov.jci.hrms.controller;
 import in.gov.jci.hrms.dto.JciEccsFinancialPositionResponse;
 import in.gov.jci.hrms.dto.JciEccsMemberResponse;
 import in.gov.jci.hrms.dto.JciEccsMemberStatusChangeRequest;
+import in.gov.jci.hrms.dto.JciEccsMemberMaintenanceRequest;
 import in.gov.jci.hrms.security.SecurityUtils;
 import in.gov.jci.hrms.service.JciEccsMemberService;
+import in.gov.jci.hrms.repository.JciEccsThriftTransactionRepository;
+import in.gov.jci.hrms.dto.JciEccsThriftTransactionResponse;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -25,19 +28,28 @@ import java.util.List;
 public class JciEccsMemberController {
 
     private final JciEccsMemberService memberService;
+    private final JciEccsThriftTransactionRepository thriftRepository;
 
-    public JciEccsMemberController(JciEccsMemberService memberService) {
+    public JciEccsMemberController(JciEccsMemberService memberService, JciEccsThriftTransactionRepository thriftRepository) {
         this.memberService = memberService;
+        this.thriftRepository = thriftRepository;
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsMemberResponse> members() {
         return memberService.listMembers();
     }
 
+    @GetMapping("/{memberId}/thrift-ledger")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
+    public List<JciEccsThriftTransactionResponse> thriftLedger(@PathVariable Long memberId) {
+        return thriftRepository.findByMember_Id(memberId).stream().map(JciEccsThriftTransactionResponse::from)
+                .sorted(java.util.Comparator.comparing(JciEccsThriftTransactionResponse::transactionDate).reversed()).toList();
+    }
+
     @GetMapping("/{employeeId}/financial-position")
-    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @jciEccsSec.isSelf(authentication, #employeeId)")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW') or @jciEccsSec.isSelf(authentication, #employeeId)")
     public JciEccsFinancialPositionResponse financialPosition(@PathVariable Long employeeId) {
         return memberService.financialPosition(employeeId);
     }
@@ -57,4 +69,6 @@ public class JciEccsMemberController {
                                                Authentication authentication) {
         return memberService.changeStatus(id, request, SecurityUtils.currentEmployeeId(authentication));
     }
+    @PutMapping("/{id}/maintenance") @PreAuthorize("@rbac.hasPermission(authentication, 'JCIECCS_APPROVE')")
+    public JciEccsMemberResponse maintain(@PathVariable Long id,@Valid @RequestBody JciEccsMemberMaintenanceRequest request,Authentication authentication){return memberService.maintain(id,request,SecurityUtils.currentEmployeeId(authentication));}
 }

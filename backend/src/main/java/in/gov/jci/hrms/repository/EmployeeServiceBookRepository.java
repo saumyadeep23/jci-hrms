@@ -8,4 +8,6 @@ import java.util.List;
 public interface EmployeeServiceBookRepository extends JpaRepository<EmployeeServiceBook, Long> {
 
     List<EmployeeServiceBook> findByEmployeeIdOrderByEventDateAscIdAsc(Long employeeId);
+
+    boolean existsByLeaveSourceTypeAndLeaveSourceIdAndEventType(String leaveSourceType, Long leaveSourceId, String eventType);
 }

@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -24,11 +25,23 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * SCD Type-2 banking ledger - PIMS_SPEC.md Step 3. Inserting a new row with
- * status=ACTIVE/isPrimaryDisbursal=true fires the DB trigger
+ * SCD Type-2 banking ledger - PIMS_SPEC.md Step 3. Inserting/updating a row
+ * to status=ACTIVE/isPrimaryDisbursal=true fires the DB trigger
  * fn_sync_employee_bank_change, which archives every other ACTIVE row for
  * the employee as HISTORICAL and refreshes employees.bank_* - see V30
  * migration. Application code never flips an old row to HISTORICAL itself.
+ *
+ * <h2>PIMS Phase 2B-2 (V129) - bank change governance</h2>
+ * An ESS self-service submission ({@code EmployeeBankAccountService.submitChangeRequest})
+ * now inserts with status=PENDING_VERIFICATION/isPrimaryDisbursal=false -
+ * the trigger's own {@code IF NEW.status = 'ACTIVE' AND NEW.is_primary_disbursal = true}
+ * guard means it does NOT fire on that insert, so a pending request can
+ * never become the account Payroll reads. Only {@code approve()} performs
+ * the status/isPrimaryDisbursal UPDATE that fires it - see that method's
+ * own javadoc for the full maker/checker lifecycle. reason/requestedBy/
+ * scrutinizedBy/scrutinizedAt/scrutinyRemarks/rejectionRemarks are only
+ * ever populated for a request that went through that governed path; a
+ * row HR creates directly (unchanged, existing behaviour) leaves them null.
  */
 @Entity
 @Table(name = "employee_bank_accounts")
@@ -85,9 +98,35 @@ public class EmployeeBankAccount implements Auditable {
     @Column(name = "verified_at")
     private Instant verifiedAt;
 
+    /** Employee's own justification for an ESS-submitted change request - null for an HR-direct-created row. */
+    @Column(name = "reason", columnDefinition = "TEXT")
+    private String reason;
+
+    /** Who raised this row (self, for the ESS path) - distinct from `employee` for symmetry with the other change-request entities, though always equal to it today (HR-on-behalf-of submission is not exposed). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requested_by")
+    private Employee requestedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "scrutinized_by")
+    private Employee scrutinizedBy;
+
+    @Column(name = "scrutinized_at")
+    private Instant scrutinizedAt;
+
+    @Column(name = "scrutiny_remarks", columnDefinition = "TEXT")
+    private String scrutinyRemarks;
+
+    @Column(name = "rejection_remarks", columnDefinition = "TEXT")
+    private String rejectionRemarks;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
 
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
@@ -95,6 +134,10 @@ public class EmployeeBankAccount implements Auditable {
 
     @Column(name = "deleted_at")
     private Instant deletedAt;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
 
     protected EmployeeBankAccount() {
     }
@@ -183,6 +226,10 @@ public class EmployeeBankAccount implements Auditable {
         return effectiveTo;
     }
 
+    public void setEffectiveTo(LocalDate effectiveTo) {
+        this.effectiveTo = effectiveTo;
+    }
+
     public String getChangeReason() {
         return changeReason;
     }
@@ -203,8 +250,68 @@ public class EmployeeBankAccount implements Auditable {
         return verifiedBy;
     }
 
+    public void setVerifiedBy(String verifiedBy) {
+        this.verifiedBy = verifiedBy;
+    }
+
     public Instant getVerifiedAt() {
         return verifiedAt;
+    }
+
+    public void setVerifiedAt(Instant verifiedAt) {
+        this.verifiedAt = verifiedAt;
+    }
+
+    public String getReason() {
+        return reason;
+    }
+
+    public void setReason(String reason) {
+        this.reason = reason;
+    }
+
+    public Employee getRequestedBy() {
+        return requestedBy;
+    }
+
+    public void setRequestedBy(Employee requestedBy) {
+        this.requestedBy = requestedBy;
+    }
+
+    public Employee getScrutinizedBy() {
+        return scrutinizedBy;
+    }
+
+    public void setScrutinizedBy(Employee scrutinizedBy) {
+        this.scrutinizedBy = scrutinizedBy;
+    }
+
+    public Instant getScrutinizedAt() {
+        return scrutinizedAt;
+    }
+
+    public void setScrutinizedAt(Instant scrutinizedAt) {
+        this.scrutinizedAt = scrutinizedAt;
+    }
+
+    public String getScrutinyRemarks() {
+        return scrutinyRemarks;
+    }
+
+    public void setScrutinyRemarks(String scrutinyRemarks) {
+        this.scrutinyRemarks = scrutinyRemarks;
+    }
+
+    public String getRejectionRemarks() {
+        return rejectionRemarks;
+    }
+
+    public void setRejectionRemarks(String rejectionRemarks) {
+        this.rejectionRemarks = rejectionRemarks;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public Instant getDeletedAt() {

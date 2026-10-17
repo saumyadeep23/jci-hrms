@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * RBAC_SECURITY_REQUIREMENTS.md §12 (role assignment security) and §11 (last-SYSTEM_ADMIN
@@ -26,6 +27,13 @@ import java.util.Map;
 @Service
 @Transactional(readOnly = true)
 public class UserRoleAssignmentService {
+
+    // POST-03: These roles govern organisation-wide sanctioned-seat data and must always be
+    // assigned at HO or ALL_JCI scope.  SELF, OFFICE, and REGION would grant misleadingly
+    // narrow access to an inventory that has no per-office partitioning in this schema.
+    private static final Set<String> POST_MANAGEMENT_ROLES = Set.of(
+            ApplicationRole.HR_ADMIN_PERS, ApplicationRole.HR_ADMIN,
+            ApplicationRole.AUDITOR, ApplicationRole.DIRECTOR, ApplicationRole.CMD);
 
     private final UserRoleAssignmentRepository assignmentRepository;
     private final ApplicationUserRepository userRepository;
@@ -41,6 +49,12 @@ public class UserRoleAssignmentService {
     @Transactional
     public UserRoleAssignment assign(Long targetUserId, String roleCode, ScopeType scopeType, Long scopeValue, Long actingUserId, String reason) {
         requireNotSelf(targetUserId, actingUserId, "assign a role to themselves");
+        if (POST_MANAGEMENT_ROLES.contains(roleCode)
+                && scopeType != ScopeType.HO && scopeType != ScopeType.ALL_JCI) {
+            throw new BusinessRuleViolationException(
+                    "Role " + roleCode + " governs organisation-wide post management data and "
+                    + "requires HO or ALL_JCI scope; " + scopeType + " is not permitted");
+        }
         ApplicationUser targetUser = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new MasterDataNotFoundException("Application User", targetUserId));
 

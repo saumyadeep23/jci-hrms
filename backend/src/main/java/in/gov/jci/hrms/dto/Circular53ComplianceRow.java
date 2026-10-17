@@ -13,6 +13,8 @@ public record Circular53ComplianceRow(
         long concessionLateCount,
         long concessionEarlyCount,
         long thirdStrikeUnregularizedCount,
-        BigDecimal penaltyLeaveDebited
+        BigDecimal penaltyLeaveDebited,   // GROSS automatic debit
+        BigDecimal penaltyReversed,
+        BigDecimal penaltyNet
 ) {
 }

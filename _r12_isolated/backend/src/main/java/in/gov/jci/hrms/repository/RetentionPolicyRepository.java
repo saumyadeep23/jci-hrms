@@ -1,0 +1,1 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.RetentionPolicy; import org.springframework.data.jpa.repository.JpaRepository; public interface RetentionPolicyRepository extends JpaRepository<RetentionPolicy,Long>{boolean existsByCodeIgnoreCase(String code);}

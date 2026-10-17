@@ -46,3 +46,22 @@ export function formatDate(value: string | Date | null | undefined, pattern = 'd
     .replace('ss', pad(seconds))
     .replace('a', meridiem)
 }
+
+/** Formats a UTC ISO instant as IST (Asia/Kolkata, UTC+5:30) for display.
+ *  Storage stays UTC; only the rendered string shifts to local-office time. */
+export function formatInstantIST(value: string | null | undefined): string {
+  if (!value) return '--'
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(value))
+  } catch {
+    return '--'
+  }
+}

@@ -2,7 +2,9 @@ package in.gov.jci.hrms.controller;
 
 import in.gov.jci.hrms.dto.EmployeeFamilyNomineeCompositeRequest;
 import in.gov.jci.hrms.dto.EmployeeFamilyNomineeCompositeResponse;
+import in.gov.jci.hrms.entity.PimsVerificationDomain;
 import in.gov.jci.hrms.service.EmployeeFamilyNomineeCompositeService;
+import in.gov.jci.hrms.service.PimsDomainLockGuard;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,21 +20,24 @@ import org.springframework.web.bind.annotation.RestController;
 public class EmployeeFamilyNomineeCompositeController {
 
     private final EmployeeFamilyNomineeCompositeService compositeService;
+    private final PimsDomainLockGuard lockGuard;
 
-    public EmployeeFamilyNomineeCompositeController(EmployeeFamilyNomineeCompositeService compositeService) {
+    public EmployeeFamilyNomineeCompositeController(EmployeeFamilyNomineeCompositeService compositeService, PimsDomainLockGuard lockGuard) {
         this.compositeService = compositeService;
+        this.lockGuard = lockGuard;
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('HR_ADMIN') or @employeeSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #employeeId)")
     public EmployeeFamilyNomineeCompositeResponse get(@PathVariable Long employeeId) {
         return compositeService.get(employeeId);
     }
 
     @PutMapping
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize("@rbac.mayEditAnotherEmployeeRecord(authentication, #employeeId)")
     public EmployeeFamilyNomineeCompositeResponse save(@PathVariable Long employeeId,
                                                         @Valid @RequestBody EmployeeFamilyNomineeCompositeRequest request) {
+        lockGuard.assertGenericEditAllowed(employeeId, PimsVerificationDomain.FAMILY_NOMINEE);
         return compositeService.save(employeeId, request);
     }
 }

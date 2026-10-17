@@ -25,16 +25,23 @@ import {
   type LocalQualification,
   type LocalSocialProfile,
 } from './onboardingTypes'
+import { normaliseUdid } from '../../../lib/employeeOptions'
 
 export function socialProfileToRequest(s: LocalSocialProfile): OnboardingSocialProfileRequest {
   return {
     socialCategory: s.socialCategory,
     subCasteCommunity: s.subCasteCommunity || null,
     isPwbd: s.isPwbd,
-    disabilityType: s.isPwbd ? s.disabilityType || null : null,
-    disabilityPercentage: s.isPwbd && s.disabilityPercentage ? Number(s.disabilityPercentage) : null,
+    // Legacy free-text channel - no longer sent from this wizard (PIMS
+    // Personal Particulars Phase 2); disabilityTypeId is authoritative.
+    disabilityType: null,
+    disabilityTypeId: s.isPwbd ? s.disabilityTypeId : null,
+    // The certified percentage is no longer entered here (V146): the band is authoritative and the historical percentage is left untouched.
+    disabilityPercentage: null,
     isExServiceman: s.isExServiceman,
-    isSportsQuota: s.isSportsQuota,
+    isEws: s.isEws,
+    disabilityBand: s.isPwbd ? s.disabilityBand : null,
+    udid: s.isPwbd ? normaliseUdid(s.udid) || null : null,
   }
 }
 
@@ -44,10 +51,11 @@ export function socialProfileFromResponse(r: OnboardingSocialProfileRequest | nu
     socialCategory: r.socialCategory,
     subCasteCommunity: r.subCasteCommunity ?? '',
     isPwbd: r.isPwbd,
-    disabilityType: r.disabilityType ?? '',
-    disabilityPercentage: r.disabilityPercentage != null ? String(r.disabilityPercentage) : '',
+    disabilityTypeId: r.disabilityTypeId ?? null,
+    disabilityBand: r.disabilityBand ?? null,
+    udid: r.udid ?? '',
     isExServiceman: r.isExServiceman,
-    isSportsQuota: r.isSportsQuota,
+    isEws: r.isEws,
   }
 }
 

@@ -48,7 +48,10 @@ public record LeaveEncashmentResponse(
         /** Same instant as createdAt - kept as a second, more self-explanatory name for admin-review UI consumers. */
         Instant applicationDate,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        /** Non-null only if the applicant withdrew this application while it was still PENDING at both gates - see LeaveEncashmentService.withdraw(). */
+        Instant withdrawnAt,
+        String withdrawalReason
 ) {
     public static LeaveEncashmentResponse from(LeaveEncashmentApplication entity) {
         return from(entity, null);
@@ -91,6 +94,8 @@ public record LeaveEncashmentResponse(
                 arrearPayrollRun != null ? arrearPayrollRun.getCycleMonth() : null,
                 entity.getCreatedAt(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt());
+                entity.getUpdatedAt(),
+                entity.getWithdrawnAt(),
+                entity.getWithdrawalReason());
     }
 }

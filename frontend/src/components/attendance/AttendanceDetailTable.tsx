@@ -122,7 +122,9 @@ function downloadCsv(rows: DailyAttendanceDetailResponse[], year: number, month:
  * intended behavior, not a side effect to avoid.
  */
 export function AttendanceDetailTable() {
-  const { employeeId } = useAuth()
+  const { employeeId: tokenEmployeeId, me } = useAuth()
+  // Cookie-backed password sessions cannot expose a JWT to the browser; /auth/me is authoritative.
+  const employeeId = me?.employeeId ?? tokenEmployeeId
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)

@@ -1,6 +1,5 @@
 package in.gov.jci.hrms.service;
 
-import in.gov.jci.hrms.dto.DeviceRegistrationRequest;
 import in.gov.jci.hrms.dto.DeviceStatusUpdateRequest;
 import in.gov.jci.hrms.dto.RegisteredDeviceResponse;
 import in.gov.jci.hrms.entity.DeviceApprovalStatus;
@@ -20,13 +19,13 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * ALMS operational gap #3 - device registration/approval workflow. Purely
- * the registry and its approval lifecycle: nothing here is wired back into
- * MobilePunchService/MobilePunchController, so a punch from an unregistered
- * or still-PENDING_APPROVAL device is not currently blocked - enforcing
- * that at punch time is a separate, deliberately out-of-scope follow-up
- * (the task this shipped under asked for the registration/approval
- * workflow itself, not a punch-time gate).
+ * ALMS operational gap #3 - device review/decision workflow (approve/reject/suspend/revoke).
+ * Self-service registration lives in DeviceRegistrationService instead. Approving a non-mobile
+ * device, or suspending/rejecting/revoking an employee's only APPROVED mobile device while another
+ * APPROVED device remains, is blocked here - the active (APPROVED) set must always contain at
+ * least one mobile device whenever it is non-empty. Nothing here is wired back into
+ * MobilePunchService's device-identity check beyond the status values it already reads
+ * (PunchIngestService.ingest, step 3).
  */
 @Service
 @Transactional(readOnly = true)
@@ -42,25 +41,6 @@ public class RegisteredDeviceService {
         this.employeeRepository = employeeRepository;
     }
 
-    @Transactional
-    public RegisteredDeviceResponse register(Long employeeId, DeviceRegistrationRequest request) {
-        Employee employee = employeeRepository.findById(employeeId)
-                .orElseThrow(() -> new EmployeeNotFoundException(employeeId));
-
-        // Re-registering the same (employeeId, deviceIdentifier) - e.g. after a REVOKED
-        // decision, or just resubmitting - resets it back to PENDING_APPROVAL rather than
-        // erroring on the unique index or leaving a stale APPROVED/REVOKED status behind.
-        RegisteredDevice device = registeredDeviceRepository
-                .findByEmployeeIdAndDeviceIdentifier(employeeId, request.deviceIdentifier())
-                .map(existing -> {
-                    existing.reRegister(request.deviceName(), request.deviceType(), request.platform());
-                    return existing;
-                })
-                .orElseGet(() -> new RegisteredDevice(employee, request.deviceName(), request.deviceType(),
-                        request.deviceIdentifier(), request.platform()));
-        return RegisteredDeviceResponse.from(save(device));
-    }
-
     public List<RegisteredDeviceResponse> mine(Long employeeId) {
         return registeredDeviceRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId).stream()
                 .map(RegisteredDeviceResponse::from).toList();
@@ -72,21 +52,72 @@ public class RegisteredDeviceService {
     }
 
     @Transactional
-    public RegisteredDeviceResponse updateStatus(Long id, DeviceStatusUpdateRequest request, Long approverEmployeeId) {
+    public RegisteredDeviceResponse updateStatus(Long id, DeviceStatusUpdateRequest request, Long reviewerEmployeeId) {
         RegisteredDevice device = registeredDeviceRepository.findById(id)
                 .orElseThrow(() -> new MasterDataNotFoundException(ENTITY_NAME, id));
+        Instant now = Instant.now();
 
         switch (request.status()) {
             case APPROVED -> {
-                Employee approver = employeeRepository.findById(approverEmployeeId)
-                        .orElseThrow(() -> new EmployeeNotFoundException(approverEmployeeId));
-                device.approve(approver, Instant.now());
+                Employee reviewer = employeeRepository.findById(reviewerEmployeeId)
+                        .orElseThrow(() -> new EmployeeNotFoundException(reviewerEmployeeId));
+                if (!device.isMobile() && !registeredDeviceRepository.existsByEmployeeIdAndStatusAndMobileTrueAndIdNot(
+                        device.getEmployee().getId(), DeviceApprovalStatus.APPROVED, device.getId())) {
+                    throw new BusinessRuleViolationException(
+                            "MOBILE_DEVICE_REQUIRED: at least one of this employee's approved devices must be mobile - approve a mobile device first");
+                }
+                device.approve(reviewer, now);
+                if (device.getPublicKey() != null && device.getCredentialId() == null) {
+                    device.issueCredential(java.util.UUID.randomUUID(), now);
+                }
+                RegisteredDevice replaced = device.getReplacesDevice();
+                if (replaced != null && replaced.getStatus() != DeviceApprovalStatus.SUSPENDED) {
+                    // Suspension always wins: an admin-suspended device is never silently overridden
+                    // just because its replacement got approved.
+                    replaced.revoke();
+                    registeredDeviceRepository.saveAndFlush(replaced);
+                }
             }
-            case REVOKED -> device.revoke();
-            case PENDING_APPROVAL -> throw new BusinessRuleViolationException(
-                    "Cannot set a device back to PENDING_APPROVAL through this endpoint - re-register it instead");
+            case REJECTED -> {
+                Employee reviewer = employeeRepository.findById(reviewerEmployeeId)
+                        .orElseThrow(() -> new EmployeeNotFoundException(reviewerEmployeeId));
+                requireMobileSurvivesRemoval(device);
+                device.reject(reviewer, now, request.reason());
+            }
+            case SUSPENDED -> {
+                Employee reviewer = employeeRepository.findById(reviewerEmployeeId)
+                        .orElseThrow(() -> new EmployeeNotFoundException(reviewerEmployeeId));
+                requireMobileSurvivesRemoval(device);
+                device.suspend(reviewer, now, request.reason());
+            }
+            case REVOKED -> {
+                Employee reviewer = employeeRepository.findById(reviewerEmployeeId)
+                        .orElseThrow(() -> new EmployeeNotFoundException(reviewerEmployeeId));
+                requireMobileSurvivesRemoval(device);
+                device.revoke(reviewer, now);
+            }
+            case PENDING_REVIEW -> throw new BusinessRuleViolationException(
+                    "Cannot set a device back to PENDING_REVIEW through this endpoint - re-register it instead");
         }
         return RegisteredDeviceResponse.from(save(device));
+    }
+
+    /**
+     * Blocks removing (reject/suspend/revoke) the employee's only APPROVED mobile device while
+     * another APPROVED device remains - that would leave a non-empty active set with zero mobile
+     * devices. Always allowed if it empties the active set entirely (zero devices is a valid state).
+     */
+    private void requireMobileSurvivesRemoval(RegisteredDevice device) {
+        if (device.getStatus() != DeviceApprovalStatus.APPROVED || !device.isMobile()) {
+            return;
+        }
+        List<RegisteredDevice> otherApproved = registeredDeviceRepository
+                .findByEmployeeIdAndStatusIn(device.getEmployee().getId(), List.of(DeviceApprovalStatus.APPROVED))
+                .stream().filter(d -> !d.getId().equals(device.getId())).toList();
+        if (!otherApproved.isEmpty() && otherApproved.stream().noneMatch(RegisteredDevice::isMobile)) {
+            throw new BusinessRuleViolationException(
+                    "MOBILE_DEVICE_REQUIRED: cannot remove the only approved mobile device while a non-mobile device remains approved");
+        }
     }
 
     private RegisteredDevice save(RegisteredDevice device) {

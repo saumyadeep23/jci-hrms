@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(EmployeeController.class)
-@Import({SecurityConfig.class, EmployeeSecurity.class})
+@Import({WebMvcSecuritySliceConfig.class, EmployeeSecurity.class})
 @WithMockUser(roles = "HR_ADMIN")
 class EmployeeControllerTest {
 
@@ -80,12 +80,15 @@ class EmployeeControllerTest {
     @MockBean
     private in.gov.jci.hrms.service.SeparatedEmployeeDirectoryService separatedEmployeeDirectoryService;
 
+    @MockBean
+    private in.gov.jci.hrms.service.PimsDomainLockGuard pimsDomainLockGuard;
+
     private EmployeeRequest validRequest() {
         return new EmployeeRequest(
                 Salutation.MS, "Asha", null, "Rao", Gender.FEMALE, LocalDate.of(1990, 5, 1), MaritalStatus.SINGLE, null,
                 "Indian", null, "ABCDE1234F", "CPF00001", null, "123456789012", "asha.rao@example.com", null, "9876543210", null,
                 LocalDate.of(2024, 1, 15), DEPARTMENT_ID, DESIGNATION_ID, RO_ID, DPC_ID, PAY_SCALE_ID,
-                EmployeeStatus.ACTIVE, false, null, null, null, null, null
+                EmployeeStatus.ACTIVE, false, null, null, null, null, null, null, null, null, null, null, null
         );
     }
 
@@ -104,7 +107,8 @@ class EmployeeControllerTest {
                 request.payScaleId(), "E1",
                 request.status(),
                 request.geofenceExempted(), "REGIONAL_OFFICE",
-                now, now, null, null, null, null, null, false, false, false, null
+                now, now, null, null, null, null, null, false, false, false, null,
+                null, null, null, null, null, null, null, null, null, null
         );
     }
 
@@ -126,7 +130,7 @@ class EmployeeControllerTest {
     void create_withMissingRequiredFields_returns400WithFieldErrors() throws Exception {
         EmployeeRequest invalid = new EmployeeRequest(
                 null, "", null, "Rao", null, null, null, null, "", null, "not-a-pan", null, null, null, "not-an-email", null, "123", null,
-                null, null, null, null, null, null, null, false, null, null, null, null, null
+                null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null
         );
 
         mockMvc.perform(post("/api/employees")
@@ -200,13 +204,23 @@ class EmployeeControllerTest {
     void update_withMissingRequiredFields_returns400() throws Exception {
         EmployeeRequest invalid = new EmployeeRequest(
                 null, "Asha", null, "Rao", null, null, null, null, "", null, "not-a-pan", null, null, null, "asha.rao@example.com",
-                null, "123", null, null, null, null, null, null, null, null, false, null, null, null, null, null
+                null, "123", null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null
         );
 
         mockMvc.perform(put("/api/employees/1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalid)))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** SB05: no ESS self-edit path exists for Employee fields at all - including serviceBookNumber - PUT /api/employees/{id} is HR_ADMIN-only regardless of who owns the record. */
+    @Test
+    @WithMockUser(roles = "EMPLOYEE")
+    void update_asOrdinaryEmployee_returns403() throws Exception {
+        mockMvc.perform(put("/api/employees/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validRequest())))
+                .andExpect(status().isForbidden());
     }
 
     @Test

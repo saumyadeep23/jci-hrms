@@ -1,20 +1,11 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { DatePicker } from '../../../../components/common/DatePicker'
 import { SecondaryButton } from '../../../../components/common/ui'
+import { PAST_SERVICE_ORGANIZATION_TYPE_OPTIONS } from '../../../../lib/employeeOptions'
 import type { PastServiceOrganizationType, PastServicePayScalePattern } from '../../../../types/api'
 import { emptyPastService, type LocalPastService } from '../onboardingTypes'
 import { DocumentUploadField } from '../DocumentUploadField'
 
-const ORG_TYPES: PastServiceOrganizationType[] = [
-  'CENTRAL_GOVT',
-  'STATE_GOVT',
-  'CENTRAL_PSU',
-  'STATE_PSU',
-  'AUTONOMOUS_BODY',
-  'DEFENCE_ARMY_NAVY_AIRFORCE',
-  'PRIVATE_SECTOR',
-  'OTHER',
-]
 const PAY_SCALE_PATTERNS: PastServicePayScalePattern[] = ['IDA', 'CDA', 'CONSOLIDATED', 'OTHER']
 
 /** PIMS_SPEC.md Onboarding Step 5: Past Service Records (repeater, qualifying-service flag, relieving NOC upload). */
@@ -55,9 +46,9 @@ export function Step5PastService({ value, onChange }: { value: LocalPastService[
                 onChange={(e) => updateRow(row.key, { organizationType: e.target.value as PastServiceOrganizationType })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                {ORG_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t.replace(/_/g, ' ')}
+                {PAST_SERVICE_ORGANIZATION_TYPE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>
@@ -95,7 +86,7 @@ export function Step5PastService({ value, onChange }: { value: LocalPastService[
               <DatePicker value={row.toDate} onChange={(v) => updateRow(row.key, { toDate: v })} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Last Drawn Basic</label>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Last Drawn Gross</label>
               <input
                 type="number"
                 step="0.01"

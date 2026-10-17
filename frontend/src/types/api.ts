@@ -62,16 +62,13 @@ export interface CcsForm1Response {
   employeeName: string
   designation: string
   calendarYear: number
-  openingEnjoyable: number
-  openingEncashable: number
-  advanceCreditEnjoyable: number
-  advanceCreditEncashable: number
+  openingElCredit: number
+  advanceElCredit: number
   eolDeduction: number
   availedTransactions: CcsForm1Transaction[]
-  closingEnjoyable: number
-  closingEncashable: number
-  totalBalance: number
-  surplusBuffer: number
+  closingElCredit: number
+  separateElCredit: number
+  totalElCredit: number
 }
 
 export interface EncashmentRegisterRow {
@@ -85,6 +82,7 @@ export interface EncashmentRegisterRow {
   hrApprovedAt: string | null
   financeApprovedBy: string | null
   financeApprovedAt: string | null
+  financeApprovedByEmployeeId: number | null
   isPayrollEligible: boolean
   serviceBookFolio: number | null
   estimatedAmount: number | null
@@ -104,7 +102,7 @@ export interface Page<T> {
 
 // --- Attendance (MobilePunchRequest/Response) ---
 export type PunchType = 'IN' | 'OUT'
-export type ReviewStatus = 'VALID' | 'FLAGGED_FOR_REVIEW'
+export type ReviewStatus = 'VALID' | 'FLAGGED_FOR_REVIEW' | 'REJECTED'
 
 export interface MobilePunchRequest {
   /** Optional - MobilePunchController derives it from the JWT's employee_id claim when omitted. */
@@ -113,9 +111,11 @@ export interface MobilePunchRequest {
   punchType: PunchType
   latitude: number
   longitude: number
-  accuracyMeters?: number
+  accuracyMeters: number
   deviceId?: string
   photoS3Key?: string
+  /** Stable idempotency key: a retry of the same punch carries the same value and gets the original punch back. */
+  clientUuid?: string
 }
 
 export interface MobilePunchResponse {
@@ -173,8 +173,8 @@ export interface DailyAttendanceDetailResponse {
 
 // --- Employee (PIMS_SPEC.md) ---
 export type Salutation = 'MR' | 'MS' | 'MRS' | 'DR'
-export type Gender = 'MALE' | 'FEMALE' | 'OTHER' | 'PREFER_NOT_TO_SAY'
-export type MaritalStatus = 'SINGLE' | 'MARRIED' | 'WIDOWED' | 'DIVORCED' | 'OTHER'
+export type Gender = 'MALE' | 'FEMALE' | 'OTHER' | 'PREFER_NOT_TO_SAY' | 'TRANSGENDER'
+export type MaritalStatus = 'SINGLE' | 'MARRIED' | 'WIDOWED' | 'DIVORCED' | 'LEGALLY_SEPARATED' | 'OTHER'
 export type BloodGroup = 'A_POSITIVE' | 'A_NEGATIVE' | 'B_POSITIVE' | 'B_NEGATIVE' | 'AB_POSITIVE' | 'AB_NEGATIVE' | 'O_POSITIVE' | 'O_NEGATIVE'
 export type EmployeeStatus =
   | 'ACTIVE'
@@ -187,6 +187,22 @@ export type EmployeeStatus =
   | 'INACTIVE'
   | 'TERMINATED'
 
+/** PIMS Personal Particulars enhancement (V126) - the 3-state minority model (Spec Section 75). Never independently set - always derived server-side from Religion. */
+export type MinorityClassification = 'MINORITY' | 'NON_MINORITY' | 'NOT_DETERMINABLE'
+
+export interface ReligionOption {
+  id: number
+  code: string
+  label: string
+  minorityClassification: MinorityClassification
+}
+
+export interface LanguageOption {
+  id: number
+  code: string
+  label: string
+}
+
 export interface EmployeeResponse {
   id: number
   employeeCode: string
@@ -196,7 +212,8 @@ export interface EmployeeResponse {
   salutation: Salutation
   firstName: string
   middleName: string | null
-  lastName: string
+  /** Optional since V146: null when the person has no last name. Compose names with formatEmployeeName() / employeeInitials() (lib/employeeName.ts), never by string concatenation or `lastName[0]`. */
+  lastName?: string | null
   fullName: string
   gender: Gender
   dateOfBirth: string
@@ -242,13 +259,30 @@ export interface EmployeeResponse {
   isEpsHigherPensionEligible: boolean
   /** NPS Permanent Retirement Account Number (12 digits) - only meaningful when isNpsEligible. */
   pranNumber: string | null
+  /**
+   * PIMS Personal Particulars enhancement (V126) - restricted personnel data (Spec Section 21-22/43).
+   * Null on every row from the broad Employee Directory listing regardless of what's actually
+   * recorded; populated only on a single-employee fetch. nationalMinorityClassification is always
+   * derived (never an independently editable minority flag).
+   */
+  religionId: number | null
+  religionCode: string | null
+  religionLabel: string | null
+  nationalMinorityClassification: MinorityClassification | null
+  heightFeet: number | null
+  heightInches: number | null
+  serviceBookNumber: number | null
+  motherLanguageId: number | null
+  motherLanguageLabel: string | null
+  personalMarkOfIdentification: string | null
 }
 
 export interface EmployeeRequest {
   salutation: Salutation
   firstName: string
   middleName?: string | null
-  lastName: string
+  /** Optional since V146. */
+  lastName?: string | null
   gender: Gender
   dateOfBirth: string
   maritalStatus: MaritalStatus
@@ -284,6 +318,14 @@ export interface EmployeeRequest {
   isEpsHigherPensionEligible?: boolean | null
   /** NPS Permanent Retirement Account Number (12 digits) - only meaningful when isNpsEligible. */
   pranNumber?: string | null
+  /** Controlled dropdown (religion_master, V126) - authoritative. */
+  religionId?: number | null
+  heightFeet?: number | null
+  heightInches?: number | null
+  serviceBookNumber?: number | null
+  /** Controlled dropdown (language_master, V126) - authoritative; distinct from the legacy free-text motherTongue above. */
+  motherLanguageId?: number | null
+  personalMarkOfIdentification?: string | null
 }
 
 // --- Employee Address (EmployeeAddressController, PIMS_SPEC.md Step 2) ---
@@ -331,6 +373,40 @@ export interface EmployeeBankAccountResponse {
   status: BankAccountStatus
   effectiveFrom: string
   effectiveTo: string | null
+  reason?: string | null
+  requestedById?: number | null
+  verifiedBy?: string | null
+  verifiedAt?: string | null
+  scrutinizedById?: number | null
+  scrutinizedAt?: string | null
+  scrutinyRemarks?: string | null
+  rejectionRemarks?: string | null
+  version?: number | null
+}
+
+export interface PermanentAddressProofUploadResponse { documentId: number; originalFileName: string; mimeType: string }
+export interface PermanentAddressChangeRequest { id: number; requestNumber: string; employeeId: number; employeeName: string; currentAddress: EmployeeAddressResponse | null; proposedAddress: EmployeeAddressRequest; reason: string; evidenceDocumentId: number; evidenceFileName: string; evidenceMimeType: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'; raisedAt: string; reviewedById: number | null; reviewedAt: string | null; reviewRemarks: string | null; version: number }
+
+export interface BankAccountChangeRequestSubmission extends EmployeeBankAccountRequest { reason: string }
+export interface BankAccountChangeRequestSummary { id: number; employeeId: number; employeeName: string; bankName: string; maskedAccountNumber: string; status: BankAccountStatus; reason: string; createdAt: string; scrutinizedById: number | null; scrutinizedAt: string | null }
+
+export type PersonnelChangeRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+
+export interface QualificationChangeRequestResponse {
+  id: number; requestNumber: string; employeeId: number; employeeName: string; requestType: 'ADD' | 'CORRECT'; existingQualificationId: number | null
+  currentSnapshot: QualificationResponse | null; requestedPayload: QualificationRequest; reason: string; status: PersonnelChangeRequestStatus
+  reviewRemarks: string | null; raisedAt: string; reviewedAt: string | null; version: number
+}
+
+export interface FamilyNomineeChangeRequestResponse {
+  id: number; requestNumber: string; employeeId: number; employeeName: string
+  currentSnapshot: EmployeeFamilyNomineeCompositeResponse; requestedPayload: EmployeeFamilyNomineeCompositeRequest
+  reason: string; status: PersonnelChangeRequestStatus; raisedAt: string; reviewedAt: string | null; reviewRemarks: string | null; version: number
+}
+
+export interface QualificationChangeRequestCreateRequest {
+  requestType: 'ADD' | 'CORRECT'; existingQualificationId: number | null; payload: QualificationRequest; reason: string
+  evidenceS3Key?: string | null; evidenceOriginalFilename?: string | null
 }
 
 // --- Qualifications (EmployeeQualificationController, PIMS_SPEC.md Step 4) ---
@@ -342,9 +418,10 @@ export type QualificationLevel =
   | 'POST_GRADUATION'
   | 'DOCTORATE_PHD'
   | 'PROFESSIONAL_CERTIFICATION'
+  | 'CA_CMA_CS'
   | 'OTHER'
 export type DivisionClass = 'DISTINCTION' | 'FIRST_CLASS' | 'SECOND_CLASS' | 'PASS_CLASS' | 'GRADE_A' | 'GRADE_B' | 'GRADE_C'
-export type CourseType = 'FULL_TIME' | 'PART_TIME' | 'DISTANCE_CORRESPONDENCE' | 'ONLINE'
+export type CourseType = 'FULL_TIME' | 'PART_TIME' | 'DISTANCE_CORRESPONDENCE' | 'ONLINE' | 'PRIVATE'
 
 export interface QualificationRequest {
   qualificationLevel: QualificationLevel
@@ -377,6 +454,8 @@ export type PastServiceOrganizationType =
   | 'AUTONOMOUS_BODY'
   | 'DEFENCE_ARMY_NAVY_AIRFORCE'
   | 'PRIVATE_SECTOR'
+  | 'PSB'
+  | 'PSI'
   | 'OTHER'
 export type PastServicePayScalePattern = 'IDA' | 'CDA' | 'CONSOLIDATED' | 'OTHER'
 
@@ -430,7 +509,8 @@ export interface OnboardingPersonalDetailsRequest {
   salutation: Salutation
   firstName: string
   middleName?: string | null
-  lastName: string
+  /** Optional since V146. */
+  lastName?: string | null
   gender: Gender
   dateOfBirth: string
   maritalStatus: MaritalStatus
@@ -445,6 +525,11 @@ export interface OnboardingPersonalDetailsRequest {
   officialEmail?: string | null
   phone: string
   officialMobile?: string | null
+  religionId?: number | null
+  motherLanguageId?: number | null
+  heightFeet?: number | null
+  heightInches?: number | null
+  personalMarkOfIdentification?: string | null
 }
 
 export interface OutsourcedSalaryBreakdownEntry {
@@ -698,17 +783,71 @@ export interface CeaClaimRejectRequest {
 // --- Social Profile / Reservation Data (operational-features task, Section 1) ---
 export type SocialCategory = 'GEN' | 'SC' | 'ST' | 'OBC_NCL' | 'EWS' | 'OTHER'
 
+/**
+ * PIMS Personal Particulars Phase 2 (V127): the 5 approved certified-
+ * disability-percentage bands - always DERIVED server-side from the exact
+ * certified percentage, never independently editable (Spec Section 85/87).
+ */
+export type DisabilityPercentageBand = 'PCT_40_49' | 'PCT_50_59' | 'PCT_60_69' | 'PCT_70_79' | 'PCT_80_PLUS'
+
+/**
+ * V146: the two-value band chosen on Onboarding / Edit Employee (authoritative going forward). Double TA eligibility is derived from it
+ * server-side ({@link SocialProfileResponse.doubleTaEligible}) and is never a request field.
+ */
+export type DisabilityBand = 'BELOW_40' | 'AT_LEAST_40'
+
+export interface DisabilityTypeOption {
+  id: number
+  code: string
+  label: string
+}
+
 export interface SocialProfileRequest {
   socialCategory: SocialCategory
   subCasteCommunity?: string | null
   isPwbd: boolean
+  /** Legacy free-text channel (V31) - accepted for backward compatibility only; the frontend sends disabilityTypeId, not this. */
   disabilityType?: string | null
+  /** Controlled dropdown selection (disability_type_master; the four current types VH/HH/OH/MH) - authoritative. */
+  disabilityTypeId?: number | null
+  /** LEGACY, ignored by the server since V146 - the certified percentage is preserved as recorded and is no longer written from these forms. */
   disabilityPercentage?: number | null
+  isExServiceman: boolean
+  isEws: boolean
+  /** Required when isPwbd. */
+  disabilityBand?: DisabilityBand | null
+  /** Unique Disability ID - required when isPwbd; the server upper-cases it. */
+  udid?: string | null
 }
 
-export interface SocialProfileResponse extends SocialProfileRequest {
+export interface SocialProfileResponse {
   id: number
   employeeId: number
+  socialCategory: SocialCategory
+  subCasteCommunity?: string | null
+  isPwbd: boolean
+  disabilityType?: string | null
+  disabilityTypeId?: number | null
+  disabilityTypeCode?: string | null
+  disabilityTypeLabel?: string | null
+  disabilityPercentage?: number | null
+  disabilityPercentageBand?: DisabilityPercentageBand | null
+  isExServiceman: boolean
+  isEws: boolean
+  /** V146 - stored band, else derived from a historical certified percentage. */
+  disabilityBand?: DisabilityBand | null
+  /** V146 - server-derived, read-only Double TA eligibility. */
+  doubleTaEligible?: boolean
+  /** V146 - sensitive; present only on the single-employee HR read. */
+  udid?: string | null
+  /** V146 - an explicit band disagrees with the band the historical certified percentage would give (flagged for HR, never auto-corrected). */
+  legacyPercentageConflict?: boolean
+  /** V146 - false when the recorded type is a retired category HR has not yet confirmed or replaced. */
+  disabilityTypeActive?: boolean
+  /** V146 - HR-approved suggested replacement code (VH/HH/MH) for a retired type; never applied automatically. */
+  suggestedDisabilityTypeCode?: string | null
+  /** V146 - disability declared but no UDID recorded yet. */
+  udidMissing?: boolean
 }
 
 export interface OnboardingSocialProfileRequest {
@@ -716,9 +855,77 @@ export interface OnboardingSocialProfileRequest {
   subCasteCommunity?: string | null
   isPwbd: boolean
   disabilityType?: string | null
+  disabilityTypeId?: number | null
+  /** LEGACY, ignored by the server since V146. */
   disabilityPercentage?: number | null
   isExServiceman: boolean
-  isSportsQuota: boolean
+  isEws: boolean
+  disabilityBand?: DisabilityBand | null
+  udid?: string | null
+}
+
+// --- Personal Particulars Change Requests (EWS / Ex-Servicemen / Disability / Religion / Mother Language) ---
+export type PersonalParticularType = 'EWS' | 'EX_SERVICEMEN' | 'DISABILITY_PARTICULARS' | 'RELIGION' | 'MOTHER_LANGUAGE'
+export type PersonalParticularsChangeRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+
+export interface PersonalParticularsSnapshot {
+  ews: boolean | null
+  exServiceman: boolean | null
+  isPwbd: boolean | null
+  disabilityTypeId: number | null
+  disabilityTypeCode: string | null
+  disabilityTypeLabel: string | null
+  disabilityPercentage: number | null
+  disabilityPercentageBand: DisabilityPercentageBand | null
+  /** RELIGION (V128) - nationalMinorityClassification is always derived, display-only, never itself a requested value. */
+  religionId: number | null
+  religionCode: string | null
+  religionLabel: string | null
+  nationalMinorityClassification: MinorityClassification | null
+  /** MOTHER_LANGUAGE (V128). */
+  motherLanguageId: number | null
+  motherLanguageLabel: string | null
+}
+
+export interface PersonalParticularsChangeRequestCreateRequest {
+  particularType: PersonalParticularType
+  requestedEws?: boolean | null
+  requestedExServiceman?: boolean | null
+  requestedIsPwbd?: boolean | null
+  requestedDisabilityTypeId?: number | null
+  requestedDisabilityPercentage?: number | null
+  /** RELIGION only (V128). */
+  requestedReligionId?: number | null
+  /** MOTHER_LANGUAGE only (V128). */
+  requestedMotherLanguageId?: number | null
+  reason: string
+  attachmentS3Key?: string | null
+  attachmentOriginalFilename?: string | null
+}
+
+export interface PersonalParticularsChangeRequestReviewRequest {
+  remarks?: string | null
+  expectedVersion?: number | null
+}
+
+export interface PersonalParticularsChangeRequestResponse {
+  id: number
+  requestNumber: string
+  employeeId: number
+  employeeName: string
+  particularType: PersonalParticularType
+  status: PersonalParticularsChangeRequestStatus
+  currentSnapshot: PersonalParticularsSnapshot
+  requestedValues: PersonalParticularsSnapshot
+  reason: string
+  attachmentS3Key?: string | null
+  attachmentOriginalFilename?: string | null
+  raisedById: number
+  raisedAt: string
+  reviewedById?: number | null
+  reviewedAt?: string | null
+  reviewRemarks?: string | null
+  version: number
 }
 
 export interface OnboardingDraftUpsertRequest {
@@ -769,11 +976,65 @@ export interface OnboardingSubmitResponse {
 }
 
 // --- Post Master (PostMasterController, PIMS_SPEC.md Feature 2) ---
-export type VacancyStatus = 'VACANT' | 'OCCUPIED' | 'FROZEN' | 'ABOLISHED'
+export type VacancyStatus = 'VACANT' | 'OCCUPIED' | 'FROZEN' | 'ABOLISHED' | 'APPROVED_PENDING'
+
+// --- Post Management business selectors (PostManagementLookupController) ---
+/** Why a screen wants a post: the server fixes the permission and eligible seat statuses from this. */
+export type PostLookupPurpose =
+  | 'MOVEMENT_DESTINATION_SUBSTANTIVE'
+  | 'MOVEMENT_DESTINATION_NON_SUBSTANTIVE'
+  | 'MOVEMENT_SOURCE'
+  | 'RECON_HOLD'
+  | 'ROSTER_MAPPING'
+  | 'IDENTITY_CHANGE'
+  | 'HISTORY_ROSTER'
+  | 'HISTORY_POSTING'
+  | 'AUTHORITY_CONFIGURATION'
+  | 'AUTHORITY_HISTORY'
+  | 'HIERARCHY_LINK'
+
+export type EmployeeLookupPurpose = 'MOVEMENT' | 'HISTORY_POSTING' | 'LIAISON_OFFICER'
+
+/** GET /v1/post-management/lookups/{departments,designations,regional-offices,dpcs} - AG-01: master-data choices for the post-request form, id + label only. */
+export interface PostMasterDataOption {
+  id: number
+  label: string
+}
+
+/** GET /v1/post-management/lookups/grade-scales */
+export interface PostGradeScaleOption {
+  scaleCode: string
+  label: string
+}
+
+/** GET /v1/post-management/lookups/posts - `id` is the internal key sent back to workflow APIs; never shown to a user. */
+export interface PostLookupResult {
+  id: number
+  postNumber: string | null
+  businessPostCode: string | null
+  legacyPostCode: string | null
+  title: string
+  departmentName: string
+  designationTitle: string
+  vacancyStatus: VacancyStatus
+  incumbent: { employeeCode: string; employeeName: string } | null
+}
+
+/** GET /v1/post-management/lookups/employees - identity only; `id` is the internal key sent back to workflow APIs. */
+export interface EmployeeLookupResult {
+  id: number
+  employeeCode: string
+  fullName: string
+  designationTitle: string | null
+  currentPost: { postId: number; businessPostCode: string | null; title: string } | null
+}
 
 export interface PostMasterResponse {
   id: number
   postCode: string
+  postNumber: string | null
+  businessPostCode: string | null
+  legacyPostCode: string | null
   title: string
   departmentId: number
   departmentName: string
@@ -792,6 +1053,7 @@ export interface PostMasterResponse {
   vacancyStatus: VacancyStatus
   isBudgeted: boolean
   active: boolean
+  activeReconciliationRequestId: number | null
   createdAt: string
   updatedAt: string
 }
@@ -823,6 +1085,9 @@ export interface PostIncumbencyResponse {
   postCode: string
   employeeId: number
   employeeCode: string
+  employeeName: string | null
+  postTitle: string | null
+  businessPostCode: string | null
   assignmentType: AssignmentType
   startDate: string
   endDate: string | null
@@ -849,6 +1114,175 @@ export interface AssignIncumbencyRequest {
   orderDate?: string | null
 }
 
+// --- Post Management Dashboard (POST-05) ---
+export interface PostManagementDashboardResponse {
+  totalSanctioned: number
+  occupied: number
+  vacant: number
+  frozen: number
+  abolished: number
+  pendingCreationRequests: number
+  pendingReconApprovals: number
+}
+
+// --- POST-02: Post Creation / Identity Requests ---
+export type PostCreationRequestStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+export type PostCreationRequestType = 'CREATE_POST' | 'IDENTITY_CHANGE'
+
+export interface PostCreationRequestResponse {
+  id: number
+  requestNumber: string
+  requestType: PostCreationRequestType
+  status: PostCreationRequestStatus
+  targetPostId: number | null
+  targetPostNumber: string | null
+  proposedTitle: string | null
+  proposedDepartmentId: number | null
+  proposedDepartmentName: string | null
+  proposedDesignationId: number | null
+  proposedDesignationTitle: string | null
+  proposedRoId: number | null
+  proposedRoName: string | null
+  proposedDpcId: number | null
+  proposedDpcName: string | null
+  proposedUnitSegment: string | null
+  proposedGradeSegment: string | null
+  proposedBudgeted: boolean
+  effectiveFrom: string | null
+  orderReference: string | null
+  reason: string | null
+  submittedBy: string | null
+  submittedAt: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+  reviewRemarks: string | null
+  version: number
+  createdAt: string
+  proposedOperationalReportingPostId: number | null
+  proposedOperationalReportingPostTitle: string | null
+  proposedAdministrativeReportingPostId: number | null
+  proposedAdministrativeReportingPostTitle: string | null
+  proposedAcceptingAuthorityPostId: number | null
+  proposedAcceptingAuthorityPostTitle: string | null
+  proposedSanctionedGroupId: number | null
+  proposedSanctionedGroupCode: string | null
+  unmappedReasonCode: string | null
+  unmappedJustification: string | null
+}
+
+// --- POST-07 / Release 3: Hierarchy Diagnostics ---
+export type PostHierarchyIssueCode =
+  | 'MISSING_OP_REPORTING'
+  | 'HOO_HAS_PARENT'
+  | 'SELF_REFERENCE_OP'
+  | 'SELF_REFERENCE_ADMIN'
+  | 'SELF_REFERENCE_ACCEPT'
+  | 'CYCLE_DETECTED'
+  | 'VACANT_TARGET'
+  | 'ABOLISHED_TARGET'
+  | 'INACTIVE_TARGET'
+
+export interface PostHierarchyIssue {
+  postId: number
+  postCode: string
+  title: string
+  issueCode: PostHierarchyIssueCode
+  detail: string
+  relatedPostId: number | null
+  relatedPostTitle: string | null
+}
+
+export interface PostHierarchyDiagnosticsResponse {
+  scannedAt: string
+  totalActiveScanned: number
+  issueCount: number
+  issues: PostHierarchyIssue[]
+}
+
+export interface PostHierarchyAffectedPost {
+  postId: number
+  postCode: string
+  title: string
+}
+
+export interface PostHierarchyPreviewResponse {
+  requestId: number
+  requestNumber: string
+  requestType: PostCreationRequestType
+  requestStatus: PostCreationRequestStatus
+  subjectPostId: number | null
+  subjectPostCode: string | null
+  subjectPostTitle: string | null
+  currentOpReportingPostId: number | null
+  currentOpReportingPostTitle: string | null
+  currentAdminReportingPostId: number | null
+  currentAdminReportingPostTitle: string | null
+  currentAcceptingPostId: number | null
+  currentAcceptingPostTitle: string | null
+  proposedOpReportingPostId: number | null
+  proposedOpReportingPostTitle: string | null
+  proposedAdminReportingPostId: number | null
+  proposedAdminReportingPostTitle: string | null
+  proposedAcceptingPostId: number | null
+  proposedAcceptingPostTitle: string | null
+  hasActiveIncumbent: boolean
+  incumbentEmployeeCode: string | null
+  affectedDescendantCount: number
+  affectedDescendants: PostHierarchyAffectedPost[]
+  routingImpactWarnings: string[]
+}
+
+// --- POST-04: Reconciliation / Freeze Workflow ---
+export type ReconciliationRequestStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'HOLD_APPROVED'
+  | 'HOLD_REJECTED'
+  | 'CLEARANCE_SUBMITTED'
+  | 'CLEARED'
+  | 'WITHDRAWN'
+
+export interface ReconciliationRequestResponse {
+  id: number
+  requestNumber: string
+  targetPostId: number
+  targetPostCode: string
+  targetBusinessPostCode: string | null
+  targetPostTitle: string
+  status: ReconciliationRequestStatus
+  freezeReason: string
+  discrepancySummary: string | null
+  sourceDocRefs: string | null
+  requestedEffectiveDate: string | null
+  clearanceReference: string | null
+  clearanceOrderDate: string | null
+  approvedCorrectionDetails: string | null
+  submittedBy: string | null
+  submittedAt: string | null
+  holdReviewedBy: string | null
+  holdReviewedAt: string | null
+  holdReviewRemarks: string | null
+  clearanceSubmittedBy: string | null
+  clearanceSubmittedAt: string | null
+  clearanceReviewedBy: string | null
+  clearanceReviewedAt: string | null
+  clearanceReviewRemarks: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ReconciliationEvidenceResponse {
+  id: number
+  requestId: number
+  refType: 'SOURCE_DOC' | 'CLEARANCE_ORDER' | 'EVIDENCE'
+  refText: string
+  refDate: string | null
+  notes: string | null
+  uploadedBy: string
+  uploadedAt: string
+}
+
 // --- Document Upload (DocumentUploadController, PIMS_SPEC.md Section 3) ---
 export type UploadCategory =
   | 'PHOTO'
@@ -867,6 +1301,7 @@ export type UploadCategory =
   | 'DISCIPLINARY'
   | 'CPF_DISPUTE_ATTACHMENT'
   | 'CPF_WITHDRAWAL_SUPPORTING_DOC'
+  | 'PERSONAL_PARTICULARS_CHANGE_REQUEST_ATTACHMENT'
   | 'OTHER'
 
 export interface DocumentUploadResponse {
@@ -1263,6 +1698,12 @@ export interface ServiceBookEventResponse {
   eventDescription: string | null
   remarks: string | null
   isMigrated: boolean
+  /** Leave/financial source trace (V109) - null on every non-Leave event. */
+  leaveSourceType?: string | null
+  leaveSourceId?: number | null
+  leaveLedgerEntryId?: number | null
+  leaveFinancialEventId?: number | null
+  leaveRevisionId?: number | null
 }
 
 /** Closed vocabulary for POST /api/v1/employees/:id/service-book - the read side (above) stays free-text for legacy-migrated entries. */
@@ -1329,9 +1770,9 @@ export interface SuperannuationCalculationPreviewResponse {
 export type LeaveSession = 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF'
 
 /** Tracked separately from `status` - a PENDING_APPROVAL application can pass through zero or more RECOMMENDED forwards before reaching SANCTIONED/REJECTED. */
-export type LeaveWorkflowStage = 'SUBMITTED' | 'RECOMMENDED' | 'SANCTIONED' | 'REJECTED' | 'CANCELLED'
+export type LeaveWorkflowStage = 'DRAFT' | 'PENDING_VERIFICATION' | 'BALANCE_HELD' | 'SUBMITTED' | 'RECOMMENDED' | 'SANCTIONED' | 'REJECTED' | 'CANCELLED'
 
-export type LeaveActionType = 'SUBMIT' | 'RECOMMEND_FORWARD' | 'SANCTION' | 'REJECT'
+export type LeaveActionType = 'SUBMIT' | 'RECOMMEND_FORWARD' | 'SANCTION' | 'REJECT' | 'CANCEL'
 
 export interface LeaveApplicationResponse {
   id: number
@@ -1357,8 +1798,29 @@ export interface LeaveApplicationResponse {
   rhEntryId: number | null
   debitedEnjoyableDays: number | null
   debitedEncashableDays: number | null
+  outstationIntent: boolean
+  outstationDepartureAt: string | null
+  outstationReturnAt: string | null
+  outstationAddress: string | null
+  outstationContact: string | null
   createdAt: string
   updatedAt: string
+  /** Commuted Leave evidence (accepted P2 backend); absent for ordinary leave. */
+  commutedCategory?: string | null
+  medicalDocumentId?: number | null
+  medicalVerificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED' | null
+  fitnessDocumentId?: number | null
+  fitnessVerificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED' | null
+  actualResumptionDate?: string | null
+  /** JCI leave policy (V118): accounting (BALANCE / NON_DEBIT / ADVANCE_HPL) and the pay consequence Payroll must apply. */
+  accountingMode?: string | null
+  payConsequence?: string | null
+  payrollIntegrationPending?: boolean
+  policyClause?: string | null
+  categoryDetails?: Record<string, unknown> | null
+  abroadVisit?: boolean
+  personnelCleared?: boolean
+  personnelClearanceRequired?: boolean
 }
 
 export interface LeaveApplicationRequest {
@@ -1369,6 +1831,83 @@ export interface LeaveApplicationRequest {
   totalDays: number
   reason: string
   leaveSession?: LeaveSession | null
+  outstationIntent?: boolean
+  outstationDepartureAt?: string | null
+  outstationReturnAt?: string | null
+  outstationAddress?: string | null
+  outstationContact?: string | null
+  /** Mandatory for Commuted Leave; defaults to Medical in the application form. */
+  commutedCategory?: 'MEDICAL' | 'STUDY_PUBLIC_INTEREST' | 'MATERNITY_ADOPTION_CONTINUATION' | null
+  /** Category-specific details required by the leave policy (delivery date, ground, purpose ...). */
+  categoryDetails?: Record<string, unknown> | null
+}
+
+export type StationLeaveStatus = 'DRAFT' | 'PENDING_VERIFICATION' | 'BALANCE_HELD' | 'SANCTIONED' | 'RETURN_CONFIRMED' | 'REJECTED' | 'CANCELLED'
+
+export interface StationLeaveRequest {
+  departureAt: string
+  returnAt: string
+  outstationAddress: string
+  contactDetails: string
+  purpose: string
+}
+
+export interface StationLeaveResponse extends StationLeaveRequest {
+  id: number
+  linkedLeaveApplicationId: number | null
+  status: StationLeaveStatus
+  deemedGranted: boolean
+  decidedByEmployeeId: number | null
+  decisionRemarks: string | null
+  reportingAuthorityId: number | null
+  reportingAuthorityName: string | null
+  currentAssignedToId: number | null
+  currentAssignedToName: string | null
+  returnConfirmedAt: string | null
+  returnConfirmedByEmployeeId: number | null
+  returnConfirmationRemarks: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface LeaveRecordCardEntryResponse {
+  date: string
+  deltaDays: number
+  transactionType: 'APPROVED_LEAVE' | 'LATE_ATTENDANCE_DEDUCTION' | 'REVERSAL'
+  reason: string
+  sanctioningAuthority: string
+  closingBalance: number
+  leaveApplicationId: number | null
+  ledgerEntryId: number | null
+}
+
+export interface LeaveRecordCardResponse {
+  year: number
+  leaveTypeId: number
+  leaveTypeCode: 'CL' | 'RH'
+  leaveTypeName: string
+  openingBalance: number
+  closingBalance: number
+  entries: LeaveRecordCardEntryResponse[]
+}
+
+export interface StandaloneRhApplicationRequest {
+  rhHolidayId: number
+  reason: string
+  outstationIntent?: boolean
+  outstationDepartureAt?: string | null
+  outstationReturnAt?: string | null
+  outstationAddress?: string | null
+  outstationContact?: string | null
+}
+
+export interface RhEligibilityResponse {
+  holidayId: number
+  holidayDate: string
+  holidayName: string
+  eligible: boolean
+  reason: string | null
+  retrospectiveDeadline: string | null
 }
 
 // --- Leave routing / forwarding / sanctioning (LeaveRoutingController, /api/v1/leaves) ---
@@ -1442,7 +1981,7 @@ export interface LeaveTypeMasterUpdateRequest {
 
 // --- Device Registration (RegisteredDeviceController, /api/v1/attendance/devices) ---
 export type DeviceType = 'ANDROID_MOBILE' | 'IOS_MOBILE' | 'LAPTOP_DESKTOP_WEB' | 'LAPTOP_DESKTOP_CLIENT' | 'BIOMETRIC_TERMINAL'
-export type DeviceApprovalStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'REVOKED'
+export type DeviceApprovalStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'REVOKED'
 
 export interface RegisteredDeviceResponse {
   id: number
@@ -1455,8 +1994,17 @@ export interface RegisteredDeviceResponse {
   deviceIdentifier: string
   platform: string | null
   status: DeviceApprovalStatus
+  isMobile: boolean
+  replacesDeviceId: number | null
+  rejectedReason: string | null
+  suspendedReason: string | null
+  reviewedByName: string | null
+  reviewedAt: string | null
   approvedByName: string | null
   approvedAt: string | null
+  credentialIssued: boolean
+  attestationProvider: string | null
+  lastAttestationResult: string | null
   createdAt: string
 }
 
@@ -1465,10 +2013,58 @@ export interface DeviceRegistrationRequest {
   deviceType: DeviceType
   deviceIdentifier: string
   platform: string | null
+  replacesDeviceId?: number | null
+  publicKeyBase64?: string | null
+  keyAlgorithm?: string | null
 }
 
 export interface DeviceStatusUpdateRequest {
   status: DeviceApprovalStatus
+  reason?: string | null
+}
+
+// --- Biometric Registration (AttendanceIdentityController + BiometricReviewController) ---
+export type BiometricReviewStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'RE_REGISTRATION_REQUIRED'
+export type BiometricEnrollmentMode = 'STANDARD' | 'REMOTE'
+
+export interface FaceStatusResponse {
+  enrolled: boolean
+  templateVersion: number | null
+  reviewStatus: BiometricReviewStatus | null
+  enrollmentMode: BiometricEnrollmentMode | null
+  rejectedReason: string | null
+  suspendedReason: string | null
+}
+
+export interface BiometricQueueRow {
+  employeeId: number
+  employeeCode: string
+  employeeName: string
+  templateVersion: number
+  reviewStatus: BiometricReviewStatus
+  enrollmentMode: BiometricEnrollmentMode
+  assignedReviewerId: number | null
+  enrolledAt: string
+}
+
+export interface BiometricStatusResponse {
+  enrolled: boolean
+  employeeCode: string
+  employeeName: string
+  templateVersion: number
+  reviewStatus: BiometricReviewStatus
+  enrollmentMode: BiometricEnrollmentMode
+  rejectedReason: string | null
+  suspendedReason: string | null
+  reviewedByEmployeeId: number | null
+  reviewedAt: string | null
+  assignedReviewerId: number | null
+  enrolledAt: string
+}
+
+export interface BiometricReviewDecisionRequest {
+  status: BiometricReviewStatus
+  reason?: string | null
 }
 
 // --- Leave balances (LeaveBalanceController, Phase E) ---
@@ -1483,6 +2079,11 @@ export interface LeaveBalanceResponse {
   reservedDays: number
   availableDays: number
   updatedAt: string
+  /** LEGACY / RECONCILIATION_REQUIRED / VERIFIED / UNIFIED_ACTIVE - UNIFIED_ACTIVE EL/HPL is one statutory pool. */
+  authorityState?: 'LEGACY' | 'RECONCILIATION_REQUIRED' | 'VERIFIED' | 'UNIFIED_ACTIVE'
+  bufferDays?: number
+  reservedBufferDays?: number
+  unifiedAvailableDays?: number
 }
 
 // --- Leave application preview (LeaveApplicationController /preview, Phase D) ---
@@ -1492,6 +2093,7 @@ export interface LeaveApplicationPreviewRequest {
   startDate: string
   endDate: string
   leaveSession?: LeaveSession | null
+  categoryDetails?: Record<string, unknown> | null
 }
 
 export interface LeaveApplicationPreviewResponse {
@@ -1501,6 +2103,91 @@ export interface LeaveApplicationPreviewResponse {
   valid: boolean
   /** The CCS-rule violation text when valid is false, null otherwise. */
   message: string | null
+  /** Stable business reason code of the rule that rejected the application. */
+  reasonCode?: string | null
+  accountingMode?: string | null
+  payConsequence?: string | null
+  payrollIntegrationPending?: boolean
+  warnings?: string[]
+  /** The figures the rule used (superannuation date, completed months, ceiling ...). */
+  facts?: Record<string, unknown>
+}
+
+// --- JCI leave policy (LeavePolicyService / LeavePolicyWorkflowService) ---
+
+export interface LeavePolicyField {
+  key: string
+  label: string
+  type: 'text' | 'date' | 'boolean' | 'select' | 'child'
+  required: boolean
+  options: string[]
+}
+
+/** One leave category as the backend evaluates it for the signed-in employee (eligibility is authoritative on the server). */
+export interface LeavePolicyCategory {
+  leaveTypeId: number
+  code: string
+  name: string
+  applicable: boolean
+  reasonCode: string | null
+  message: string | null
+  accountingMode: string
+  payConsequence: string | null
+  payrollIntegrationPending: boolean
+  entitlement: string | null
+  limits: string | null
+  usage: string | null
+  sourceClause: string | null
+  policyNote: string | null
+  authorityConfirmed: boolean
+  fields: LeavePolicyField[]
+  documents: string[]
+}
+
+export interface LeaveEvidenceRequirement {
+  evidenceType: string
+  description: string
+  requiredAt: 'SUBMISSION' | 'SANCTION' | 'RESUMPTION'
+  satisfied: boolean
+}
+
+export interface LeaveEvidenceItem {
+  id: number
+  applicationId: number
+  evidenceType: string
+  documentId: number
+  submittedBy: number
+  verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED'
+  verifiedBy: number | null
+  remarks: string | null
+}
+
+/** Leave Conversion request (Policy 14) as the backend returns it. */
+export interface LeaveConversionView {
+  id: number
+  originalApplicationId: number
+  originalLeaveType: string
+  targetLeaveTypeCode: string
+  targetLeaveTypeName: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
+  reason: string
+  startDate: string
+  endDate: string
+  returnDate: string
+  deadline: string
+  requestedAt: string
+  employeeCode: string
+  employeeName: string
+  assignedToName: string
+  decidedAt: string | null
+  decisionRemarks: string | null
+  newApplicationId: number | null
+  payrollAdjustmentPending: boolean
+}
+
+export interface LeaveEvidenceView {
+  requirements: LeaveEvidenceRequirement[]
+  attached: LeaveEvidenceItem[]
 }
 
 // --- Leave ledger (LeaveLedgerEntryController, Phase C) ---
@@ -1529,6 +2216,21 @@ export type LeaveLedgerSource =
   | 'ATTENDANCE_PENALTY_REFUND'
   | 'TRANSFER_JT_CONVERSION'
   | 'TERMINAL_ENCASHMENT'
+  | 'MIGRATION_OPENING_BALANCE'
+  | 'EL_AVAILMENT_DEBIT'
+  | 'HPL_AVAILMENT_DEBIT'
+  | 'EL_AVAILMENT_REVERSAL'
+  | 'HPL_AVAILMENT_REVERSAL'
+  | 'COMMUTED_LEAVE_HPL_REVERSAL'
+  | 'HPL_SEMI_ANNUAL_ACCRUAL'
+  | 'EL_BUFFER_RECONCILIATION'
+  | 'EL_BUFFER_LAPSE'
+  | 'COMMUTED_LEAVE_CLAWBACK_RECLASSIFICATION'
+  | 'EL_ENCASHMENT_REVERSAL'
+  | 'TERMINAL_EL_ENCASHMENT'
+  | 'TERMINAL_HPL_ENCASHMENT'
+  | 'TERMINAL_EL_ENCASH_REVERSAL'
+  | 'TERMINAL_HPL_ENCASH_REVERSAL'
 
 // --- ALMS Phase 2/3: EL entitlement sub-ledger (LeaveEntitlementBalanceController) ---
 export interface LeaveEntitlementBalanceResponse {
@@ -1558,6 +2260,9 @@ export interface LeaveEntitlementBalanceResponse {
   enjoyableReserved: number
   enjoyableCurrent: number
   enjoyableAvailable: number
+  separateAccountOpening: number
+  separateAccountCurrent: number
+  separateAccountAvailable: number
 }
 
 // --- ALMS Phase 2/3: baseline take-on (LeaveBaselineTakeOnController) ---
@@ -1566,8 +2271,6 @@ export interface BaselineTakeOnRequest {
   leaveTypeId: number
   asOnDate: string
   openingBalance: number
-  openingEncashableEl?: number | null
-  openingEnjoyableEl?: number | null
   physicalServiceBookFolio?: string | null
   verificationOrderRef?: string | null
 }
@@ -1580,18 +2283,20 @@ export interface BaselineTakeOnResponse {
   leaveTypeCode: string
   asOnDate: string
   openingBalance: number
-  openingEncashableEl: number
-  openingEnjoyableEl: number
   physicalServiceBookFolio: string | null
   verificationOrderRef: string | null
   verifiedByEmployeeId: number | null
   locked: boolean
   createdAt: string
+  status: 'PENDING_APPROVAL' | 'APPROVED'
+  enteredByUsername: string | null
+  enteredAt: string | null
+  approvedByUsername: string | null
+  approvedAt: string | null
 }
 
 // --- ALMS Phase 2/3: combined CL+RH (CombinedLeaveController) ---
 export interface CombinedLeaveApplicationRequest {
-  employeeId: number
   clLeaveTypeId: number
   clStartDate: string
   clEndDate: string
@@ -1601,6 +2306,11 @@ export interface CombinedLeaveApplicationRequest {
   rhSession?: LeaveSession | null
   rhHolidayId: number
   reason: string
+  outstationIntent?: boolean
+  outstationDepartureAt?: string | null
+  outstationReturnAt?: string | null
+  outstationAddress?: string | null
+  outstationContact?: string | null
 }
 
 export interface CombinedLeaveApplicationResponse {
@@ -1623,6 +2333,11 @@ export interface LeaveEncashmentRequest {
 export interface EncashmentGateDecisionRequest {
   approve: boolean
   remarks?: string | null
+  sanctionedGrossAmount?: number
+  tdsAmount?: number
+  paymentRoute?: 'PAYROLL' | 'SUPPLEMENTARY_BILL'
+  payrollYear?: number
+  payrollMonth?: number
 }
 
 export interface LeaveEncashmentResponse {
@@ -1644,6 +2359,12 @@ export interface LeaveEncashmentResponse {
   financeApprovedByEmployeeId: number | null
   financeApprovedAt: string | null
   financeRemarks: string | null
+  financeSanctionedGrossAmount?: number | null
+  financeTdsAmount?: number | null
+  financeNetAmount?: number | null
+  financePaymentRoute?: 'PAYROLL' | 'SUPPLEMENTARY_BILL' | null
+  scheduledPayrollYear?: number | null
+  scheduledPayrollMonth?: number | null
   payrollEligible: boolean
   serviceBookEntryId: number | null
   /** Null for applications submitted before V63 and never finance-approved since. */
@@ -1663,6 +2384,13 @@ export interface LeaveEncashmentResponse {
   applicationDate: string
   createdAt: string
   updatedAt: string
+  /** Non-null only if the applicant withdrew this application while it was still PENDING at both gates - see LeaveEncashmentService.withdraw(). */
+  withdrawnAt: string | null
+  withdrawalReason: string | null
+}
+
+export interface WithdrawEncashmentRequest {
+  reason?: string | null
 }
 
 /** Month/year-wise sanction history row - voucherRefNo is a synthesized "ELE-{id}" display value, not a real finance voucher number (this schema has no separate voucher-numbering system). */
@@ -1677,12 +2405,23 @@ export interface LeaveEncashmentHistoryResponse {
   basicPay: number | null
   daRateApplied: number | null
   grossAmount: number | null
+  sanctionedGrossAmount: number | null
+  tdsAmount: number
+  netAmount: number | null
+  paymentRoute: 'PAYROLL' | 'SUPPLEMENTARY_BILL' | null
+  scheduledPayrollYear: number | null
+  scheduledPayrollMonth: number | null
   arrearAmount: number
   arrearSettled: boolean
   hrApprovedAt: string | null
   hrApprovedByName: string | null
+  hrApprovedByDesignation: string | null
   financeApprovedAt: string | null
+  financeApprovedByEmployeeId: number | null
   financeApprovedByName: string | null
+  financeApprovedByDesignation: string | null
+  financeRecalledAt: string | null
+  financeRecallReason: string | null
   status: 'SANCTIONED' | 'REJECTED'
 }
 
@@ -1771,6 +2510,32 @@ export interface EmployeeAparResponse {
   representationText: string | null
   createdAt: string
   updatedAt: string
+}
+
+/** POST /api/apar - EmployeeApar's frozen-snapshot model: reporting/reviewing/accepting are fixed at initiation. */
+export interface EmployeeAparRequest {
+  aparCycleId: number
+  employeeId: number
+  reportingOfficerId: number
+  reviewingOfficerId: number
+  acceptingAuthorityId: number
+  /** Optional: free-text summary of which fields above were accepted from GET /initiation-defaults vs overridden by HR - recorded to the audit trail only, never alters the frozen columns. */
+  derivationNote?: string | null
+}
+
+/** GET /api/apar/initiation-defaults?employeeId=&asOf= - non-mutating; a suggestion only, HR always confirms/overrides via POST /api/apar. */
+export interface AparOfficerSuggestion {
+  employeeId: number | null
+  employeeCode: string | null
+  employeeName: string | null
+  reasonCode: string
+  message: string
+}
+export interface AparInitiationDefaults {
+  employeeId: number
+  reportingOfficer: AparOfficerSuggestion
+  reviewingOfficer: AparOfficerSuggestion
+  acceptingAuthority: AparOfficerSuggestion
 }
 
 export interface AparCycleResponse {
@@ -2388,6 +3153,97 @@ export interface IncrementBatchProcessResponse {
   skippedReasons: string[]
 }
 
+// --- Basic Pay Management (BasicPayManagementService / BasicPayManagementController) ---
+
+export interface BasicPayRegisterEntry {
+  employeeId: number
+  employeeCode: string
+  employeeName: string
+  designation: string | null
+  grade: string | null
+  basicPay: number
+  effectiveDate: string
+  lastPayEvent: string
+  status: string
+}
+
+export interface BasicPayHistoryEntry {
+  eventDate: string
+  effectiveDate: string
+  eventLabel: string
+  oldBasicPay: number | null
+  revisedBasicPay: number
+  sourceReference: string | null
+  remarks: string | null
+}
+
+export type BasicPayIncrementType = 'REGULAR' | 'HELD'
+export type BasicPayEligibility = 'REGULAR_ELIGIBLE' | 'HELD_ELIGIBLE' | 'ALREADY_EFFECTED' | 'EXCEPTION'
+
+export interface BasicPayEligibleIncrementEntry {
+  employeeId: number
+  employeeCode: string
+  employeeName: string
+  grade: string | null
+  attendanceReference: string | null
+  incrementDueDate: string
+  effectiveDate: string | null
+  currentBasicPay: number
+  incrementAmount: number | null
+  newBasicPay: number | null
+  eligibility: BasicPayEligibility
+  incrementType: BasicPayIncrementType | null
+  selectable: boolean
+  remarks: string | null
+}
+
+export interface BasicPayIncrementBatchSubmitRequest {
+  incrementMonth: number
+  incrementYear: number
+  employeeIds: number[]
+}
+
+export type BasicPayBatchOperationStatus = 'WAITING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
+
+export interface BasicPayIncrementBatchSummary {
+  batchId: number
+  batchNumber: string
+  incrementMonth: number
+  incrementYear: number
+  runAt: string
+  runByEmployeeName: string | null
+  runByDesignation: string | null
+  effectedCount: number | null
+  heldCount: number | null
+  orderReference: string | null
+  status: BasicPayBatchOperationStatus
+  serviceBookStatus: BasicPayBatchOperationStatus
+  payrollBasicStatus: BasicPayBatchOperationStatus
+  orderStatus: BasicPayBatchOperationStatus
+}
+
+export interface BasicPayIncrementBatchItemDetail {
+  employeeCode: string
+  employeeName: string
+  attendanceReference: string | null
+  effectiveDate: string
+  oldBasicPay: number
+  newBasicPay: number
+  incrementType: BasicPayIncrementType
+  status: string
+  orderReference: string | null
+  remarks: string | null
+}
+
+export interface BasicPayIncrementBatchDetail {
+  batch: BasicPayIncrementBatchSummary
+  items: BasicPayIncrementBatchItemDetail[]
+}
+
+export interface BasicPayGenerateOrderRequest {
+  orderReference: string
+}
+
 export interface TabularReportResponse {
   columns: string[]
   rows: Record<string, unknown>[]
@@ -2722,7 +3578,7 @@ export interface ExitClearanceFinalizeRequest {
 }
 
 // --- Terminal Settlement (TerminalSettlementController) ---
-export type TerminalSettlementStatus = 'DRAFT' | 'AUDITED' | 'APPROVED' | 'DISBURSED'
+export type TerminalSettlementStatus = 'DRAFT' | 'AUDITED' | 'APPROVED' | 'DISBURSED' | 'REVERSED'
 export type BeneficiaryType = 'SELF' | 'NOMINEE' | 'LEGAL_HEIR'
 
 export interface TerminalSettlementBeneficiaryResponse {
@@ -3627,6 +4483,8 @@ export type CpfLoanApplicationStatus = 'APPLIED' | 'SANCTIONED' | 'DISBURSED' | 
 export type CpfLoanRecoveryPhase = 'PRINCIPAL' | 'INTEREST' | 'CLOSED'
 export const CPF_LOAN_PURPOSES = ['HOUSING', 'MEDICAL', 'MARRIAGE', 'EDUCATION', 'SPECIAL'] as const
 export type CpfLoanPurpose = (typeof CPF_LOAN_PURPOSES)[number]
+/** Derived server-side in CpfLoanApplicationResponse.from() - see CpfLoanRecoveryStatus's own javadoc for the calendar-months-elapsed-vs-recovered formula (loan-level health, not a month-by-month reconciliation). */
+export type CpfLoanRecoveryStatus = 'NOT_APPLICABLE' | 'RECOVERED' | 'CURRENT' | 'DUE_THIS_MONTH' | 'OVERDUE'
 
 export interface CpfLoanEligibilityResponse {
   employeeId: number
@@ -3667,6 +4525,10 @@ export interface CpfLoanApplicationResponse {
   employeeId: number
   employeeCode: string
   employeeName: string
+  /** The CPF Trust's own principal account identifier - always the primary identifier in the UI, never employeeCode. Nullable until onboarding assigns one. */
+  employeeCpfAcNo: string | null
+  /** Supporting context only - never a standalone column/primary identifier. */
+  employeeDepartmentName: string
   loanType: CpfLoanType
   purpose: string
   applicationReason: string | null
@@ -3697,6 +4559,20 @@ export interface CpfLoanApplicationResponse {
   createdAt: string
   /** Part 7/38 - the cpf_application.id this loan was bridged from, when it originated through the rule-engine flow. Null for a loan applied directly through the legacy CpfLoanController. */
   cpfApplicationId: string | null
+  recoveryStatus: CpfLoanRecoveryStatus
+  /** The principal+interest amount expected this recovery cycle (whichever phase the loan is currently in) - 0 when recoveryStatus is NOT_APPLICABLE or RECOVERED. */
+  currentCycleDue: number
+}
+
+/** GET /v1/payroll/trust/loans/{id}/recovery-history - merged payroll-batch-recovery + cash-settlement feed, newest first. */
+export interface CpfLoanRecoveryHistoryEntryResponse {
+  id: number
+  source: 'PAYROLL_DEDUCTION' | 'CASH_SETTLEMENT'
+  referenceNo: string
+  actionType: string
+  amount: number
+  status: string
+  postingDate: string
 }
 
 // --- CPF Loan Settlement (direct out-of-payroll cash/instrument settlement - CpfLoanController) ---
@@ -3732,6 +4608,9 @@ export interface CpfLoanSettlementResponse {
   loanId: number
   loanApplicationNo: string
   employeeId: number
+  employeeCode: string
+  employeeName: string
+  employeeCpfAcNo: string | null
   finYear: string
   settlementType: CpfLoanSettlementMode
   instrumentOrChallanNo: string
@@ -4449,4 +5328,1521 @@ export interface JciEccsMigrationStatusResponse {
   promoted: number
   rejected: number
   rejectedRows: { id: number; employeeCode: string; membershipCode: string; rejectionReason: string | null }[]
+}
+
+export interface JciEccsLegacyLoanImportResponse {
+  importedLoans: number
+  skippedExistingLoans: number
+  importedRepayments: number
+  warnings: string[]
+}
+
+// --- Leave Sanction / Forwarding Workbench + Link Officer (LeaveWorkbenchController, /v1/leave-workbench) ---
+export interface WorkbenchLinkOfficerView {
+  required: boolean
+  state: 'NOT_REQUIRED' | 'MISSING' | 'ACTIVE' | 'REVALIDATION_REQUIRED'
+  employeeId: number | null
+  name: string | null
+  acknowledged: boolean
+  blockedReason: string | null
+}
+export interface WorkbenchInboxItem {
+  id: number
+  applicationNumber: string
+  applicationType: 'LEAVE' | 'STATION_LEAVE'
+  applicantId: number
+  applicantCode: string
+  applicantName: string
+  applicantDesignation: string | null
+  applicantPost: string | null
+  department: string | null
+  office: string | null
+  leaveTypeCode: string
+  leaveTypeName: string
+  startDate: string
+  endDate: string
+  totalDays: number
+  workflowStage: string
+  submittedAt: string
+  currentAuthority: WorkbenchRouteAuthority | null
+  nextAuthority: WorkbenchRouteAuthority | null
+  routeSequence: number
+  totalRouteSteps: number
+  frozenRoute: WorkbenchRouteAuthority[]
+  canForward: boolean
+  canSanction: boolean
+  canReject: boolean
+  linkOfficer: WorkbenchLinkOfficerView
+  reason: string | null
+  stationAddress: string | null
+  stationContact: string | null
+  linkedLeaveApplicationId: number | null
+}
+export interface WorkbenchRouteAuthority { sequence: number; name: string; designation: string | null; post: string | null; stepType: string; status: string }
+export interface WorkbenchInboxCounts {
+  pending: number
+  byStage: Record<string, number>
+  linkOfficerMissing: number
+  linkOfficerRevalidationRequired: number
+}
+export interface WorkbenchOutboxItem { actionId: number; applicationId: number; applicationNumber: string; applicationType: 'LEAVE' | 'STATION_LEAVE'; applicantCode: string; applicantName: string; leaveTypeCode: string; startDate: string; endDate: string; totalDays: number; action: 'RECOMMEND_FORWARD' | 'SANCTION' | 'REJECT'; forwardedToName: string | null; remarks: string | null; actionedAt: string }
+export interface LinkOfficerCandidate {
+  employeeId: number
+  employeeCode: string
+  name: string
+  designation: string | null
+  post: string | null
+  departmentName: string | null
+  officeName: string | null
+  eligible: boolean
+  availability: 'AVAILABLE' | 'CAUTION' | 'UNAVAILABLE'
+  blockers: string[]
+  warnings: string[]
+  leaveConflicts: { applicationId: number; status: string; leaveType: string; from: string; to: string }[]
+  overlappingLinkOfficerAssignments: { assignmentId: number; leaveApplicationId: number; from: string; to: string }[]
+}
+export interface LinkOfficerAssignment {
+  id: number
+  leaveApplicationId: number
+  linkOfficerEmployeeId: number
+  linkOfficerName: string
+  selectedByEmployeeId: number
+  effectiveFrom: string
+  effectiveTo: string
+  status: 'ACTIVE' | 'REVALIDATION_REQUIRED' | 'SUPERSEDED' | 'CANCELLED'
+  intimationStatus: 'PENDING' | 'SENT' | 'FAILED' | 'NO_ADDRESS'
+  intimatedAt: string | null
+  acknowledgedAt: string | null
+  conflictSummary: string | null
+  supersedesId: number | null
+  supersededById: number | null
+  endReason: string | null
+}
+export interface LinkOfficerHistory {
+  assignments: LinkOfficerAssignment[]
+  events: { assignmentId: number; eventType: string; actorEmployeeId: number | null; detail: string | null; at: string }[]
+}
+
+// --- Leave financial processing (arrear revisions + supplementary disbursement) ---
+export interface LeaveFinancialRevisionResponse {
+  id: number
+  sourceType: 'IN_SERVICE_EL_ENCASHMENT' | 'TERMINAL_LEAVE_ENCASHMENT'
+  sourceId: number
+  payeeEmployeeId: number
+  arrearType: string
+  revisionRef: string
+  originalEntitlement: number
+  priorArrears: number
+  revisedCumulativeEntitlement: number
+  arrearAmount: number
+  status: string
+  financialEventId: number | null
+  payeeName: string
+  payeeEmploymentStatus: string
+  payeeDetailsVerified: boolean
+}
+export interface SupplementaryDisbursementResponse {
+  id: number
+  sourceType: string
+  sourceId: number
+  payeeEmployeeId: number
+  employmentStatusSnapshot: string
+  amount: number
+  status: 'PENDING_AUTHORIZATION' | 'AUTHORIZED' | 'PAID' | 'FAILED' | 'REVERSED' | 'CANCELLED'
+  paymentReference: string | null
+  attempts: number
+  sourceReference: string | null
+  payeeVerified: boolean
+  makerEmployeeId: number
+  authorizerEmployeeId: number | null
+  payeeName: string
+}
+export interface TerminalLeaveCertificateView {
+  id: number
+  status: 'VERIFIED' | 'CONSUMED' | 'REVOKED'
+  verifierEmployeeId: number
+  verifierDesignation: string | null
+  competentVerifierRule: string
+  boundaryLedgerEntryId: number | null
+  verifiedElDays: number
+  verifiedHplDays: number
+}
+
+// --- Late-attendance CL penalty condonation / administrative correction (LatePenaltyController) ---
+export type LatePenaltyStatus = 'NO_REQUEST' | 'PENDING' | 'APPROVED' | 'REJECTED'
+export interface LatePenaltyRow {
+  penaltyLedgerEntryId: number
+  dailyAttendanceId: number | null
+  employeeId: number
+  employeeCode: string
+  employeeName: string
+  attendanceDate: string
+  leaveTypeCode: string
+  penaltyDays: number
+  penaltyDescription: string
+  /** The penalty fell to Leave Without Pay: it affects salary and is a payroll correction, never a leave-ledger reversal. */
+  requiresPayrollCorrection: boolean
+  requestId: number | null
+  requestType: 'CONDONATION' | 'ADMIN_CORRECTION' | null
+  status: LatePenaltyStatus
+  reason: string | null
+  requestedById: number | null
+  requestedByName: string | null
+  requestedAt: string | null
+  windowDeadline: string | null
+  windowOpen: boolean
+  decidedByName: string | null
+  decidedAt: string | null
+  decisionRemarks: string | null
+  reversalLedgerEntryId: number | null
+  reversalDays: number | null
+  balanceBefore: number | null
+  balanceAfter: number | null
+  canRequest: boolean
+  canDecide: boolean
+  canReverse: boolean
+  /** Monthly governance status of this penalty (null when it is not (yet) a case of a monthly cycle). */
+  monthlyStatus: string | null
+  monthlyAuthority: string | null
+  monthlyDecisionRemark: string | null
+  monthlyPeriod: string | null
+}
+
+// --- Monthly late-attendance condonation governance (LateCondonationController) ---
+export type LateCondonationCycleStatus = 'OPEN' | 'SUBMITTED_TO_HR_ADMIN' | 'RETURNED_TO_MAKER' | 'READY_FOR_AUTHORITY' | 'FORWARDED_TO_AUTHORITIES' | 'PARTIALLY_DECIDED' | 'DECISION_COMPLETE' | 'CONDONATION_POSTED' | 'CLOSED'
+export type LateCondonationCaseStatus = 'PREPARED' | 'PENDING_DECISION' | 'APPROVED_FOR_CONDONATION' | 'PENALTY_RETAINED' | 'RETURNED_FOR_CLARIFICATION' | 'CLARIFICATION_PROVIDED' | 'POSTED' | 'NOT_POSTED_ALREADY_REVERSED'
+export interface LateCondonationCycleView {
+  id: number
+  payrollLabel: string
+  payrollYear: number
+  payrollMonth: number
+  periodStart: string
+  periodEnd: string
+  /** Built by the backend from the Payroll engine (26th previous month - 25th); never derived in the browser. */
+  periodLabel: string
+  status: LateCondonationCycleStatus
+  returnReason: string | null
+  openedBy: string | null
+  submittedBy: string | null
+  reviewedBy: string | null
+  compiledAt: string | null
+  postedAt: string | null
+  closedAt: string | null
+  /** What THIS caller may do NOW (cycle state + DB-backed permission + maker/checker) - the client only renders it. */
+  actions: string[]
+  cases: number
+  employees: number
+}
+export interface LateCondonationGroupRow { key: string; cases: number; approved: number; retained: number; returned: number; pending: number }
+export interface LateCondonationSummary {
+  totalRecords: number; employeesAffected: number; authorityBatches: number; authorityBatchesCompleted: number; authorityBatchesPending: number
+  prepared: number; pendingDecision: number; approvedForCondonation: number; penaltyRetained: number; returnedForClarification: number; posted: number; notPostedAlreadyReversed: number
+  grossDeductionDays: number; approvedDays: number; restoredDays: number; payrollBlockingPolicyIntroduced: boolean
+  byAuthority: LateCondonationGroupRow[]; byDepartment: LateCondonationGroupRow[]; byRegion: LateCondonationGroupRow[]
+}
+export interface LateCondonationRecordRow {
+  recordId: number; employeeCode: string; employeeName: string; designation: string | null; department: string | null; posting: string | null; region: string | null
+  attendanceDate: string; lateInstance: number; leaveHead: string; penaltyDays: number; penaltyLedgerRef: number; preparationRemarks: string | null; preparationFlagged: boolean
+  status: LateCondonationCaseStatus; authority: string | null; authorityType: string | null; decisionRemark: string | null; decidedBy: string | null; decidedAt: string | null
+  clarificationResponse: string | null; reversalLedgerRef: number | null; requiresPayrollCorrection: boolean
+}
+export interface LateCondonationRoutePreview {
+  recordId: number; employeeCode: string; employeeName: string; department: string | null; posting: string | null; authorityType: string | null; authorityCode: string | null
+  authorityName: string | null; authorityRole: string | null; rule: string | null; scope: string | null; errorCode: string | null; error: string | null
+}
+export interface LateCondonationPostResult { cycleId: number; posted: number; notPostedAlreadyReversed: number; retained: number; alreadyPosted: boolean }
+export interface LateCondonationRegister {
+  organisation: string; title: string; periodLabel: string; generatedAt: string; cycleStatus: string; summary: LateCondonationSummary; rows: Record<string, string | number | null>[]
+}
+export interface LateCondonationBatchSummary {
+  batchId: number; payrollLabel: string; periodStart: string; periodEnd: string; cycleStatus: LateCondonationCycleStatus; authorityType: string; scope: string | null; routingRule: string
+  total: number; decided: number; outstanding: number; approved: number; retained: number; returned: number; forwardedAt: string
+}
+export interface LateCondonationCase {
+  recordId: number; employeeCode: string; employeeName: string; designation: string | null; department: string | null; posting: string | null; region: string | null; attendanceDate: string
+  lateInstance: number; leaveHead: string; penaltyDays: number; penaltyLedgerRef: number; preparationRemarks: string | null; preparationFlagged: boolean; status: LateCondonationCaseStatus
+  decisionRemark: string | null; clarificationResponse: string | null; selfCase: boolean; canDecide: boolean
+}
+export interface LateCondonationEmployeeGroup { employeeCode: string; employeeName: string; designation: string | null; department: string | null; posting: string | null; region: string | null; cases: LateCondonationCase[] }
+export interface LateCondonationBatchDetail { summary: LateCondonationBatchSummary; authorityName: string; authorityDesignation: string | null; employees: LateCondonationEmployeeGroup[] }
+export interface LateCondonationHistoryItem { date: string; kind: string; head: string | null; days: number | null; status: string | null; detail: string | null }
+
+// --- Payroll attendance period finalisation (AttendancePeriodController) ---
+export interface AttendancePeriodStatus {
+  period: { cycleYear: number; cycleMonth: number; start: string; end: string }
+  finalised: boolean
+  version: number | null
+  finalisationId: number | null
+  finalisedAt: string | null
+  payrollConsumed: boolean
+  openCorrections: number
+  reopenPending: boolean
+  supersededVersions: number
+  pendingReopenRequestId: number | null
+}
+export interface AttendancePeriodException { employeeCode: string; date: string; code: string; detail: string | null }
+export interface AttendancePeriodAssessment { period: AttendancePeriodStatus['period']; employees: number; days: number; exceptions: AttendancePeriodException[]; ready: boolean }
+export interface AttendancePeriodTotals { employeeCode: string; payableDays: number; unpaidDays: number; halfPayDays: number; paidAbsenceDays: number; days: number }
+export interface AttendancePeriodCorrection {
+  employeeCode: string; attendanceDate: string; reasons: string; status: string
+  snapshotPayable: number; snapshotUnpaid: number; snapshotHalfPay: number
+  currentPayable: number | null; currentUnpaid: number | null; currentHalfPay: number | null; payrollConsumed: boolean
+}
+
+// --- Gate B: controlled Leave policy Rules & Configuration (LeavePolicyGovernanceController, /leave-policy-governance) ---
+export type PolicyCategory = 'GOVERNED_CONFIGURATION' | 'CODE_INVARIANT' | 'MASTER_DATA' | 'DERIVED' | 'EXTERNAL_INTEGRATION'
+export type PolicyDisposition = 'CONFIGURABLE_NOW' | 'READ_ONLY_POLICY_VALUE' | 'CODE_INVARIANT' | 'MASTER_DATA' | 'DERIVED' | 'EXTERNAL_INTEGRATION'
+export interface PolicyCatalogEntry {
+  key: string; name: string; category: PolicyCategory; disposition: PolicyDisposition; group: string
+  editable: boolean; versioned: boolean; effectiveDated: boolean; source: string; rationale: string; businessConfirmationRequired: boolean
+}
+export interface PolicyParameterValue { key: string; label: string; group: string; description: string; value: number; editable: boolean }
+export interface PolicyRuleVersion {
+  ruleKey: string; leaveTypeCode: string; leaveTypeName: string; employmentCategory: string | null; version: number
+  effectiveFrom: string; effectiveTo: string | null; status: string; lifecycle: 'ACTIVE' | 'FUTURE_EFFECTIVE' | 'RETIRED'
+  parameters: PolicyParameterValue[]; sourceClause: string; origin: 'MIGRATION_SEED' | 'GOVERNED_CHANGE'
+  proposalRef: string | null; proposedBy: string | null; approvedBy: string | null; approvedAt: string | null
+}
+export interface PolicyRule {
+  ruleKey: string; leaveTypeCode: string; leaveTypeName: string; employmentCategory: string | null; scope: string
+  current: PolicyRuleVersion | null; future: PolicyRuleVersion[]; openProposal: boolean
+}
+export interface PolicyChange { key: string; label: string; currentValue: number | null; proposedValue: number }
+export interface PolicyIssue { code: string; message: string }
+export interface PolicyPreview {
+  ruleKey: string; category: string; scope: string; valid: boolean; issues: PolicyIssue[]; changes: PolicyChange[]
+  currentVersion: number | null; currentEffectiveFrom: string | null; currentEffectiveTo: string | null
+  proposedVersion: number; proposedEffectiveFrom: string | null; prospective: boolean; historicalRecalculation: boolean; note: string
+}
+export interface PolicyProposalRequest { ruleKey: string; changes: Record<string, number>; effectiveFrom: string; reason: string; reference: string }
+export interface PolicyProposal {
+  proposalRef: string; ruleKey: string; leaveTypeCode: string; employmentCategory: string | null; status: 'PROPOSED' | 'APPROVED' | 'REJECTED'
+  baseVersion: number; proposedVersion: number; changes: PolicyChange[]; effectiveFrom: string; reason: string; reference: string
+  proposedBy: string; proposedAt: string; decidedBy: string | null; decidedAt: string | null; decisionRemarks: string | null; resultingVersion: number | null
+}
+export interface PolicyAuditEvent {
+  proposalRef: string; ruleKey: string; category: string; action: 'PROPOSED' | 'APPROVED' | 'REJECTED'; statusAfter: string; previousVersion: number; newVersion: number
+  previousSnapshot: Record<string, number | null>; newSnapshot: Record<string, number | null>; changedFields: string[]; effectiveFrom: string
+  proposedBy: string; proposedAt: string; decidedBy: string | null; actionAt: string; reason: string | null; reference: string | null; scope: string; correlationId: string
+}
+
+// --- POST-06: DoPT Roster and Establishment Controls ---
+export type RosterMappingRequestStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+export type RosterCategory = 'SC' | 'ST' | 'OBC' | 'EWS' | 'UR'
+
+export interface RosterMappingRequestResponse {
+  id: number
+  requestNumber: string
+  postId: number
+  postCode: string
+  businessPostCode: string | null
+  postTitle: string
+  rosterCategory: RosterCategory | null
+  rosterPointReference: string | null
+  liaisonOfficerReference: string | null
+  liaisonOfficerEmployeeId: number | null
+  liaisonOfficerEmployeeCode: string | null
+  liaisonOfficerEmployeeName: string | null
+  verifiedOn: string | null
+  effectiveFrom: string | null
+  sourceOrderReference: string | null
+  sourceOrderDate: string | null
+  remarks: string | null
+  status: RosterMappingRequestStatus
+  submittedBy: string | null
+  submittedAt: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+  reviewRemarks: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RosterMappingResponse {
+  id: number
+  postId: number
+  postCode: string
+  businessPostCode: string | null
+  postTitle: string
+  requestId: number | null
+  requestNumber: string | null
+  rosterCategory: RosterCategory
+  rosterPointReference: string
+  liaisonOfficerReference: string
+  liaisonOfficerEmployeeId: number | null
+  liaisonOfficerEmployeeCode: string | null
+  liaisonOfficerEmployeeName: string | null
+  verifiedOn: string
+  effectiveFrom: string
+  effectiveTo: string | null
+  sourceOrderReference: string
+  sourceOrderDate: string
+  approvedBy: string
+  approvedAt: string
+  createdAt: string
+}
+
+export interface EstablishmentCategoryBreakdown {
+  rosterCategory: RosterCategory
+  sanctioned: number
+  occupied: number
+  assignableVacant: number
+  frozen: number
+  abolished: number
+}
+
+export interface EstablishmentSummaryResponse {
+  totalSanctioned: number
+  totalOccupied: number
+  totalAssignableVacant: number
+  totalFrozen: number
+  totalAbolished: number
+  byCategory: EstablishmentCategoryBreakdown[]
+}
+
+export interface RosterMappingSubmitRequest {
+  targetPostId: number
+  rosterCategory: RosterCategory
+  rosterPointReference: string
+  liaisonOfficerReference: string
+  liaisonOfficerEmployeeId?: number | null
+  verifiedOn: string
+  effectiveFrom: string
+  sourceOrderReference: string
+  sourceOrderDate: string
+  remarks?: string | null
+}
+
+export interface RosterMappingApprovalRequest {
+  expectedVersion: number
+  remarks?: string | null
+}
+
+// --- POST-07: Movement Request Workflow ---
+
+export type PostMovementType =
+  | 'JOINING_POSTING'
+  | 'TRANSFER'
+  | 'PROMOTION'
+  | 'RELEASE'
+  | 'ADDITIONAL_CHARGE'
+  | 'ACTING'
+  | 'LOOK_AFTER'
+
+export type PostMovementRequestStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'WITHDRAWN'
+  | 'EFFECTIVE'
+  | 'CANCELLED'
+
+export interface MovementRequestResponse {
+  id: number
+  requestNumber: string
+  movementType: PostMovementType
+  status: PostMovementRequestStatus
+  employeeId: number
+  employeeCode: string
+  employeeName: string
+  sourcePostId: number | null
+  sourcePostCode: string | null
+  sourcePostTitle: string | null
+  destinationPostId: number | null
+  destinationPostCode: string | null
+  destinationPostTitle: string | null
+  sourceBusinessPostCode: string | null
+  destinationBusinessPostCode: string | null
+  effectiveDate: string | null
+  orderReference: string | null
+  orderDate: string | null
+  reason: string | null
+  remarks: string | null
+  submittedBy: string | null
+  submittedAt: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+  reviewRemarks: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface IncumbencyHistoryResponse {
+  id: number
+  postId: number
+  postCode: string
+  postTitle: string
+  employeeId: number
+  employeeCode: string
+  employeeName: string
+  assignmentType: 'SUBSTANTIVE' | 'ADDITIONAL_CHARGE' | 'ACTING' | 'LOOK_AFTER'
+  startDate: string
+  endDate: string | null
+  orderReference: string | null
+  movementRequestId: number | null
+  movementRequestNumber: string | null
+  businessPostCode: string | null
+  active: boolean
+  createdAt: string
+}
+
+export interface MovementSubmitRequest {
+  movementType: PostMovementType
+  employeeId: number
+  sourcePostId?: number | null
+  destinationPostId?: number | null
+  effectiveDate: string
+  orderReference: string
+  orderDate: string
+  reason?: string | null
+  remarks?: string | null
+}
+
+export interface MovementApprovalRequest {
+  expectedVersion: number
+  remarks?: string | null
+}
+
+// --- POST-08: Post-Based Authority Foundation ---
+// Authority belongs to a sanctioned post (configured here); the holder is never stored - it is
+// derived read-only from post_incumbency (see PostAuthorityResolver) and carried as the
+// resolution* fields below. Liaison Officer stays on the separate Functional Role mechanism.
+export type PostAuthorityType = 'HEAD_OF_ORGANISATION' | 'DIRECTOR' | 'HOD' | 'REGIONAL_MANAGER' | 'DPC_MANAGER'
+export type PostAuthorityConfigurationRequestType = 'CREATE' | 'DEASSIGN'
+export type PostAuthorityConfigurationRequestStatus =
+  | 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'WITHDRAWN'
+/** Never silently choose a holder: a screen must always show one of these three. */
+export type AuthorityResolutionStatus = 'RESOLVED' | 'VACANT' | 'AMBIGUOUS'
+
+export interface PostAuthorityConfigurationRequestResponse {
+  id: number
+  requestNumber: string
+  requestType: PostAuthorityConfigurationRequestType
+  authorityType: PostAuthorityType
+  postId: number
+  postCode: string
+  businessPostCode: string | null
+  postTitle: string
+  targetConfigurationId: number | null
+  departmentId: number | null
+  departmentName: string | null
+  regionalOfficeId: number | null
+  regionalOfficeName: string | null
+  dpcId: number | null
+  dpcName: string | null
+  hodPrecedence: number | null
+  effectiveFrom: string | null
+  effectiveTo: string | null
+  sourceReference: string | null
+  remarks: string | null
+  status: PostAuthorityConfigurationRequestStatus
+  submittedBy: string | null
+  submittedAt: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+  reviewRemarks: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PostAuthorityConfigurationResponse {
+  id: number
+  postId: number
+  postCode: string
+  businessPostCode: string | null
+  postTitle: string
+  authorityType: PostAuthorityType
+  requestId: number | null
+  requestNumber: string | null
+  departmentId: number | null
+  departmentName: string | null
+  regionalOfficeId: number | null
+  regionalOfficeName: string | null
+  dpcId: number | null
+  dpcName: string | null
+  hodPrecedence: number | null
+  effectiveFrom: string
+  effectiveTo: string | null
+  sourceReference: string
+  remarks: string | null
+  approvedBy: string
+  approvedAt: string
+  createdAt: string
+  deassignedByRequestId: number | null
+  resolutionStatus: AuthorityResolutionStatus | null
+  resolutionHolderEmployeeCode: string | null
+  resolutionHolderEmployeeName: string | null
+  resolutionMessage: string | null
+}
+
+export interface PostAuthorityConfigurationSubmitRequest {
+  departmentId?: number | null
+  regionalOfficeId?: number | null
+  dpcId?: number | null
+  hodPrecedence?: number | null
+  effectiveFrom?: string | null
+  effectiveTo?: string | null
+  sourceReference: string
+  remarks?: string | null
+}
+
+export interface PostAuthorityConfigurationApprovalRequest {
+  expectedVersion: number
+  remarks?: string | null
+}
+
+export interface PostAuthorityResolutionResponse {
+  authorityType: PostAuthorityType
+  departmentId: number | null
+  regionalOfficeId: number | null
+  dpcId: number | null
+  businessDate: string
+  status: AuthorityResolutionStatus
+  configuredPostId: number | null
+  configuredPostCode: string | null
+  configuredBusinessPostCode: string | null
+  configuredPostTitle: string | null
+  holderEmployeeId: number | null
+  holderEmployeeCode: string | null
+  holderEmployeeName: string | null
+  holderAssignmentType: AssignmentType | null
+  reasonCode: string | null
+  message: string | null
+}
+
+// ---------------------------------------------------------------- R4: Sanctioned Scale Groups
+
+export type SanctionedGroupStatus = 'ACTIVE' | 'INACTIVE'
+export type SanctionedGroupRequestType = 'CREATE_GROUP' | 'AMEND_GROUP' | 'ACTIVATE_GROUP' | 'DEACTIVATE_GROUP'
+export type SanctionedGroupRequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'RETURNED'
+export type CadreType = 'BOARD' | 'EXECUTIVE' | 'STAFF'
+
+export interface SanctionedStrengthGradeScaleEntry {
+  id: number
+  scaleCode: string
+  description: string
+}
+
+export interface SanctionedStrengthAllowedCombinationEntry {
+  designationId: number
+  designationTitle: string
+  gradeScaleId: number | null
+  scaleCode: string | null
+}
+
+export interface SanctionedStrengthGroupResponse {
+  id: number
+  groupCode: string
+  title: string
+  cadre: CadreType
+  departmentId: number | null
+  departmentName: string | null
+  roId: number | null
+  roName: string | null
+  dpcId: number | null
+  dpcName: string | null
+  sanctionedNumber: number
+  effectiveFrom: string
+  sourceReference: string
+  remarks: string | null
+  status: SanctionedGroupStatus
+  version: number
+  gradeScales: SanctionedStrengthGradeScaleEntry[]
+  allowedCombinations: SanctionedStrengthAllowedCombinationEntry[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SanctionedStrengthRequestResponse {
+  id: number
+  requestNumber: string
+  requestType: SanctionedGroupRequestType
+  targetGroupId: number | null
+  targetGroupCode: string | null
+  proposedGroupCode: string | null
+  proposedTitle: string | null
+  proposedCadre: CadreType | null
+  proposedDepartmentId: number | null
+  proposedRoId: number | null
+  proposedDpcId: number | null
+  proposedSanctionedNumber: number | null
+  proposedEffectiveFrom: string | null
+  proposedSourceReference: string | null
+  proposedRemarks: string | null
+  proposedGradeScaleIds: number[]
+  proposedDepartmentName: string | null
+  proposedRoName: string | null
+  proposedDpcName: string | null
+  proposedGradeScales: SanctionedStrengthGradeScaleEntry[]
+  proposedCombinations: SanctionedStrengthAllowedCombinationEntry[]
+  status: SanctionedGroupRequestStatus
+  submittedBy: string | null
+  submittedAt: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+  reviewRemarks: string | null
+  version: number
+  createdAt: string
+}
+
+// --- Release 5: Post ↔ Sanctioned Group capacity diagnostics ---
+export interface PostGroupCapacityResponse {
+  groupId: number
+  groupCode: string
+  title: string
+  cadre: string
+  asOf: string
+  sanctionedCount: number
+  seatsActive: number
+  seatsOccupied: number
+  seatsVacant: number
+  seatsUnmapped: number
+  capacityRemaining: number
+  capacityBreach: boolean
+}
+
+export interface PostGroupUnmappedPostResponse {
+  postId: number
+  postNumber: string | null
+  businessPostCode: string | null
+  legacyPostCode: string | null
+  title: string
+  departmentId: number
+  departmentName: string
+  designationId: number
+  designationTitle: string
+  roId: number | null
+  dpcId: number | null
+  gradeSegment: string | null
+  vacancyStatus: VacancyStatus
+}
+
+export interface PostGroupAssignmentResponse {
+  id: number
+  postId: number
+  postCode: string
+  groupId: number
+  groupCode: string
+  effectiveDate: string
+  assignedBy: string
+  createdAt: string
+}
+
+// ---------------------------------------------------------------- R6: R&P Rules Foundation
+
+export type RpRuleSetStatus = 'ACTIVE' | 'INACTIVE'
+export type RpRuleSetRequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'RETURNED'
+export type RpRuleSetRequestType = 'CREATE_RULE' | 'AMEND_RULE' | 'ACTIVATE_RULE' | 'DEACTIVATE_RULE'
+export type RpPromotionMode = 'IN_SITU' | 'CROSS_GROUP'
+
+export interface RpGradeScaleEntry {
+  id: number
+  scaleCode: string
+  hierarchyLevel: number
+}
+
+export interface RpRuleSetResponse {
+  id: number
+  ruleSetCode: string
+  title: string
+  cadre: string
+  departmentId: number | null
+  departmentName: string | null
+  roId: number | null
+  roName: string | null
+  dpcId: number | null
+  dpcName: string | null
+  feederGroupId: number
+  feederGroupCode: string
+  feederGroupTitle: string
+  targetGroupId: number
+  targetGroupCode: string
+  targetGroupTitle: string
+  promotionMode: RpPromotionMode
+  effectiveFrom: string
+  effectiveTo: string | null
+  sourceReference: string
+  remarks: string | null
+  status: RpRuleSetStatus
+  version: number
+  predecessorId: number | null
+  feederScales: RpGradeScaleEntry[]
+  targetScales: RpGradeScaleEntry[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RpRuleSetRequestResponse {
+  id: number
+  requestNumber: string
+  requestType: RpRuleSetRequestType
+  targetRuleSetId: number | null
+  targetRuleSetCode: string | null
+  proposedRuleSetCode: string | null
+  proposedTitle: string | null
+  proposedCadre: string | null
+  proposedFeederGroupId: number | null
+  proposedFeederGroupCode: string | null
+  proposedTargetGroupId: number | null
+  proposedTargetGroupCode: string | null
+  proposedPromotionMode: RpPromotionMode | null
+  proposedEffectiveFrom: string | null
+  proposedEffectiveTo: string | null
+  proposedSourceReference: string | null
+  proposedRemarks: string | null
+  status: RpRuleSetRequestStatus
+  submittedBy: string | null
+  submittedAt: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+  reviewRemarks: string | null
+  version: number
+  proposedFeederScales: RpGradeScaleEntry[]
+  proposedTargetScales: RpGradeScaleEntry[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RpPromotionPathPreviewResponse {
+  pathExists: boolean
+  ruleSetCode: string | null
+  ruleSetTitle: string | null
+  ruleEffectiveFrom: string | null
+  ruleEffectiveTo: string | null
+  promotionMode: RpPromotionMode | null
+  targetScalePermitted: boolean
+  targetGroupSanctionedCount: number
+  targetGroupSeatsActive: number
+  targetGroupSeatsVacant: number
+  rejectionReasons: string[]
+}
+
+// ─── R7: Vacancy & Eligibility Diagnostics ───────────────────────────────────
+
+export type EligibilityReasonCode =
+  | 'NO_APPROVED_RULE'
+  | 'RULE_WRONG_SCOPE'
+  | 'FEEDER_SCALE_NOT_IN_RULE'
+  | 'TARGET_SCALE_NOT_PERMITTED'
+  | 'CROSS_CADRE_PATH'
+  | 'NO_TARGET_CAPACITY'
+  | 'MISSING_POST_FACTS'
+  | 'AMBIGUOUS_POST_FACTS'
+  | 'INCOMPLETE_EMPLOYEE_DATA'
+  | 'ELIGIBLE'
+
+export interface ScaleVacancyEntry {
+  scaleId: number
+  scaleCode: string
+  hierarchyLevel: number
+  activePostCount: number
+  occupiedCount: number
+  vacantCount: number
+}
+
+export interface GroupVacancyDiagnosticResponse {
+  groupId: number
+  groupCode: string
+  groupTitle: string
+  cadre: string
+  asOf: string
+  sanctionedCount: number
+  activePostCount: number
+  occupiedCount: number
+  vacantCount: number
+  byScale: ScaleVacancyEntry[]
+}
+
+export interface EmployeeEligibilityResponse {
+  employeeId: number
+  employeeCode: string
+  asOf: string
+  substantivePostId: number | null
+  feederGroupId: number | null
+  feederGroupCode: string | null
+  feederScaleId: number | null
+  feederScaleCode: string | null
+  targetGroupId: number | null
+  targetGroupCode: string | null
+  matchedRuleSetId: number | null
+  matchedRuleSetCode: string | null
+  eligible: boolean
+  reasons: EligibilityReasonCode[]
+}
+
+export interface CandidateEligibilityEntry {
+  employeeId: number
+  employeeCode: string
+  employeeName: string
+  eligible: boolean
+  reasons: EligibilityReasonCode[]
+}
+
+export interface RpCaseDTO { id: string; caseNumber: string; caseType: string; status: string; cutOffDate: string; validUntil: string | null; createdBy: string; approvedBy: string | null }
+export interface RpScoreRecordRequestDTO { candidateId: number; written: number; apar: number; service: number; postScore?: number | null; moderationReason?: string | null }
+export interface RpPanelApprovalRequestDTO { entries: Array<{ employeeId: number; meritRank: number; reserve: boolean }> }
+export interface DriftReportDTO { postId: number; postCode: string; reasons: Array<'ABOLISHED_OR_INACTIVE' | 'FROZEN' | 'OCCUPIED' | 'IDENTITY_CHANGED'> }
+
+// --- Employee Claims & Bill Workspace (ClaimsBillWorkspaceController / ArrearBillController / ClaimSupplementaryBillController) ---
+
+export type PaymentReadySourceType = 'CEA_REIMBURSEMENT' | 'LEAVE_ENCASHMENT' | 'TADA_REIMBURSEMENT' | 'MEDICAL_REIMBURSEMENT'
+export type PaymentChannel = 'SALARY_BATCH' | 'SUPPLEMENTARY_BILL'
+
+/**
+ * salaryBatchEligible is false for a payroll-inactive employee (not EmployeeStatus.ACTIVE) - never
+ * offer the SALARY_BATCH channel in that case (the backend rejects it outright regardless).
+ * paymentChannel is null until HR Bill has decided (CEA/Leave Encashment never offer a choice -
+ * always 'SALARY_BATCH' here since they already auto-flow into the next batch, unchanged).
+ */
+export interface PaymentReadyItemResponse {
+  sourceType: PaymentReadySourceType
+  sourceId: number
+  employeeId: number
+  employeeCode: string
+  employeeName: string
+  amount: number
+  reference: string | null
+  status: string
+  salaryBatchEligible: boolean
+  paymentChannel: PaymentChannel | null
+}
+
+export type ReadinessStatus = 'BLOCKER' | 'WARNING' | 'READY' | 'NOT_APPLICABLE'
+
+export interface ReadinessItem {
+  code: string
+  category: string
+  status: ReadinessStatus
+  label: string
+  detail: string
+  affectedEmployeeCount: number | null
+  expectedTotal: number | null
+  drillDownUrl: string | null
+}
+
+export interface PayrollReadinessResponse {
+  cycleYear: number
+  cycleMonth: number
+  items: ReadinessItem[]
+  calculationAllowed: boolean
+}
+
+export type ClaimSupplementaryBillStatus = 'PENDING_AUTHORIZATION' | 'AUTHORIZED' | 'PAID' | 'FAILED' | 'REVERSED' | 'CANCELLED'
+
+/** POST /api/v1/claims-bill/{tada|medical}/{claimId}/pickup response - ClaimsBillWorkspaceController.ChannelDecisionResponse. */
+export interface ChannelDecisionResponse {
+  id: number
+  sourceType: string
+  sourceId: number
+  employeeId: number
+  paymentChannel: PaymentChannel | null
+  pickedUpForPayment: boolean
+}
+
+export type ArrearBillType = 'PAY_FIXATION' | 'PROMOTION' | 'INCREMENT' | 'PAY_REVISION' | 'ATTENDANCE_LWP_CORRECTION' | 'CLAIM_CORRECTION_TOPUP'
+export type ArrearBillBatchStatus = 'DRAFT' | 'HR_VERIFIED' | 'HR_FINALIZED' | 'ROUTED' | 'REJECTED' | 'CANCELLED'
+
+/** ArrearBillController.BatchResponse. */
+export interface ArrearBillBatchResponse {
+  id: number
+  arrearType: ArrearBillType
+  sourceOrderRef: string
+  sourceOrderDate: string
+  retroPeriodFrom: string | null
+  retroPeriodTo: string | null
+  status: ArrearBillBatchStatus
+  remarks: string | null
+  preparedByEmployeeId: number | null
+  verifiedByEmployeeId: number | null
+  finalizedByEmployeeId: number | null
+}
+
+/** ArrearBillController.LineResponse. */
+export interface ArrearBillLineResponse {
+  id: number
+  employeeId: number
+  employeeName: string
+  employeeCode: string
+  arrearType: ArrearBillType
+  sourceOrderRef: string
+  grossArrearAmount: number
+  cpfEmployerContributionArrear: number
+  npsEmployerContributionArrear: number
+  deductionsAmount: number
+  netPayableAmount: number
+  paymentMethod: string
+  paymentChannel: PaymentChannel
+  salaryBatchEligible: boolean
+  claimSupplementaryBillId: number | null
+}
+
+// --- TA/DA Policy & Entitlement (TadaMasterGovernanceController / EssTadaEntitlementController) ---
+// tada_rate_master is blank and was never an authoritative policy source - it is not represented
+// here. The authoritative policy source is five tables: tada_journey_entitlement,
+// tada_road_entitlement, tada_local_tour_entitlement, tada_outstation_entitlement,
+// tada_da_duration_slab (see TadaPolicyRuleCatalogResponse's nested rule types below).
+
+export type TadaMasterChangeStatus = 'DRAFT' | 'SUBMITTED' | 'VERIFIED' | 'PUBLISHED' | 'REJECTED'
+export type TadaChangeTargetType = 'RATE' | 'JOURNEY_ENTITLEMENT'
+export type TadaChangeAction = 'ADD' | 'AMEND' | 'REVOKE'
+
+export interface TadaPolicySummaryResponse {
+  id: number
+  policyCode: string
+  policyName: string
+  status: string
+  scope: string
+  approvalReference: string
+  version: number
+  effectiveFrom: string
+  effectiveTo: string | null
+}
+
+export interface TadaJourneyEntitlementResponse {
+  id: number
+  policyId: number
+  policyCode: string
+  gradeScaleId: number
+  scaleCode: string
+  journeyMode: string
+  travelCategory: string
+  admissible: boolean
+  classCode: string | null
+  classLabel: string | null
+  fareBasis: string | null
+  fareLimit: number | null
+  conditions: string | null
+  active: boolean
+  applicableForLtc: boolean
+  applicableForTour: boolean
+  createdAt: string
+}
+export interface TadaDurationRule { id: number; applicableTo: string; minMinutes: number | null; minInclusive: boolean; maxMinutes: number | null; maxInclusive: boolean; ratePercent: number; sourceCondition: string; active: boolean }
+export interface TadaLocalTourRule { id: number; gradeScaleId: number; scaleCode: string; minimumDistanceKm: number; rateBasis: string; dailyRate: number | null; conditions: string | null; active: boolean }
+export interface TadaOutstationRule { id: number; gradeScaleId: number; scaleCode: string; cityCategory: string; roomRentBasis: string; roomRentAmount: number | null; daBasis: string; daAmount: number | null; conditions: string | null; active: boolean }
+export interface TadaRoadRule { id: number; gradeScaleId: number; scaleCode: string; vehicleType: string; admissible: boolean; fareBasis: string; ratePerKm: number | null; maxAmount: number | null; conditions: string | null; active: boolean }
+
+export interface TadaPolicyRuleCatalogResponse {
+  policyId: number; policyCode: string; policyName: string; effectiveFrom: string; effectiveTo: string | null
+  durationRules: TadaDurationRule[]
+  localTourRules: TadaLocalTourRule[]
+  outstationRules: TadaOutstationRule[]
+  roadRules: TadaRoadRule[]
+  journeyRules: TadaJourneyEntitlementResponse[]
+}
+
+export interface EmployeeTadaEntitlementResponse {
+  employeeId: number
+  designationId: number | null
+  designationTitle: string | null
+  gradeScaleId: number | null
+  scaleCode: string | null
+  regionalOfficeCityClass: string | null
+  policy: TadaPolicySummaryResponse | null
+  journeyEntitlements: TadaJourneyEntitlementResponse[]
+  roadEntitlements: TadaRoadRule[]
+  localTourEntitlements: TadaLocalTourRule[]
+  outstationEntitlements: TadaOutstationRule[]
+  durationRules: TadaDurationRule[]
+  notes: string[]
+}
+
+// ---- TA1: TA/DA & LTC Claims employee portal - guided-submission claim (Step 1), Journey Event
+// Log (Step 1A), Overnight Stay Intimation (Step 1B). See TravelClaimController. ----
+
+export type TravelClaimStatus = 'DRAFT' | 'SUBMITTED' | 'RETURNED_FOR_CORRECTION' | 'HR_VERIFIED' | 'HR_APPROVED' | 'HR_REJECTED' | 'FINANCIALLY_APPROVED' | 'FINANCIALLY_REJECTED' | 'CANCELLED'
+export type TravelClaimJourneyMode = 'AIR' | 'RAIL' | 'ROAD' | 'WATER'
+export type TravelClaimTourNature = 'LOCAL_TOUR' | 'OUTSTATION'
+/** Legacy free-text declaration, retained only on historical rows. New legs/stays link a canonical Tour Location instead. */
+export type TravelClaimTourLocationCityCategory = 'X_CITY' | 'OTHERS'
+export type TravelClaimAccommodationType = 'HOTEL' | 'GUEST_HOUSE' | 'OFFICIAL_ACCOMMODATION' | 'OTHER'
+/** Canonical city class derived solely from the linked Tour Location -> city_categories -> hra_categories. */
+export type TravelClaimTadaCityClass = 'X_CITY' | 'OTHERS'
+
+// ---- V215: Tour Locations - canonical city picker shared by legs/stays within one claim ----
+
+export interface TravelClaimCityLookupResponse {
+  cityId: number
+  cityName: string
+  stateCode: string
+  tadaCityClass: TravelClaimTadaCityClass
+}
+
+export interface TravelClaimTourLocationRequest {
+  cityId: number
+  arrivalDateTime: string
+}
+
+export interface TravelClaimTourLocationResponse {
+  id: number
+  cityId: number
+  cityName: string
+  stateCode: string
+  tadaCityClass: TravelClaimTadaCityClass
+  sequenceNo: number
+  arrivalDateTime: string
+}
+
+export interface TravelClaimRequest {
+  priorApprovalReference: string | null
+  priorApprovalDate: string | null
+  purpose: string | null
+  approvalParticulars: string | null
+  tourStartDate: string | null
+  tourEndDate: string | null
+  tourNature: TravelClaimTourNature | null
+  advanceReceived: number | null
+  claimRemarks: string | null
+}
+
+export interface TravelClaimResponse {
+  id: number
+  claimRef: string | null
+  employeeInternalId: number
+  employeeCode: string
+  status: TravelClaimStatus
+  priorApprovalReference: string | null
+  priorApprovalDate: string | null
+  purpose: string | null
+  approvalParticulars: string | null
+  tourStartDate: string | null
+  tourEndDate: string | null
+  tourNature: TravelClaimTourNature | null
+  travelMode: string | null
+  fromStation: string | null
+  toStation: string | null
+  advanceReceived: number | null
+  claimRemarks: string | null
+  createdAt: string
+  submittedAt: string | null
+  version: number | null
+  /** TA4: read-only. Whether HR Bill Section has received the signed physical bill/invoices. */
+  physicalBillStatus: TravelClaimPhysicalBillStatus
+  physicalBillStatusAt: string | null
+
+  /** TA5: read-only, employee-facing composite Finance stage. Null before HR forwards the claim. */
+  financeStageLabel: TravelClaimFinanceStageLabel | null
+}
+
+export interface TravelClaimJourneyLegRequest {
+  departureStation: string
+  departureDate: string
+  departureTime: string | null
+  arrivalStation: string
+  arrivalDate: string
+  arrivalTime: string | null
+  journeyMode: TravelClaimJourneyMode
+  travelClass: string | null
+  distanceKm: number | null
+  ticketOrReceiptNumber: string | null
+  fareAmount: number | null
+  ordinaryRoadMileageRate: number | null
+  admissibleRoadMileageRate: number | null
+  railConnected: boolean | null
+  officeArranged: boolean | null
+  nonReimbursableReason: string | null
+  outOfTourException: boolean | null
+  outOfTourExceptionReason: string | null
+  purpose: string | null
+  remarks: string | null
+  /** Legacy read-only fact; new journey legs do not accept tour nature. */
+  tourNature: TravelClaimTourNature | null
+  travelCategory: string | null
+  roadVehicleType: string | null
+  /** Always null on new/updated legs - rejected by the server if set. The canonical city class comes only from tourLocationId. */
+  tourLocationCityCategory: null
+  selfVehicleMileageClaim: boolean | null
+  /** Optional - HQ/local-transit legs may omit a Tour Location; destination/outstation legs link one. */
+  tourLocationId: number | null
+}
+
+export interface TravelClaimJourneyLegResponse {
+  id: number
+  claimId: number
+  sequenceNo: number
+  departureStation: string
+  departureDate: string
+  departureTime: string | null
+  arrivalStation: string
+  arrivalDate: string
+  arrivalTime: string | null
+  journeyMode: string
+  travelClass: string | null
+  distanceKm: number | null
+  ticketOrReceiptNumber: string | null
+  fareAmount: number | null
+  ordinaryRoadMileageRate: number | null
+  admissibleRoadMileageRate: number | null
+  railConnected: boolean | null
+  officeArranged: boolean
+  nonReimbursableReason: string | null
+  outOfTourException: boolean
+  outOfTourExceptionReason: string | null
+  purpose: string | null
+  remarks: string | null
+  tourNature: string | null
+  travelCategory: string | null
+  roadVehicleType: string | null
+  tourLocationCityCategory: string | null
+  selfVehicleMileageClaim: boolean
+  tourLocationId: number | null
+}
+
+export interface TravelClaimOvernightStayRequest {
+  stayDate: string
+  cityOrLocation: string
+  hotelOrGuestHouseName: string | null
+  checkInDateTime: string
+  checkOutDateTime: string
+  numberOfNights: number
+  accommodationType: TravelClaimAccommodationType
+  intimationReference: string | null
+  outOfTourException: boolean | null
+  outOfTourExceptionReason: string | null
+  remarks: string | null
+  /** Always null on new/updated stays - rejected by the server if set. The canonical city class comes only from tourLocationId. */
+  tourLocationCityCategory: null
+  claimedAmount: number | null
+  /** Required - every overnight stay must link a canonical Tour Location. */
+  tourLocationId: number
+}
+
+export interface TravelClaimOvernightStayResponse {
+  id: number
+  claimId: number
+  sequenceNo: number
+  stayDate: string
+  cityOrLocation: string
+  hotelOrGuestHouseName: string | null
+  checkInDateTime: string
+  checkOutDateTime: string
+  numberOfNights: number | null
+  accommodationType: string
+  intimationReference: string | null
+  outOfTourException: boolean
+  outOfTourExceptionReason: string | null
+  remarks: string | null
+  tourLocationCityCategory: string | null
+  claimedAmount: number | null
+  tourLocationId: number | null
+}
+
+export interface TravelClaimActionHistoryEntry {
+  id: number
+  actionType: string
+  actorEmployeeId: number | null
+  actorEmployeeCode: string | null
+  fromStatus: string | null
+  toStatus: string | null
+  actionReason: string | null
+  supplementaryData: string | null
+  actedAt: string
+}
+
+// ---- TA2: read-only TA/DA eligibility/calculation preview over a Travel Claim's TA1 facts ----
+
+export interface TravelClaimJourneyLegCalculation { legId: number; sequenceNo: number; journeyMode: string | null; travelCategory: string | null; state: string; reason: string | null; policyRowId: number | null; fareBasis: string | null; eligibleAmount: number | null }
+export interface TravelClaimRoadLegCalculation { legId: number; sequenceNo: number; roadVehicleType: string | null; state: string; reason: string | null; policyRowId: number | null; fareBasis: string | null; eligibleAmount: number | null }
+export interface TravelClaimLocalTourDayCalculation { date: string; state: string; reason: string | null; policyRowId: number | null; minimumDistanceKm: number | null; distanceTravelledKm: number | null; dailyRate: number | null; eligibleAmount: number | null }
+export interface TravelClaimAccommodationDayCalculation { date: string; cityCategory: string | null; state: string; reason: string | null; policyRowId: number | null; roomRentBasis: string | null; ceilingAmount: number | null; amountDeferredToTa3: boolean }
+export interface TravelClaimDayWiseDaCalculation { date: string; minutesAway: number; tourNature: string | null; cityCategory: string | null; incompleteInput: boolean; incompleteReason: string | null; state: string; reason: string | null; policyRowId: number | null; daBasis: string | null; ratePercent: number | null; eligibleAmount: number | null; amountDeferredToTa3: boolean; ceilingAmount: number | null }
+export interface TravelClaimComponentTotals { journeyTotal: number | null; roadTotal: number | null; localTourTotal: number | null; accommodationTotal: number | null; daTotal: number | null; grandTotal: number | null }
+
+export interface TravelClaimCalculationResponse {
+  snapshotId: number
+  claimId: number
+  snapshotVersion: number
+  policyId: number | null
+  policyCode: string | null
+  policyVersion: number | null
+  journeyEligibility: TravelClaimJourneyLegCalculation[]
+  roadEligibility: TravelClaimRoadLegCalculation[]
+  localTourEligibility: TravelClaimLocalTourDayCalculation[]
+  accommodation: TravelClaimAccommodationDayCalculation[]
+  dayWiseDa: TravelClaimDayWiseDaCalculation[]
+  totals: TravelClaimComponentTotals
+  hasIncompleteInput: boolean
+  hasPolicyConfigurationGap: boolean
+  hasNonAdmissibleItem: boolean
+  hasAmountDeferredToTa3: boolean
+  warningsAndGaps: string[]
+  createdAt: string
+  createdBy: string
+}
+
+// ---- TA3: document evidence, employee-claimed DA register, above-ceiling declarations ----
+
+export type TravelClaimDocumentCategory =
+  | 'TOUR_PRIOR_APPROVAL'
+  | 'AIR_TICKET'
+  | 'RAIL_TICKET'
+  | 'ROAD_TICKET'
+  | 'ACCOMMODATION_BILL'
+  | 'LOCAL_CONVEYANCE_RECEIPT'
+  | 'ABOVE_CEILING_JUSTIFICATION'
+  | 'OTHER'
+
+export interface TravelClaimDocumentResponse {
+  id: number
+  claimId: number
+  category: TravelClaimDocumentCategory
+  legId: number | null
+  legSequenceNo: number | null
+  stayId: number | null
+  staySequenceNo: number | null
+  employeeDocumentId: number
+  originalFilename: string | null
+  mimeType: string | null
+  fileSizeBytes: number | null
+  uploadedAt: string
+  uploadedByEmployeeCode: string
+}
+
+export interface TravelClaimDaClaimLineRequest {
+  tourDate: string
+  claimedAmount: number
+}
+
+export interface TravelClaimDaClaimLineResponse {
+  id: number
+  claimId: number
+  tourDate: string
+  claimedAmount: number
+  calculationSnapshotId: number | null
+}
+
+export interface TravelClaimAboveCeilingExceedance {
+  calculationSnapshotId: number
+  calculationSnapshotVersion: number
+  componentType: 'JOURNEY_LEG' | 'ROAD_LEG' | 'ACCOMMODATION_STAY' | 'DA_DATE'
+  legId: number | null
+  legSequenceNo: number | null
+  stayId: number | null
+  staySequenceNo: number | null
+  daClaimLineId: number | null
+  tourDate: string | null
+  claimedAmount: number
+  ceilingAmount: number
+  declared: boolean
+}
+
+export interface TravelClaimAboveCeilingDeclarationRequest {
+  componentType: 'JOURNEY_LEG' | 'ROAD_LEG' | 'ACCOMMODATION_STAY' | 'DA_DATE'
+  legId: number | null
+  stayId: number | null
+  tourDate: string | null
+  reason: string
+  supportingDocumentId: number
+}
+
+export interface TravelClaimAboveCeilingDeclarationResponse {
+  id: number
+  claimId: number
+  calculationSnapshotId: number
+  calculationSnapshotVersion: number
+  componentType: string
+  legId: number | null
+  stayId: number | null
+  daClaimLineId: number | null
+  tourDate: string | null
+  claimedAmount: number
+  ceilingAmount: number
+  reason: string
+  supportingDocumentId: number
+  status: string
+  declaredAt: string
+  declaredByEmployeeCode: string
+}
+
+// ---- TA4: HR Bill Receipt and Verification workspace. See TravelClaimPhysicalBillReceiptController. ----
+
+export type TravelClaimPhysicalBillStatus = 'PENDING' | 'RECEIVED' | 'NOT_RECEIVED'
+
+export interface TravelClaimPhysicalBillReceiptRequest {
+  decision: 'RECEIVED' | 'NOT_RECEIVED'
+  remarks: string | null
+}
+
+export interface TravelClaimPhysicalBillRevokeRequest {
+  reason: string
+}
+
+export interface TravelClaimPhysicalBillForwardRequest {
+  remarks: string | null
+}
+
+export interface TravelClaimPhysicalBillReceiptResponse {
+  claimId: number
+  claimRef: string | null
+  employeeCode: string
+  employeeName: string
+  status: TravelClaimStatus
+  physicalBillStatus: TravelClaimPhysicalBillStatus
+  physicalBillStatusAt: string | null
+  physicalBillStatusByEmployeeCode: string | null
+  physicalBillRemarks: string | null
+  physicalBillCheckCompletedAt: string | null
+  physicalBillCheckCompletedByEmployeeCode: string | null
+  submittedAt: string | null
+  version: number | null
+}
+
+export interface TravelClaimPhysicalBillWorkspaceItem {
+  claimId: number
+  claimRef: string | null
+  employeeCode: string
+  employeeName: string
+  designation: string | null
+  officeName: string | null
+  status: TravelClaimStatus
+  physicalBillStatus: TravelClaimPhysicalBillStatus
+  grandTotal: number | null
+  createdAt: string
+  submittedAt: string | null
+  physicalBillStatusAt: string | null
+  physicalBillCheckCompletedAt: string | null
+}
+
+// ---- TA5: Finance Bill Examination, Approval, and Payment Recording workspace (V219) ----------
+
+export type TravelClaimFinanceBillStatus = 'PENDING_EXAMINATION' | 'UNDER_EXAMINATION' | 'RETURNED_TO_HR' | 'APPROVED'
+
+/** Employee-facing composite stage - never reveals internal Finance notes/reasons or payment reference/bank details. */
+export type TravelClaimFinanceStageLabel =
+  | 'FORWARDED_TO_FINANCE'
+  | 'UNDER_FINANCE_EXAMINATION'
+  | 'RETURNED_TO_HR'
+  | 'FINANCE_APPROVED'
+  | 'PAYMENT_PREPARED'
+  | 'PAYMENT_RECORDED'
+
+export interface TravelClaimFinanceWorkspaceItem {
+  claimId: number
+  claimRef: string | null
+  employeeCode: string
+  employeeName: string
+  designation: string | null
+  officeName: string | null
+  status: TravelClaimStatus
+  financeBillStatus: TravelClaimFinanceBillStatus
+  grandTotal: number | null
+  advanceReceived: number | null
+  suggestedNetClaim: number | null
+  financeApprovedNetClaim: number | null
+  financeNetPayableAmount: number | null
+  submittedAt: string | null
+  hrForwardedAt: string | null
+  financeBillStatusAt: string | null
+}
+
+/** Read-only view of the ClaimSupplementaryBill created on Finance approval - payment preparation/approval/release/correction itself happens on the existing Employee Claims & Bill Workspace supplementary-bills screen, never here. */
+export interface TravelClaimFinancePaymentStatus {
+  supplementaryBillId: number
+  status: 'PENDING_AUTHORIZATION' | 'AUTHORIZED' | 'PAID' | 'FAILED' | 'REVERSED' | 'CANCELLED'
+  payeeVerified: boolean
+  makerEmployeeCode: string
+  authorizerEmployeeCode: string | null
+  paymentReference: string | null
+  paymentDate: string | null
+  failureReason: string | null
+  correctionReference: string | null
+  updatedAt: string | null
+}
+
+export interface TravelClaimFinanceDetailResponse {
+  claimId: number
+  claimRef: string | null
+  employeeCode: string
+  employeeName: string
+  designation: string | null
+  officeName: string | null
+  status: TravelClaimStatus
+
+  tourStartDate: string | null
+  tourEndDate: string | null
+  tourNature: TravelClaimTourNature | null
+  fromStation: string | null
+  toStation: string | null
+  advanceReceived: number | null
+
+  calculationSnapshotId: number | null
+  calculationSnapshotVersion: number | null
+  journeyComponentTotal: number | null
+  roadComponentTotal: number | null
+  localTourComponentTotal: number | null
+  accommodationComponentTotal: number | null
+  daComponentTotal: number | null
+  grandTotal: number | null
+  suggestedNetClaim: number | null
+
+  physicalBillStatus: TravelClaimPhysicalBillStatus
+  physicalBillStatusAt: string | null
+  physicalBillStatusByEmployeeCode: string | null
+  physicalBillCheckCompletedAt: string | null
+
+  financeBillStatus: TravelClaimFinanceBillStatus
+  financeBillStatusAt: string | null
+  financeBillStatusByEmployeeCode: string | null
+  financeExaminationNote: string | null
+  financeReturnReason: string | null
+  financeApprovedNetClaim: number | null
+  financeDeductionAmount: number | null
+  financeDeductionReason: string | null
+  financeNetPayableAmount: number | null
+
+  payment: TravelClaimFinancePaymentStatus | null
+
+  submittedAt: string | null
+  version: number | null
+}
+
+export interface TravelClaimFinanceExaminationRequest {
+  note: string | null
+}
+
+export interface TravelClaimFinanceReturnRequest {
+  reason: string
+}
+
+export interface TravelClaimFinanceApproveRequest {
+  approvedNetClaim: number
+  deductionAmount: number | null
+  deductionReason: string | null
+  remarks: string | null
+}
+
+export interface TadaChangeRequestRequest {
+  targetType: TadaChangeTargetType
+  action: TadaChangeAction
+  targetEntitlementId: number | null
+  proposedFields: Record<string, unknown>
+  effectiveFrom: string
+  justification: string
+}
+
+export interface TadaChangeRequestResponse {
+  id: number
+  requestNumber: string
+  targetType: TadaChangeTargetType
+  action: TadaChangeAction
+  targetEntitlementId: number | null
+  proposedPayload: { proposed: Record<string, unknown>; previous: Record<string, unknown> }
+  effectiveFrom: string
+  justification: string
+  status: TadaMasterChangeStatus
+  createdBy: number
+  submittedBy: number | null
+  submittedAt: string | null
+  verifiedBy: number | null
+  verifiedAt: string | null
+  verifyRemarks: string | null
+  decidedBy: number | null
+  decidedAt: string | null
+  decisionRemarks: string | null
+  createdAt: string
+  updatedAt: string
 }

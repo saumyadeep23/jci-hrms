@@ -106,12 +106,11 @@ class LeaveValidationServiceTest {
     @Test
     void validate_exactlyFiveYears_isAllowed() {
         noAdjacentApplications();
-        // EL includes intervening days rather than counting them individually - computeDebitableDays
-        // never touches holidayRepository for a non-CL type, so nothing to stub here.
+        // Use CCL here: EL now has its separate statutory 180-day normal-spell limit.
         LocalDate start = LocalDate.of(2026, 1, 1);
         LocalDate end = start.plusYears(5);
 
-        assertThatCode(() -> service.validateAndComputeDebitableDays(employee, leaveType("EL"), start, end, LeaveSession.FULL_DAY))
+        assertThatCode(() -> service.validateAndComputeDebitableDays(employee, leaveType("CCL"), start, end, LeaveSession.FULL_DAY))
                 .doesNotThrowAnyException();
     }
 
@@ -123,6 +122,15 @@ class LeaveValidationServiceTest {
         assertThatThrownBy(() -> service.validateAndComputeDebitableDays(employee, leaveType("EL"), start, end, LeaveSession.FULL_DAY))
                 .isInstanceOf(BusinessRuleViolationException.class)
                 .hasMessageContaining("5 years");
+    }
+
+    @Test
+    void validate_elOver180Days_requiresAuthorisedException() {
+        LocalDate start = LocalDate.of(2026, 1, 1);
+        assertThatThrownBy(() -> service.validateAndComputeDebitableDays(employee, leaveType("EL"), start,
+                start.plusDays(180), LeaveSession.FULL_DAY))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("EL_EXTENDED_SPELL_REQUIRES_AUTHORISED_EXCEPTION");
     }
 
     // ---- contiguous CL vs EL/HPL/CCL ----

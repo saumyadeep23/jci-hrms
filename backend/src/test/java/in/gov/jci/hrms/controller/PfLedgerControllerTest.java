@@ -32,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(PfLedgerController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "CPF_ADMIN")
 class PfLedgerControllerTest {
 

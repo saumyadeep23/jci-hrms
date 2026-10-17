@@ -1,6 +1,7 @@
 package in.gov.jci.hrms.repository;
 
 import in.gov.jci.hrms.entity.PostIncumbency;
+import in.gov.jci.hrms.entity.AssignmentType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -66,4 +67,33 @@ public interface PostIncumbencyRepository extends JpaRepository<PostIncumbency, 
     @Query("UPDATE PostIncumbency pi SET pi.active = false, pi.endDate = :endDate, pi.updatedAt = CURRENT_TIMESTAMP "
             + "WHERE pi.id = :id")
     int closeById(@Param("id") Long id, @Param("endDate") LocalDate endDate);
+    @Query("SELECT pi FROM PostIncumbency pi JOIN FETCH pi.post WHERE pi.employee.id IN :employeeIds AND pi.active = true AND pi.deletedAt IS NULL")
+    List<PostIncumbency> findActiveByEmployeeIds(@Param("employeeIds") java.util.Collection<Long> employeeIds);
+
+    /** Post Management lookups: the active SUBSTANTIVE incumbents of a page of posts (at most one per post - uq_post_incumbency_post_substantive_active). */
+    @Query("SELECT pi FROM PostIncumbency pi JOIN FETCH pi.employee WHERE pi.post.id IN :postIds AND pi.active = true "
+            + "AND pi.deletedAt IS NULL AND pi.assignmentType = in.gov.jci.hrms.entity.AssignmentType.SUBSTANTIVE")
+    List<PostIncumbency> findActiveSubstantiveByPostIds(@Param("postIds") java.util.Collection<Long> postIds);
+
+    /**
+     * POST-08 PostAuthorityResolver: every incumbency of a post whose [startDate, endDate] window
+     * covers {@code asOf}, regardless of the {@code active} flag - a historical business date needs
+     * date-range truth, not "still active today". Deleted rows are excluded.
+     */
+    @Query("SELECT pi FROM PostIncumbency pi JOIN FETCH pi.employee WHERE pi.post.id = :postId "
+            + "AND pi.deletedAt IS NULL AND pi.startDate <= :asOf AND (pi.endDate IS NULL OR pi.endDate >= :asOf)")
+    List<PostIncumbency> findByPostIdAsOf(@Param("postId") Long postId, @Param("asOf") LocalDate asOf);
+
+    /**
+     * Leave-route diagnostics apply only to employees who effectively hold a substantive
+     * sanctioned post on the requested business date.  Employees without such an allotment
+     * are outside this audit's scope rather than unresolved leave routes.
+     */
+    @Query("SELECT DISTINCT pi.employee FROM PostIncumbency pi "
+            + "WHERE pi.active = true AND pi.deletedAt IS NULL "
+            + "AND pi.assignmentType = :assignmentType "
+            + "AND pi.startDate <= :asOf AND (pi.endDate IS NULL OR pi.endDate >= :asOf) "
+            + "AND pi.employee.status = in.gov.jci.hrms.entity.EmployeeStatus.ACTIVE")
+    List<in.gov.jci.hrms.entity.Employee> findActiveEmployeesWithEffectiveAssignment(
+            @Param("assignmentType") AssignmentType assignmentType, @Param("asOf") LocalDate asOf);
 }

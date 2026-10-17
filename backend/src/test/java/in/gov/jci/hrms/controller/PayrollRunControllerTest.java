@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(PayrollRunController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "FINANCE_ADMIN")
 class PayrollRunControllerTest {
 

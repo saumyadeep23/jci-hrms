@@ -1,6 +1,7 @@
 package in.gov.jci.hrms.dto;
 
 import in.gov.jci.hrms.entity.LeaveBaselineInitialization;
+import in.gov.jci.hrms.entity.LeaveBaselineStatus;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -15,13 +16,16 @@ public record BaselineTakeOnResponse(
         String leaveTypeCode,
         LocalDate asOnDate,
         BigDecimal openingBalance,
-        BigDecimal openingEncashableEl,
-        BigDecimal openingEnjoyableEl,
         String physicalServiceBookFolio,
         String verificationOrderRef,
         Long verifiedByEmployeeId,
         boolean locked,
-        Instant createdAt
+        Instant createdAt,
+        LeaveBaselineStatus status,
+        String enteredByUsername,
+        Instant enteredAt,
+        String approvedByUsername,
+        Instant approvedAt
 ) {
     public static BaselineTakeOnResponse from(LeaveBaselineInitialization entity) {
         return new BaselineTakeOnResponse(
@@ -32,12 +36,15 @@ public record BaselineTakeOnResponse(
                 entity.getLeaveType().getCode(),
                 entity.getAsOnDate(),
                 entity.getOpeningBalance(),
-                entity.getOpeningEncashableEl(),
-                entity.getOpeningEnjoyableEl(),
                 entity.getPhysicalServiceBookFolio(),
                 entity.getVerificationOrderRef(),
                 entity.getVerifiedBy() != null ? entity.getVerifiedBy().getId() : null,
                 entity.isLocked(),
-                entity.getCreatedAt());
+                entity.getCreatedAt(),
+                entity.getStatus(),
+                entity.getEnteredByUsername(),
+                entity.getEnteredAt(),
+                entity.getApprovedByUsername(),
+                entity.getApprovedAt());
     }
 }

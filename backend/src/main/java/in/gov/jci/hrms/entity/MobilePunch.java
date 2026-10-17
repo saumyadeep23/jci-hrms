@@ -54,7 +54,10 @@ public class MobilePunch implements Auditable {
     @Column(name = "longitude", nullable = false, precision = 9, scale = 6)
     private BigDecimal longitude;
 
-    @Column(name = "accuracy_meters", precision = 6, scale = 2)
+    // Browser geolocation may legitimately report a degraded accuracy far above
+    // 9,999.99 metres. Keep the raw measurement as evidence; policy evaluation
+    // must decide usability separately rather than truncating this value.
+    @Column(name = "accuracy_meters")
     private BigDecimal accuracyMeters;
 
     @Column(name = "is_within_geofence", nullable = false)
@@ -69,6 +72,50 @@ public class MobilePunch implements Auditable {
 
     @Column(name = "photo_s3_key", length = 255)
     private String photoS3Key;
+
+    /** Stable client idempotency key: a retry of the same event carries the same value (unique per employee in the database). */
+    @Column(name = "client_uuid")
+    private java.util.UUID clientUuid;
+
+    /** The shift-attributed business date (overnight shifts belong to the date the shift STARTED); decided once, at write time. */
+    @Column(name = "attendance_date")
+    private java.time.LocalDate attendanceDate;
+
+    @Column(name = "client_captured_at")
+    private Instant clientCapturedAt;
+
+    @Column(name = "server_received_at")
+    private Instant serverReceivedAt;
+
+    /** server receipt minus client capture, seconds. Evidence only - the punch time itself is never rewritten. */
+    @Column(name = "clock_skew_seconds")
+    private Integer clockSkewSeconds;
+
+    @Column(name = "client_utc_offset_minutes")
+    private Integer clientUtcOffsetMinutes;
+
+    @Column(name = "device_sequence")
+    private Long deviceSequence;
+
+    /** ONLINE or OFFLINE_SYNC. */
+    @Column(name = "source", nullable = false, length = 20)
+    private String source = "ONLINE";
+
+    @Column(name = "registered_device_id")
+    private Long registeredDeviceId;
+
+    /** NOT_PERFORMED / MATCHED / MISMATCH / TEMPLATE_MISSING / PROBE_INVALID. The template and probe themselves are never stored here. */
+    @Column(name = "verification_result", nullable = false, length = 30)
+    private String verificationResult = "NOT_PERFORMED";
+
+    @Column(name = "verification_score", precision = 6, scale = 4)
+    private BigDecimal verificationScore;
+
+    @Column(name = "suspicion_flags", length = 200)
+    private String suspicionFlags;
+
+    @Column(name = "rejection_code", length = 60)
+    private String rejectionCode;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -147,6 +194,33 @@ public class MobilePunch implements Auditable {
     public Instant getCreatedAt() {
         return createdAt;
     }
+
+    public java.util.UUID getClientUuid() { return clientUuid; }
+    public void setClientUuid(java.util.UUID clientUuid) { this.clientUuid = clientUuid; }
+    public java.time.LocalDate getAttendanceDate() { return attendanceDate; }
+    public void setAttendanceDate(java.time.LocalDate attendanceDate) { this.attendanceDate = attendanceDate; }
+    public Instant getClientCapturedAt() { return clientCapturedAt; }
+    public void setClientCapturedAt(Instant clientCapturedAt) { this.clientCapturedAt = clientCapturedAt; }
+    public Instant getServerReceivedAt() { return serverReceivedAt; }
+    public void setServerReceivedAt(Instant serverReceivedAt) { this.serverReceivedAt = serverReceivedAt; }
+    public Integer getClockSkewSeconds() { return clockSkewSeconds; }
+    public void setClockSkewSeconds(Integer clockSkewSeconds) { this.clockSkewSeconds = clockSkewSeconds; }
+    public Integer getClientUtcOffsetMinutes() { return clientUtcOffsetMinutes; }
+    public void setClientUtcOffsetMinutes(Integer clientUtcOffsetMinutes) { this.clientUtcOffsetMinutes = clientUtcOffsetMinutes; }
+    public Long getDeviceSequence() { return deviceSequence; }
+    public void setDeviceSequence(Long deviceSequence) { this.deviceSequence = deviceSequence; }
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+    public Long getRegisteredDeviceId() { return registeredDeviceId; }
+    public void setRegisteredDeviceId(Long registeredDeviceId) { this.registeredDeviceId = registeredDeviceId; }
+    public String getVerificationResult() { return verificationResult; }
+    public void setVerificationResult(String verificationResult) { this.verificationResult = verificationResult; }
+    public BigDecimal getVerificationScore() { return verificationScore; }
+    public void setVerificationScore(BigDecimal verificationScore) { this.verificationScore = verificationScore; }
+    public String getSuspicionFlags() { return suspicionFlags; }
+    public void setSuspicionFlags(String suspicionFlags) { this.suspicionFlags = suspicionFlags; }
+    public String getRejectionCode() { return rejectionCode; }
+    public void setRejectionCode(String rejectionCode) { this.rejectionCode = rejectionCode; }
 
     @Override
     public String auditEntityName() {

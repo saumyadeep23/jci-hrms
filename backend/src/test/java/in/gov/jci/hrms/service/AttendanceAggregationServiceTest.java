@@ -28,6 +28,7 @@ import in.gov.jci.hrms.repository.TourRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -73,6 +74,14 @@ class AttendanceAggregationServiceTest {
     private AttendanceLeaveDeductionService attendanceLeaveDeductionService;
     @Mock
     private ShiftResolutionService shiftResolutionService;
+    @Mock
+    private in.gov.jci.hrms.repository.AttendanceRegularizationApplicationRepository regularizationRepository;
+    @Mock
+    private LatePenaltyReversalService latePenaltyReversalService;
+    @Mock
+    private AttendanceCorrectionService correctionService;
+    @Mock
+    private AttendanceDayLock dayLock;
 
     private AttendanceAggregationService service;
     private Employee employee;
@@ -83,7 +92,7 @@ class AttendanceAggregationServiceTest {
     void setUp() {
         service = new AttendanceAggregationService(dailyAttendanceRepository, leaveApplicationRepository,
                 holidayRepository, mobilePunchRepository, employeeRepository, tourRequestRepository,
-                attendanceLeaveDeductionService, shiftResolutionService, FIXED_CLOCK);
+                attendanceLeaveDeductionService, shiftResolutionService, regularizationRepository, latePenaltyReversalService, correctionService, dayLock, FIXED_CLOCK);
 
         Department department = new Department("ENG", "Engineering");
         Designation designation = new Designation("Field Officer");
@@ -460,7 +469,7 @@ class AttendanceAggregationServiceTest {
         assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.IN_PROGRESS);
         assertThat(response.inTime()).isEqualTo("09:30:00");
         assertThat(response.outTime()).isNull();
-        verify(dailyAttendanceRepository).saveAndFlush(any(DailyAttendance.class));
+        verify(dailyAttendanceRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(any(DailyAttendance.class));
     }
 
     @Test
@@ -653,5 +662,225 @@ class AttendanceAggregationServiceTest {
         var response = service.evaluateDay(DPC_EMPLOYEE_ID, thursday);
 
         assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.REQUIRES_REGULARIZATION);
+    }
+
+    // ---- Attendance Engine acceptance: First-In/Last-Out, missed punch, overnight shifts, daily consequence ----
+
+    private MobilePunch attributed(String utc, PunchType type, LocalDate attendanceDate, ReviewStatus status) {
+        MobilePunch punch = new MobilePunch(employee, Instant.parse(utc), type, new BigDecimal("28.6139"), new BigDecimal("77.2090"), true, status);
+        punch.setAttendanceDate(attendanceDate);
+        return punch;
+    }
+
+    @Test
+    void evaluateDay_inWithoutAnyOutOnAPastDay_isAbsent_andNoTimeIsFabricated() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        mockPunches("2026-08-20T04:00:00Z", null); // 09:30 IST IN, the OUT never came
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.ABSENT);
+        assertThat(response.inTime()).isEqualTo("09:30:00");
+        assertThat(response.outTime()).isNull();
+    }
+
+    @Test
+    void evaluateDay_anOutBeforeEveryIn_isAnOrphan_theDayIsAbsent() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        when(mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(any(), any(), any()))
+                .thenReturn(List.of(punchAt("2026-08-20T03:00:00Z", PunchType.OUT), punchAt("2026-08-20T04:00:00Z", PunchType.IN)));
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.ABSENT);
+    }
+
+    @Test
+    void evaluateDay_inOnlyOnAWeeklyOff_remainsWeekoff_notAbsent() {
+        LocalDate date = LocalDate.of(2026, 8, 22); // Saturday
+        mockBaseline(date);
+        mockPunches("2026-08-22T04:00:00Z", null); // 09:30 IST IN, no OUT
+        when(holidayRepository.findByHolidayDate(date)).thenReturn(List.of());
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.WEEKOFF);
+    }
+
+    @Test
+    void evaluateDay_inOnlyOnAGazettedHoliday_remainsHoliday_notAbsent() {
+        LocalDate date = LocalDate.of(2026, 8, 20); // Thursday, made a holiday for this test
+        mockBaseline(date);
+        mockPunches("2026-08-20T04:00:00Z", null); // 09:30 IST IN, no OUT
+        when(holidayRepository.findByHolidayDate(date))
+                .thenReturn(List.of(new Holiday(date, "Special Holiday", HolidayType.GAZETTED)));
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.HOLIDAY);
+        assertThat(response.remarks()).contains("Special Holiday");
+    }
+
+    @Test
+    void evaluateDay_rejectedPunchesAreEvidenceOnly_neverCounted() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        when(mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(any(), any(), any())).thenReturn(List.of(
+                attributed("2026-08-20T03:30:00Z", PunchType.IN, date, ReviewStatus.REJECTED),   // 09:00 IST but REJECTED (e.g. failed face)
+                attributed("2026-08-20T04:00:00Z", PunchType.IN, date, ReviewStatus.VALID),
+                attributed("2026-08-20T12:50:00Z", PunchType.OUT, date, ReviewStatus.VALID)));
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.PRESENT);
+        assertThat(response.inTime()).isEqualTo("09:30:00");    // the rejected 09:00 punch is not the First-In
+    }
+
+    @Test
+    void evaluateDay_firstInLastOut_ignoresLunchPunches_andDuplicateInsAreHarmless() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        when(mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(any(), any(), any())).thenReturn(List.of(
+                punchAt("2026-08-20T04:00:00Z", PunchType.IN), punchAt("2026-08-20T04:00:20Z", PunchType.IN), punchAt("2026-08-20T07:30:00Z", PunchType.OUT),
+                punchAt("2026-08-20T08:30:00Z", PunchType.IN), punchAt("2026-08-20T12:50:00Z", PunchType.OUT)));
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.PRESENT);
+        assertThat(response.inTime()).isEqualTo("09:30:00");
+        assertThat(response.outTime()).isEqualTo("18:20:00");
+    }
+
+    @Test
+    void evaluateDay_punchesAttributedToAnotherBusinessDate_areNotCountedForThisOne() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        when(mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(any(), any(), any())).thenReturn(List.of(
+                attributed("2026-08-20T20:30:00Z", PunchType.OUT, LocalDate.of(2026, 8, 20), ReviewStatus.VALID),   // 02:00 IST on the 21st, attributed to the 20th's (overnight) shift
+                attributed("2026-08-19T16:30:00Z", PunchType.IN, LocalDate.of(2026, 8, 19), ReviewStatus.VALID)));  // belongs to the 19th
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        // only an OUT is attributed to the 20th: an orphan OUT (no IN of this business date) -> absent, and the 19th's IN is not borrowed
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.ABSENT);
+    }
+
+    @Test
+    void evaluateDay_overnightShift_isEvaluatedOnTheDateTheShiftStarted() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        ShiftMaster night = new ShiftMaster("NIGHT", "Night", LocalTime.of(22, 0), LocalTime.of(6, 0), 30, true, true);
+        night.setFullDayMinutes(480);
+        night.setHalfDayMinutes(240);
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        when(dailyAttendanceRepository.findByEmployeeIdAndAttendanceDate(EMPLOYEE_ID, date)).thenReturn(Optional.empty());
+        when(dailyAttendanceRepository.saveAndFlush(any(DailyAttendance.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(shiftResolutionService.resolveShiftForEmployee(EMPLOYEE_ID, date)).thenReturn(ShiftResolutionService.ShiftDetails.workingDay(night));
+        // IN 21:55 IST on the 20th, OUT 06:05 IST on the 21st - both attributed to the 20th
+        when(mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(any(), any(), any())).thenReturn(List.of(
+                attributed("2026-08-20T16:25:00Z", PunchType.IN, date, ReviewStatus.VALID), attributed("2026-08-21T00:35:00Z", PunchType.OUT, date, ReviewStatus.VALID)));
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.PRESENT);
+    }
+
+    @Test
+    void evaluateDay_stampsShiftContextLatenessAndTheDailyConsequence() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        mockPunches("2026-08-20T04:30:00Z", "2026-08-20T13:05:00Z"); // 10:00-18:35 IST: inside grace, full day met
+        ArgumentCaptor<DailyAttendance> saved = ArgumentCaptor.forClass(DailyAttendance.class);
+
+        service.evaluateDay(EMPLOYEE_ID, date);
+
+        verify(dailyAttendanceRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+        DailyAttendance row = saved.getValue();
+        assertThat(row.getShiftCode()).isEqualTo("HO-RO");
+        assertThat(row.getLateMinutes()).isEqualTo(15);
+        assertThat(row.getPayableDays()).isEqualByComparingTo("1");
+        assertThat(row.getUnpaidDays()).isEqualByComparingTo("0");
+        assertThat(row.getUnresolvedReason()).isNull();
+        assertThat(row.getResultSource()).isEqualTo("PUNCH");
+    }
+
+    @Test
+    void evaluateDay_incompletePunchWithNoRegularization_isResolvedAsAnUnpaidAbsence_neverGuessedAsPresent() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        mockPunches("2026-08-20T04:00:00Z", null);
+        ArgumentCaptor<DailyAttendance> saved = ArgumentCaptor.forClass(DailyAttendance.class);
+
+        service.evaluateDay(EMPLOYEE_ID, date);
+
+        verify(dailyAttendanceRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getDetailStatus()).isEqualTo(AttendanceDetailStatus.ABSENT);
+        assertThat(saved.getValue().getUnresolvedReason()).isNull();
+        assertThat(saved.getValue().getPayableDays()).isEqualByComparingTo("0");
+        assertThat(saved.getValue().getUnpaidDays()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    void evaluateDay_incompletePunchWithAPendingRegularization_isUnresolved_blocksFinalisation() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        mockPunches("2026-08-20T04:00:00Z", null);
+        var pending = new in.gov.jci.hrms.entity.AttendanceRegularizationApplication(employee, date, null, in.gov.jci.hrms.entity.RegularizationReasonCode.FORGOT_PUNCH, "x",
+                Instant.parse("2026-08-20T04:00:00Z"), Instant.parse("2026-08-20T12:50:00Z"));
+        when(regularizationRepository.findByEmployeeIdAndAttendanceDate(EMPLOYEE_ID, date)).thenReturn(List.of(pending));
+        ArgumentCaptor<DailyAttendance> saved = ArgumentCaptor.forClass(DailyAttendance.class);
+
+        service.evaluateDay(EMPLOYEE_ID, date);
+
+        verify(dailyAttendanceRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getDetailStatus()).isEqualTo(AttendanceDetailStatus.ABSENT);
+        assertThat(saved.getValue().getUnresolvedReason()).isEqualTo("REGULARIZATION_PENDING");
+        assertThat(saved.getValue().getPayableDays()).isNull();
+    }
+
+    @Test
+    void evaluateDay_rejectedRegularizationLeavesAnIncompletePunchAsAnUnpaidAbsence() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        mockPunches("2026-08-20T04:00:00Z", null);
+        var rejected = new in.gov.jci.hrms.entity.AttendanceRegularizationApplication(employee, date, null, in.gov.jci.hrms.entity.RegularizationReasonCode.FORGOT_PUNCH, "x",
+                Instant.parse("2026-08-20T04:00:00Z"), Instant.parse("2026-08-20T12:50:00Z"));
+        rejected.setApprovalStatus(in.gov.jci.hrms.entity.ApprovalStatus.REJECTED);
+        when(regularizationRepository.findByEmployeeIdAndAttendanceDate(EMPLOYEE_ID, date)).thenReturn(List.of(rejected));
+        ArgumentCaptor<DailyAttendance> saved = ArgumentCaptor.forClass(DailyAttendance.class);
+
+        service.evaluateDay(EMPLOYEE_ID, date);
+
+        verify(dailyAttendanceRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getUnresolvedReason()).isNull();
+        assertThat(saved.getValue().getUnpaidDays()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    void evaluateDay_anApprovedRegularizationIsNeverUndoneByAReEvaluation() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        mockPunches("2026-08-20T04:00:00Z", null);   // the raw evidence is still incomplete
+        var approved = new in.gov.jci.hrms.entity.AttendanceRegularizationApplication(employee, date, null, in.gov.jci.hrms.entity.RegularizationReasonCode.FORGOT_PUNCH, "x",
+                Instant.parse("2026-08-20T04:00:00Z"), Instant.parse("2026-08-20T12:50:00Z"));
+        approved.setApprovalStatus(in.gov.jci.hrms.entity.ApprovalStatus.APPROVED);
+        when(regularizationRepository.findByEmployeeIdAndAttendanceDate(EMPLOYEE_ID, date)).thenReturn(List.of(approved));
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.PRESENT);
+        assertThat(response.outTime()).isEqualTo("18:20:00");
+    }
+
+    @Test
+    void evaluateDay_afterEachResultTheFinalisedPeriodCorrectionCheckRuns() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        mockPunches("2026-08-20T04:00:00Z", "2026-08-20T12:50:00Z");
+
+        service.evaluateDay(EMPLOYEE_ID, date, "LATE_PUNCH");
+
+        verify(correctionService).onDailyResult(any(DailyAttendance.class), eq("LATE_PUNCH"));
     }
 }

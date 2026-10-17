@@ -1,6 +1,8 @@
 package in.gov.jci.hrms.security.onboarding;
 
 import in.gov.jci.hrms.audit.AuditLogRecorder;
+import in.gov.jci.hrms.config.HrmsPublicUrlProperties;
+import in.gov.jci.hrms.security.auth.ApplicationUrlBuilder;
 import in.gov.jci.hrms.entity.ApplicationUser;
 import in.gov.jci.hrms.entity.Department;
 import in.gov.jci.hrms.entity.Designation;
@@ -8,11 +10,14 @@ import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.InvitationStatus;
 import in.gov.jci.hrms.entity.UserAccountStatus;
 import in.gov.jci.hrms.entity.UserInvitation;
+import in.gov.jci.hrms.entity.ScopeType;
+import in.gov.jci.hrms.entity.UserRoleAssignment;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.repository.ApplicationUserRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.UserInvitationRepository;
 import in.gov.jci.hrms.repository.UserRoleAssignmentRepository;
+import in.gov.jci.hrms.security.auth.InitialPasswordSetupService;
 import in.gov.jci.hrms.service.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.mock.env.MockEnvironment;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -49,6 +55,7 @@ class UserOnboardingServiceTest {
     @Mock private EmployeeRepository employeeRepository;
     @Mock private EmailService emailService;
     @Mock private AuditLogRecorder auditLogRecorder;
+    @Mock private InitialPasswordSetupService initialPasswordSetupService;
 
     private UserOnboardingService service;
     private Employee employee;
@@ -56,7 +63,7 @@ class UserOnboardingServiceTest {
     @BeforeEach
     void setUp() {
         service = new UserOnboardingService(userRepository, invitationRepository, assignmentRepository, employeeRepository,
-                new InvitationTokenService(), emailService, auditLogRecorder, 24, "https://hrms.example.test");
+                new InvitationTokenService(), emailService, auditLogRecorder, initialPasswordSetupService, 24, urls("https://hrms.example.test"));
 
         Department department = new Department("ENG", "Engineering");
         Designation designation = new Designation("Officer");
@@ -73,6 +80,13 @@ class UserOnboardingServiceTest {
             ReflectionTestUtils.setField(saved, "id", 300L);
             return saved;
         });
+    }
+
+    private static ApplicationUrlBuilder urls(String origin) {
+        HrmsPublicUrlProperties properties = new HrmsPublicUrlProperties(new MockEnvironment());
+        properties.setPublicUrl(origin);
+        properties.afterPropertiesSet();
+        return new ApplicationUrlBuilder(properties);
     }
 
     // ---- previewCandidate ----
@@ -134,6 +148,25 @@ class UserOnboardingServiceTest {
                 .isInstanceOf(BusinessRuleViolationException.class);
     }
 
+    @Test
+    void invite_withInitialAdditionalRoles_persistsBaselineAndEverySelectedRole() {
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        when(userRepository.findByEmployee_Id(EMPLOYEE_ID)).thenReturn(Optional.empty());
+        when(userRepository.existsByUsername("asha.rao@jcimail.in")).thenReturn(false);
+        when(assignmentRepository.findByUser_IdAndRoleCodeAndRevokedAtIsNull(200L, "USER")).thenReturn(List.of());
+
+        service.invite(EMPLOYEE_ID, INITIATOR_USER_ID, List.of(
+                new UserOnboardingService.InitialRoleAssignment("HR_ADMIN", ScopeType.ALL_JCI),
+                new UserOnboardingService.InitialRoleAssignment("FINANCE_ADMIN", ScopeType.HO)));
+
+        org.mockito.ArgumentCaptor<UserRoleAssignment> assignments = org.mockito.ArgumentCaptor.forClass(UserRoleAssignment.class);
+        verify(assignmentRepository, times(3)).save(assignments.capture());
+        assertThat(assignments.getAllValues()).extracting(UserRoleAssignment::getRoleCode)
+                .containsExactlyInAnyOrder("USER", "HR_ADMIN", "FINANCE_ADMIN");
+        assertThat(assignments.getAllValues()).filteredOn(a -> a.getRoleCode().equals("USER"))
+                .allSatisfy(a -> assertThat(a.getScopeType()).isEqualTo(ScopeType.SELF));
+    }
+
     // ---- resend ----
 
     @Test
@@ -172,6 +205,7 @@ class UserOnboardingServiceTest {
         assertThat(outcome).isEqualTo(UserOnboardingService.ActivationOutcome.SUCCESS);
         assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.ACCEPTED);
         assertThat(user.getStatus()).isEqualTo(UserAccountStatus.ACTIVE);
+        verify(initialPasswordSetupService).issueIfEligible(user, null);
     }
 
     @Test
@@ -217,5 +251,29 @@ class UserOnboardingServiceTest {
 
         assertThat(outcome).isEqualTo(UserOnboardingService.ActivationOutcome.SUCCESS);
         assertThat(user.getStatus()).isEqualTo(UserAccountStatus.ACTIVE);
+        verify(initialPasswordSetupService).issueIfEligible(user, null);
+    }
+
+    /** The activation is durable even if issuing the follow-up password-setup link fails. */
+    @Test
+    void activate_whenInitialPasswordSetupFails_activationStillSucceeds() {
+        ApplicationUser user = new ApplicationUser(employee, "asha.rao@jcimail.in");
+        ReflectionTestUtils.setField(user, "id", 200L);
+        InvitationTokenService tokenService = new InvitationTokenService();
+        String rawToken = tokenService.generateRawToken();
+        String hash = tokenService.hash(rawToken);
+        UserInvitation invitation = new UserInvitation(user, INITIATOR_USER_ID, hash, Instant.now().plusSeconds(3600));
+        when(invitationRepository.findByTokenHashAndStatus(hash, InvitationStatus.INVITED)).thenReturn(Optional.of(invitation));
+        when(userRepository.findById(INITIATOR_USER_ID)).thenReturn(Optional.empty());
+        when(assignmentRepository.findByUser_IdAndRoleCodeAndRevokedAtIsNull(eq(200L), anyString())).thenReturn(List.of());
+        org.mockito.Mockito.doThrow(new RuntimeException("mail unavailable"))
+                .when(initialPasswordSetupService).issueIfEligible(user, null);
+
+        UserOnboardingService.ActivationOutcome outcome = service.activate(rawToken);
+
+        assertThat(outcome).isEqualTo(UserOnboardingService.ActivationOutcome.SUCCESS);
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.ACCEPTED);
+        assertThat(user.getStatus()).isEqualTo(UserAccountStatus.ACTIVE);
+        verify(initialPasswordSetupService).issueIfEligible(user, null);
     }
 }

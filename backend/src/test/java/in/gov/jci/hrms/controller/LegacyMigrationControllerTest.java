@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(LegacyMigrationController.class)
-@Import({SecurityConfig.class, EmployeeSecurity.class})
+@Import({WebMvcSecuritySliceConfig.class, EmployeeSecurity.class})
 @WithMockUser(roles = "HR_ADMIN")
 class LegacyMigrationControllerTest {
 

@@ -75,7 +75,7 @@ public class PayrollReportingService {
                     .findByEmployeeIdAndPrimaryDisbursalTrueAndStatus(employee.getId(), BankAccountStatus.ACTIVE)
                     .orElse(null);
             csv.append(csvField(employee.getEmployeeCode())).append(',')
-                    .append(csvField(employee.getFirstName() + " " + employee.getLastName())).append(',')
+                    .append(csvField(employee.firstAndLastName())).append(',')
                     .append(csvField(bankAccount != null ? bankAccount.getBankName() : null)).append(',')
                     .append(csvField(bankAccount != null ? bankAccount.getBankAccountNumber() : null)).append(',')
                     .append(csvField(bankAccount != null ? bankAccount.getBankIfsc() : null)).append(',')
@@ -110,7 +110,7 @@ public class PayrollReportingService {
         Employee employee = payslip.getEmployee();
         return new PayslipSummaryResponse(
                 run.getId(), run.getCycleYear(), run.getCycleMonth(), run.getStartDate(), run.getEndDate(),
-                employee.getId(), employee.getEmployeeCode(), employee.getFirstName() + " " + employee.getLastName(),
+                employee.getId(), employee.getEmployeeCode(), employee.firstAndLastName(),
                 payslip.getBasicPay(), payslip.getTotalEarnings(), payslip.getTotalDeductions(),
                 payslip.getEmployerContributions(), payslip.getNetPay(), otherDeductions,
                 attendanceBreakdown(employeeId, run, payslip.getLopDays()), pfBucketSplit,

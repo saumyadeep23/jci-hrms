@@ -5,5 +5,7 @@ public enum LeaveApplicationStatus {
     PENDING_APPROVAL,
     APPROVED,
     REJECTED,
-    CANCELLED
+    CANCELLED,
+    /** Policy 14: the sanctioned leave was converted into another kind - accounting reversed, history kept; superseded by the application that references it. */
+    CONVERTED
 }

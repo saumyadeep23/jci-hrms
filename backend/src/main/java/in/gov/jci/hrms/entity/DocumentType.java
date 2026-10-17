@@ -1,0 +1,14 @@
+package in.gov.jci.hrms.entity;
+import jakarta.persistence.*;
+@Entity @Table(name="document_types") public class DocumentType {
+ @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id; @Column(nullable=false,unique=true) private String code; @Column(name="display_name",nullable=false) private String displayName; private String category; private boolean active=true;
+ @Column(name="allowed_mime_types") private String allowedMimeTypes;
+ @Column(name="max_file_size_bytes") private Long maxFileSizeBytes;
+ @Column(name="document_date_required",nullable=false) private boolean documentDateRequired;
+ @Column(name="effective_date_required",nullable=false) private boolean effectiveDateRequired;
+ @Column(name="expiry_date_applicable",nullable=false) private boolean expiryDateApplicable;
+ @Enumerated(EnumType.STRING) @Column(name="default_confidentiality",nullable=false) private DocumentConfidentiality defaultConfidentiality=DocumentConfidentiality.NORMAL_HR; @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="retention_policy_id") private RetentionPolicy retentionPolicy; @Column(name="versioning_allowed",nullable=false) private boolean versioningAllowed=false; @Version private Long version;
+ protected DocumentType(){} public DocumentType(String code,String displayName,String category,DocumentConfidentiality confidentiality){this.code=code;this.displayName=displayName;this.category=category;this.defaultConfidentiality=confidentiality;}
+ public Long getId(){return id;} public String getCode(){return code;} public String getDisplayName(){return displayName;} public String getCategory(){return category;} public boolean isActive(){return active;} public String getAllowedMimeTypes(){return allowedMimeTypes;} public Long getMaxFileSizeBytes(){return maxFileSizeBytes;} public boolean isDocumentDateRequired(){return documentDateRequired;} public boolean isEffectiveDateRequired(){return effectiveDateRequired;} public boolean isExpiryDateApplicable(){return expiryDateApplicable;} public DocumentConfidentiality getDefaultConfidentiality(){return defaultConfidentiality;} public RetentionPolicy getRetentionPolicy(){return retentionPolicy;} public boolean isVersioningAllowed(){return versioningAllowed;} public void allowVersioning(boolean v){versioningAllowed=v;} public Long getVersion(){return version;} public void setActive(boolean v){active=v;} public void assignRetentionPolicy(RetentionPolicy p){retentionPolicy=p;}
+ public void configure(String name,String category,String mimes,Long max,boolean documentDate,boolean effectiveDate,boolean expiry,DocumentConfidentiality confidentiality,RetentionPolicy retention){displayName=name;this.category=category;allowedMimeTypes=mimes;maxFileSizeBytes=max;documentDateRequired=documentDate;effectiveDateRequired=effectiveDate;expiryDateApplicable=expiry;defaultConfidentiality=confidentiality;retentionPolicy=retention;}
+}

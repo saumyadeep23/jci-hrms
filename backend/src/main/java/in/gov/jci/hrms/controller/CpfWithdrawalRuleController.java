@@ -34,7 +34,6 @@ import java.util.UUID;
  */
 @RestController
 @RequestMapping("/api/v1/payroll/trust/withdrawal-rules")
-@PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN')")
 public class CpfWithdrawalRuleController {
 
     private final CpfWithdrawalRuleService ruleService;
@@ -46,27 +45,31 @@ public class CpfWithdrawalRuleController {
     }
 
     @GetMapping
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfWithdrawalRuleVersionResponse> listAll() {
         return ruleService.listAll();
     }
 
     @GetMapping("/purpose/{purposeCode}")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfWithdrawalRuleVersionResponse> listVersions(@PathVariable String purposeCode) {
         return ruleService.listVersions(purposeCode);
     }
 
     @GetMapping("/pending-approval")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfWithdrawalRuleVersionResponse> pendingApproval() {
         return ruleService.listPendingApproval();
     }
 
     @GetMapping("/{versionId}")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfWithdrawalRuleVersionResponse getVersion(@PathVariable UUID versionId) {
         return ruleService.getVersion(versionId);
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_PREPARE')")
     public ResponseEntity<CpfWithdrawalRuleVersionResponse> createDraft(@Valid @RequestBody CpfWithdrawalRuleVersionRequest request,
                                                                           Authentication authentication) {
         String createdBy = SecurityUtils.currentUsername(authentication);
@@ -75,32 +78,33 @@ public class CpfWithdrawalRuleController {
     }
 
     @PostMapping("/{versionId}/submit")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_PREPARE')")
     public CpfWithdrawalRuleVersionResponse submit(@PathVariable UUID versionId, Authentication authentication) {
         return ruleService.submitForVerification(versionId, actor(authentication));
     }
 
     @PostMapping("/{versionId}/verify")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_SANCTION')")
     public CpfWithdrawalRuleVersionResponse verify(@PathVariable UUID versionId, Authentication authentication) {
         return ruleService.verify(versionId, actor(authentication));
     }
 
     @PostMapping("/{versionId}/approve")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_SANCTION')")
     public CpfWithdrawalRuleVersionResponse approve(@PathVariable UUID versionId, @RequestParam(required = false) String approvalReference,
                                                      @Valid @RequestBody RejectRemarksRequest request, Authentication authentication) {
         return ruleService.approve(versionId, actor(authentication), approvalReference, request.remarks());
     }
 
     @PostMapping("/{versionId}/reject")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_REJECT')")
     public CpfWithdrawalRuleVersionResponse reject(@PathVariable UUID versionId, @Valid @RequestBody RejectRemarksRequest request,
                                                     Authentication authentication) {
         return ruleService.reject(versionId, actor(authentication), request.remarks());
     }
 
     @PostMapping("/simulate")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfRuleSimulatorResponse simulate(@Valid @RequestBody CpfRuleSimulatorRequest request) {
         return simulatorService.simulate(request);
     }

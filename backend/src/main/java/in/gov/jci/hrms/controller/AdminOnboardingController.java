@@ -2,9 +2,13 @@ package in.gov.jci.hrms.controller;
 
 import in.gov.jci.hrms.dto.BulkOnboardingPreviewRequest;
 import in.gov.jci.hrms.dto.InvitationResponse;
+import in.gov.jci.hrms.dto.InitialAccessRequest;
 import in.gov.jci.hrms.dto.OnboardingCandidateResponse;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.security.RbacSecurity;
+import in.gov.jci.hrms.security.RbacPermission;
+import in.gov.jci.hrms.security.auth.RbacReadModelService;
+import in.gov.jci.hrms.entity.ScopeType;
 import in.gov.jci.hrms.security.onboarding.UserOnboardingService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -32,10 +36,12 @@ public class AdminOnboardingController {
 
     private final UserOnboardingService onboardingService;
     private final RbacSecurity rbac;
+    private final RbacReadModelService rbacReadModelService;
 
-    public AdminOnboardingController(UserOnboardingService onboardingService, RbacSecurity rbac) {
+    public AdminOnboardingController(UserOnboardingService onboardingService, RbacSecurity rbac, RbacReadModelService rbacReadModelService) {
         this.onboardingService = onboardingService;
         this.rbac = rbac;
+        this.rbacReadModelService = rbacReadModelService;
     }
 
     @GetMapping("/candidates/{employeeId}")
@@ -56,9 +62,12 @@ public class AdminOnboardingController {
 
     @PostMapping("/invite/{employeeId}")
     @PreAuthorize("@rbac.hasPermission(authentication, 'USER_INVITE')")
-    public ResponseEntity<InvitationResponse> invite(@PathVariable Long employeeId, Authentication authentication) {
+    public ResponseEntity<InvitationResponse> invite(@PathVariable Long employeeId,
+                                                      @Valid @RequestBody(required = false) InitialAccessRequest request,
+                                                      Authentication authentication) {
         Long initiatorId = requireCurrentUserId(authentication);
-        var invitation = onboardingService.invite(employeeId, initiatorId);
+        List<UserOnboardingService.InitialRoleAssignment> additionalRoles = validateAdditionalRoles(request, authentication);
+        var invitation = onboardingService.invite(employeeId, initiatorId, additionalRoles);
         return ResponseEntity.created(URI.create("/api/admin/onboarding/" + invitation.getId()))
                 .body(InvitationResponse.from(invitation));
     }
@@ -97,5 +106,32 @@ public class AdminOnboardingController {
             throw new BusinessRuleViolationException("Caller has no application user account - cannot attribute this action");
         }
         return userId;
+    }
+
+    private List<UserOnboardingService.InitialRoleAssignment> validateAdditionalRoles(InitialAccessRequest request, Authentication authentication) {
+        List<InitialAccessRequest.AdditionalRole> requested = request == null ? List.of() : request.additionalRoles();
+        if (requested.isEmpty()) return List.of();
+        if (!rbac.hasPermission(authentication, RbacPermission.USER_ROLE_ASSIGN)) {
+            throw new org.springframework.security.access.AccessDeniedException("Additional initial roles require USER_ROLE_ASSIGN");
+        }
+        var catalogue = rbacReadModelService.catalogue().stream()
+                .collect(java.util.stream.Collectors.toMap(item -> item.roleCode(), item -> item));
+        java.util.Set<String> roleCodes = new java.util.HashSet<>();
+        return requested.stream().map(selection -> {
+            var role = catalogue.get(selection.roleCode());
+            if (role == null || "USER".equals(selection.roleCode())) {
+                throw new BusinessRuleViolationException("Invalid additional onboarding role");
+            }
+            if (!roleCodes.add(selection.roleCode())) {
+                throw new BusinessRuleViolationException("Duplicate additional onboarding role: " + selection.roleCode());
+            }
+            ScopeType scope;
+            try { scope = ScopeType.valueOf(selection.scopeType()); }
+            catch (IllegalArgumentException e) { throw new BusinessRuleViolationException("Invalid onboarding role scope"); }
+            if (!role.applicableScopes().contains(scope.name())) {
+                throw new BusinessRuleViolationException("Scope is not available for the selected role");
+            }
+            return new UserOnboardingService.InitialRoleAssignment(selection.roleCode(), scope);
+        }).toList();
     }
 }

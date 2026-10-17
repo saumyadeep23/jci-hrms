@@ -2,7 +2,9 @@ package in.gov.jci.hrms.controller;
 
 import in.gov.jci.hrms.dto.DependentRequest;
 import in.gov.jci.hrms.dto.DependentResponse;
+import in.gov.jci.hrms.entity.PimsVerificationDomain;
 import in.gov.jci.hrms.service.EmployeeDependentService;
+import in.gov.jci.hrms.service.PimsDomainLockGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -23,9 +25,11 @@ import java.util.List;
 public class EmployeeDependentController {
 
     private final EmployeeDependentService dependentService;
+    private final PimsDomainLockGuard lockGuard;
 
-    public EmployeeDependentController(EmployeeDependentService dependentService) {
+    public EmployeeDependentController(EmployeeDependentService dependentService, PimsDomainLockGuard lockGuard) {
         this.dependentService = dependentService;
+        this.lockGuard = lockGuard;
     }
 
     @GetMapping
@@ -37,6 +41,7 @@ public class EmployeeDependentController {
     @PostMapping
     @PreAuthorize("hasRole('HR_ADMIN')")
     public ResponseEntity<DependentResponse> create(@PathVariable Long employeeId, @Valid @RequestBody DependentRequest request) {
+        lockGuard.assertGenericEditAllowed(employeeId, PimsVerificationDomain.FAMILY_NOMINEE);
         DependentResponse created = dependentService.create(employeeId, request);
         return ResponseEntity.created(URI.create("/api/employees/" + employeeId + "/dependents/" + created.id())).body(created);
     }
@@ -44,12 +49,14 @@ public class EmployeeDependentController {
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('HR_ADMIN')")
     public DependentResponse update(@PathVariable Long employeeId, @PathVariable Long id, @Valid @RequestBody DependentRequest request) {
+        lockGuard.assertGenericEditAllowed(employeeId, PimsVerificationDomain.FAMILY_NOMINEE);
         return dependentService.update(employeeId, id, request);
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('HR_ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long employeeId, @PathVariable Long id) {
+        lockGuard.assertGenericEditAllowed(employeeId, PimsVerificationDomain.FAMILY_NOMINEE);
         dependentService.delete(employeeId, id);
         return ResponseEntity.noContent().build();
     }

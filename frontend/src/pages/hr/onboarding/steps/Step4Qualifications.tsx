@@ -1,21 +1,17 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { SecondaryButton } from '../../../../components/common/ui'
+import {
+  COURSE_TYPE_OPTIONS,
+  DIVISION_CLASS_OPTIONS,
+  QUALIFICATION_LEVEL_OPTIONS,
+  courseTypeLabel,
+  divisionClassLabel,
+  qualificationLevelLabel,
+  withCurrent,
+} from '../../../../lib/employeeOptions'
 import type { CourseType, DivisionClass, QualificationLevel } from '../../../../types/api'
 import { emptyQualification, type LocalQualification } from '../onboardingTypes'
 import { DocumentUploadField } from '../DocumentUploadField'
-
-const QUALIFICATION_LEVELS: QualificationLevel[] = [
-  'TENTH_SECONDARY',
-  'TWELFTH_HIGHER_SECONDARY',
-  'DIPLOMA',
-  'GRADUATION',
-  'POST_GRADUATION',
-  'DOCTORATE_PHD',
-  'PROFESSIONAL_CERTIFICATION',
-  'OTHER',
-]
-const DIVISION_CLASSES: DivisionClass[] = ['DISTINCTION', 'FIRST_CLASS', 'SECOND_CLASS', 'PASS_CLASS', 'GRADE_A', 'GRADE_B', 'GRADE_C']
-const COURSE_TYPES: CourseType[] = ['FULL_TIME', 'PART_TIME', 'DISTANCE_CORRESPONDENCE', 'ONLINE']
 
 /** PIMS_SPEC.md Onboarding Step 4: Academic Qualifications (repeater + certificate upload). */
 export function Step4Qualifications({ value, onChange }: { value: LocalQualification[]; onChange: (next: LocalQualification[]) => void }) {
@@ -46,9 +42,9 @@ export function Step4Qualifications({ value, onChange }: { value: LocalQualifica
                 onChange={(e) => updateRow(row.key, { qualificationLevel: e.target.value as QualificationLevel })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                {QUALIFICATION_LEVELS.map((lvl) => (
-                  <option key={lvl} value={lvl}>
-                    {lvl.replace(/_/g, ' ')}
+                {withCurrent(QUALIFICATION_LEVEL_OPTIONS, row.qualificationLevel, qualificationLevelLabel).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>
@@ -119,9 +115,9 @@ export function Step4Qualifications({ value, onChange }: { value: LocalQualifica
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
                 <option value="">Not applicable</option>
-                {DIVISION_CLASSES.map((d) => (
-                  <option key={d} value={d}>
-                    {d.replace(/_/g, ' ')}
+                {withCurrent(DIVISION_CLASS_OPTIONS, (row.divisionClass || null) as DivisionClass | null, divisionClassLabel).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>
@@ -133,9 +129,9 @@ export function Step4Qualifications({ value, onChange }: { value: LocalQualifica
                 onChange={(e) => updateRow(row.key, { courseType: e.target.value as CourseType })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                {COURSE_TYPES.map((c) => (
-                  <option key={c} value={c}>
-                    {c.replace(/_/g, ' ')}
+                {withCurrent(COURSE_TYPE_OPTIONS, row.courseType, courseTypeLabel).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>

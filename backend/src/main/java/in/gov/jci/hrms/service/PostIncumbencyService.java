@@ -7,6 +7,7 @@ import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.MovementStatus;
 import in.gov.jci.hrms.entity.PostIncumbency;
 import in.gov.jci.hrms.entity.PostMaster;
+import in.gov.jci.hrms.entity.VacancyStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
@@ -66,6 +67,13 @@ public class PostIncumbencyService {
     public PostIncumbencyResponse create(PostIncumbencyRequest request) {
         PostMaster post = resolvePost(request.postId());
         Employee employee = resolveEmployee(request.employeeId());
+
+        if (post.getVacancyStatus() == VacancyStatus.FROZEN) {
+            throw new BusinessRuleViolationException(
+                    "Post " + post.getPostCode() + " is FROZEN (under audit review). "
+                            + "Recruitment, promotion, substantive posting, transfer-in, joining, "
+                            + "and new incumbency assignments are blocked until the reconciliation hold is cleared.");
+        }
 
         if (request.endDate() != null && request.endDate().isBefore(request.startDate())) {
             throw new MasterDataValidationException("endDate must not be before startDate");

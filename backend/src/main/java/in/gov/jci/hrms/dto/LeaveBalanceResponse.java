@@ -15,7 +15,12 @@ public record LeaveBalanceResponse(
         BigDecimal usedDays,
         BigDecimal reservedDays,
         BigDecimal availableDays,
-        Instant updatedAt
+        Instant updatedAt,
+        /** LEGACY / RECONCILIATION_REQUIRED / VERIFIED / UNIFIED_ACTIVE - a UNIFIED_ACTIVE EL/HPL row is ONE statutory pool (the encashable/enjoyable split is not authoritative). */
+        String authorityState,
+        BigDecimal bufferDays,
+        BigDecimal reservedBufferDays,
+        BigDecimal unifiedAvailableDays
 ) {
     public static LeaveBalanceResponse from(LeaveBalance balance) {
         return new LeaveBalanceResponse(
@@ -28,7 +33,11 @@ public record LeaveBalanceResponse(
                 balance.getUsedDays(),
                 balance.getReservedDays(),
                 balance.getAvailableDays(),
-                balance.getUpdatedAt()
+                balance.getUpdatedAt(),
+                balance.getAuthorityState().name(),
+                balance.getBufferDays(),
+                balance.getReservedBufferDays(),
+                balance.getUnifiedAvailableDays()
         );
     }
 }

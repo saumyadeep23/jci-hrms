@@ -1,0 +1,1 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.*; import org.springframework.data.jpa.repository.*; import java.util.*; public interface WorkforceSeparationRequestRepository extends JpaRepository<WorkforceSeparationRequest,Long>{Optional<WorkforceSeparationRequest> findByCorrelationKey(String key);}

@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: in.gov.jci.hrms.controller.ServiceBookGateCSecurityIT
+-------------------------------------------------------------------------------
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 47.46 s -- in in.gov.jci.hrms.controller.ServiceBookGateCSecurityIT

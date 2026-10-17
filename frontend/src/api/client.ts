@@ -4,6 +4,27 @@ import { setBackendUnreachable } from '../lib/networkStatus'
 import { isNetworkError } from '../lib/apiError'
 
 const TOKEN_STORAGE_KEY = 'jci-hrms-token'
+const PUBLIC_AUTH_PATHS = ['/login', '/forgot-password', '/setup-password', '/reset-password', '/activate']
+
+function isPublicAuthPath(pathname: string): boolean {
+  return PUBLIC_AUTH_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+}
+
+/**
+ * Password-login/setup endpoints establish or clear the HttpOnly cookie themselves. Sending an
+ * old developer-token Authorization header here is actively harmful: the resource-server filter
+ * validates it before authorization reaches the permitAll login endpoint and can reject the
+ * request with 401. Legacy pasted JWTs remain supported for protected API requests only.
+ */
+export function shouldAttachLegacyBearer(requestUrl: string | undefined): boolean {
+  if (!requestUrl) return true
+  const path = requestUrl.startsWith('/') ? requestUrl : new URL(requestUrl, window.location.origin).pathname
+  return !(
+    path === '/auth/login'
+    || path === '/auth/logout'
+    || path.startsWith('/public/password/')
+  )
+}
 
 // Relative by design - NEVER derive the backend's protocol/host from window.location. The frontend page's
 // own protocol (which can be HTTPS purely for getUserMedia's/geolocation's secure-context requirement on a
@@ -61,7 +82,7 @@ export const apiClient = axios.create({
 
 apiClient.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_STORAGE_KEY)
-  if (token) {
+  if (token && shouldAttachLegacyBearer(config.url)) {
     config.headers.Authorization = `Bearer ${token}`
   }
   return config
@@ -97,7 +118,12 @@ apiClient.interceptors.response.use(
     const status = error.response.status
     if (status === 401) {
       localStorage.removeItem(TOKEN_STORAGE_KEY)
-      if (!window.location.pathname.startsWith('/login')) {
+      // AuthProvider intentionally probes /auth/me on every route to discover an existing
+      // cookie session. A logged-out visitor on the public setup/reset pages must be allowed to
+      // remain there after that probe returns 401; the password token, not a login session,
+      // authorizes those flows. ProtectedRoute remains responsible for sending unauthenticated
+      // visitors away from protected pages.
+      if (!isPublicAuthPath(window.location.pathname)) {
         window.location.assign('/login')
       }
     } else if (status === 403) {

@@ -39,7 +39,7 @@ import java.util.Set;
 public class DoaResolverService {
 
     private static final int MAX_HIERARCHY_DEPTH = 20;
-    private static final List<String> GRADE_E4_PLUS_MARKERS = List.of("E4", "E5", "E6", "E7", "E8", "E9");
+    private static final List<String> GRADE_E4_PLUS_MARKERS = List.of("E4", "E5", "E6", "E7", "BLC-D", "BLC-C", "E8", "E9");
     private static final List<String> RM_MARKERS = List.of("Regional Manager", "RM");
     private static final String MD_TITLE_KEYWORD = "Managing Director";
     private static final String DIRECTOR_FINANCE_TITLE_KEYWORD = "Director (Finance)";

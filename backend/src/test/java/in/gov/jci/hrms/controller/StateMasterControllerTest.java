@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * rather than a role claim, since role membership no longer determines access here.
  */
 @WebMvcTest(StateMasterController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "USER")
 class StateMasterControllerTest {
 

@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import {
   Award,
   Banknote,
@@ -15,6 +16,9 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Card, PageHeader, PrimaryButton, SecondaryButton } from '../../components/common/ui'
+import { apiClient } from '../../api/client'
+import { useAuth } from '../../auth/AuthContext'
+import type { EstablishmentAnalyticsResponse } from './post-management/EstablishmentAnalyticsPanel'
 
 interface ModuleButton {
   label: string
@@ -36,6 +40,7 @@ const QUICK_ACTIONS: (ModuleButton & { icon: LucideIcon })[] = [
   { label: 'Create Post', to: '/admin/posts/new', icon: Building2 },
   { label: 'Run Increment', to: '/reports/pims?tab=increment-due-list', icon: Banknote },
   { label: 'Search Directory', to: '/employees', icon: Search },
+  { label: 'Workforce Planning', to: '/pims/post-management?tab=workforce-planning', icon: CalendarClock },
 ]
 
 const MODULES: ModuleCard[] = [
@@ -127,6 +132,10 @@ const MODULES: ModuleCard[] = [
 /** PIMS_SPEC.md dashboard task: module-driven navigation dashboard at /pims. */
 export function PimsDashboardPage() {
   const navigate = useNavigate()
+  const { me } = useAuth()
+  const workforce = useQuery({ queryKey: ['pims-workforce-summary'], queryFn: async () => (await apiClient.get<{ businessDate: string; groups: Array<{ sanctioned: number; occupied: number; vacant: number; reserved: number; unallocated: number }> }>('/v1/workforce-planning/position')).data, enabled: me?.permissions.includes('POST_MASTER_VIEW') === true })
+  const totals = workforce.data?.groups.reduce((a, g) => ({ sanctioned: a.sanctioned + g.sanctioned, occupied: a.occupied + g.occupied, vacant: a.vacant + g.vacant, reserved: a.reserved + g.reserved, unallocated: a.unallocated + g.unallocated }), { sanctioned: 0, occupied: 0, vacant: 0, reserved: 0, unallocated: 0 })
+  const analyticsQuery = useQuery({ queryKey: ['pims-establishment-analytics'], queryFn: async () => (await apiClient.get<EstablishmentAnalyticsResponse>('/v1/establishment/analytics')).data, enabled: me?.permissions.includes('POST_MASTER_VIEW') === true })
 
   return (
     <div>
@@ -147,6 +156,9 @@ export function PimsDashboardPage() {
           ))}
         </div>
       </Card>
+
+      {me?.permissions.includes('POST_MASTER_VIEW') && <Card className="mb-6"><div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Workforce summary</p><SecondaryButton onClick={() => navigate(`/pims/post-management?businessDate=${encodeURIComponent(workforce.data?.businessDate ?? '')}`)}>Open details</SecondaryButton></div>{workforce.isLoading && <p className="mt-2 text-sm text-slate-500">Loading workforce summary…</p>}{workforce.isError && <p className="mt-2 text-sm text-red-700">Workforce summary is unavailable.</p>}{totals && <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-5"><Metric label="Sanctioned" value={totals.sanctioned}/><Metric label="Occupied" value={totals.occupied}/><Metric label="Vacant" value={totals.vacant}/><Metric label="Reserved" value={totals.reserved}/><Metric label="Unallocated" value={totals.unallocated}/></div>}</Card>}
+      {me?.permissions.includes('POST_MASTER_VIEW') && <Card className="mb-6" data-testid="pims-analytics-summary"><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Workflow pulse</p>{analyticsQuery.isLoading && <p className="mt-1 text-sm text-slate-500">Loading…</p>}{analyticsQuery.isError && <p className="mt-1 text-sm text-red-700">Analytics unavailable.</p>}{analyticsQuery.data && <div className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4"><Metric label="Open requisitions" value={analyticsQuery.data.recruitment.openRequisitions}/><Metric label="Promotions pending" value={analyticsQuery.data.promotions.pendingApproval}/><Metric label="Separations pending" value={analyticsQuery.data.separations.pendingApproval}/><Metric label="Diagnostics" value={analyticsQuery.data.diagnostics.length}/></div>}</Card>}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {MODULES.map((module) => (
@@ -179,6 +191,7 @@ export function PimsDashboardPage() {
     </div>
   )
 }
+function Metric({ label, value }: { label: string; value: number }) { return <div className="rounded border border-slate-200 p-2"><p className="text-xs text-slate-500">{label}</p><p className="font-semibold">{value}</p></div> }
 
 function ModuleButtonView({ button, tone = 'operational' }: { button: ModuleButton; tone?: 'operational' | 'report' }) {
   const navigate = useNavigate()

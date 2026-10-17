@@ -141,10 +141,14 @@ function sumShares(rows: LocalNomineeRow[]): number {
 export function EmployeeFamilyNomineesPanel({
   employeeId,
   onDirtyChange,
+  onSubmitComposite,
+  submitLabel = 'Save Family & Nominees',
 }: {
   employeeId: number
   /** Lets the parent Edit Employee Modal block its own, differently-scoped "Save Changes" button while this tab has unsaved edits - see EditEmployeeModal's own comment for the exact bug this prevents. */
   onDirtyChange?: (dirty: boolean) => void
+  onSubmitComposite?: (payload: EmployeeFamilyNomineeCompositeRequest) => Promise<unknown>
+  submitLabel?: string
 }) {
   const queryClient = useQueryClient()
   const { show } = useToast()
@@ -239,10 +243,10 @@ export function EmployeeFamilyNomineesPanel({
         pfNominees: pfNominees.map(toNomineeEntry),
         gratuityNominees: gratuityNominees.map(toNomineeEntry),
       }
-      return apiClient.put(`/employees/${employeeId}/family-nominees`, body)
+      return onSubmitComposite ? onSubmitComposite(body) : apiClient.put(`/employees/${employeeId}/family-nominees`, body)
     },
     onSuccess: () => {
-      show({ tone: 'success', message: 'Family & Nominees saved.' })
+      show({ tone: 'success', message: onSubmitComposite ? 'Family & Nominees change request submitted for HR review.' : 'Family & Nominees saved.' })
       // Marks the current (just-saved) values as the new clean baseline immediately, rather than
       // waiting for the invalidated query's refetch round-trip to come back before the parent's outer
       // "Save Changes" button unblocks.
@@ -512,7 +516,7 @@ export function EmployeeFamilyNomineesPanel({
           </p>
         )}
         <PrimaryButton type="button" disabled={!canSave} onClick={() => saveMutation.mutate()}>
-          {saveMutation.isPending ? 'Saving...' : 'Save Family & Nominees'}
+          {saveMutation.isPending ? 'Saving...' : submitLabel}
         </PrimaryButton>
       </div>
     </div>

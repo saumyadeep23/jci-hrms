@@ -4,20 +4,8 @@ import { Plus, Trash2 } from 'lucide-react'
 import { apiClient } from '../../api/client'
 import { describeApiError } from '../../lib/apiError'
 import { ErrorState, LoadingState, SecondaryButton } from '../common/ui'
+import { COURSE_TYPE_OPTIONS, DIVISION_CLASS_OPTIONS, QUALIFICATION_LEVEL_OPTIONS, qualificationLevelLabel } from '../../lib/employeeOptions'
 import type { CourseType, DivisionClass, QualificationLevel, QualificationRequest, QualificationResponse } from '../../types/api'
-
-const QUALIFICATION_LEVELS: QualificationLevel[] = [
-  'TENTH_SECONDARY',
-  'TWELFTH_HIGHER_SECONDARY',
-  'DIPLOMA',
-  'GRADUATION',
-  'POST_GRADUATION',
-  'DOCTORATE_PHD',
-  'PROFESSIONAL_CERTIFICATION',
-  'OTHER',
-]
-const DIVISION_CLASSES: DivisionClass[] = ['DISTINCTION', 'FIRST_CLASS', 'SECOND_CLASS', 'PASS_CLASS', 'GRADE_A', 'GRADE_B', 'GRADE_C']
-const COURSE_TYPES: CourseType[] = ['FULL_TIME', 'PART_TIME', 'DISTANCE_CORRESPONDENCE', 'ONLINE']
 
 function emptyRequest(): QualificationRequest {
   return {
@@ -74,7 +62,7 @@ export function EmployeeQualificationsPanel({ employeeId }: { employeeId: number
         <div key={row.id} className="rounded-md border border-slate-200 p-3">
           <div className="mb-1 flex items-center justify-between">
             <p className="text-sm font-medium text-slate-800">
-              {row.qualificationLevel.replace(/_/g, ' ')} - {row.degreeTitle}
+              {qualificationLevelLabel(row.qualificationLevel)} - {row.degreeTitle}
               {row.highestQualification && <span className="ml-2 text-[11px] font-normal text-brand-forest">(Highest)</span>}
             </p>
             <button
@@ -104,9 +92,9 @@ export function EmployeeQualificationsPanel({ employeeId }: { employeeId: number
                 onChange={(e) => setDraft({ ...draft, qualificationLevel: e.target.value as QualificationLevel })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                {QUALIFICATION_LEVELS.map((lvl) => (
-                  <option key={lvl} value={lvl}>
-                    {lvl.replace(/_/g, ' ')}
+                {QUALIFICATION_LEVEL_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>
@@ -169,9 +157,9 @@ export function EmployeeQualificationsPanel({ employeeId }: { employeeId: number
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
                 <option value="">Not applicable</option>
-                {DIVISION_CLASSES.map((d) => (
-                  <option key={d} value={d}>
-                    {d.replace(/_/g, ' ')}
+                {DIVISION_CLASS_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>
@@ -183,9 +171,9 @@ export function EmployeeQualificationsPanel({ employeeId }: { employeeId: number
                 onChange={(e) => setDraft({ ...draft, courseType: e.target.value as CourseType })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                {COURSE_TYPES.map((c) => (
-                  <option key={c} value={c}>
-                    {c.replace(/_/g, ' ')}
+                {COURSE_TYPE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>

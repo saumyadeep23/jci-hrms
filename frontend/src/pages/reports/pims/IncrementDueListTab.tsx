@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../../api/client'
 import { describeApiErrorList } from '../../../lib/apiError'
@@ -70,6 +71,11 @@ export function IncrementDueListTab() {
 
   return (
     <div>
+      <div className="mb-4 rounded-md border border-brand-forest/30 bg-brand-forest/5 p-3 text-sm text-slate-700">
+        This report has a new home: <Link to="/pims/basic-pay/batch" className="font-medium text-brand-forest underline">Basic Pay Management → Annual Increment Batch Run</Link>.
+        It adds attendance-aware held-increment handling, a per-year duplicate-increment guard, tracked post-batch Service Book/Payroll
+        updates, and batch run history. This tab still works unchanged for now.
+      </div>
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <KpiCard label="Due" value={data?.length} tone="brand" />
         <KpiCard label="Eligible" value={eligible.length} tone="success" />

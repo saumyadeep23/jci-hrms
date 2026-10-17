@@ -34,14 +34,14 @@ public class CpfStatutoryInterestRateController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_INTEREST_POST')")
     public ResponseEntity<CpfStatutoryInterestRateResponse> create(@Valid @RequestBody CpfStatutoryInterestRateRequest request) {
         CpfStatutoryInterestRateResponse created = rateService.create(request);
         return ResponseEntity.created(URI.create("/api/v1/payroll/trust/interest/rates/" + created.id())).body(created);
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfStatutoryInterestRateResponse> list() {
         return rateService.list();
     }

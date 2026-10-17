@@ -30,5 +30,8 @@ public enum UploadCategory {
     CPF_DISPUTE_ATTACHMENT,
     /** CPF Trust withdrawal/loan application supporting document (Part 29) - the resulting fileS3Key/originalFileName is referenced by code (CpfApplicationDocumentSubmission) in the apply() request body, not written back onto any entity by this upload call itself. */
     CPF_WITHDRAWAL_SUPPORTING_DOC,
+    /** EWS/Ex-Servicemen/Disability Particulars change-request evidence - same "caller links it back" pattern as CPF_DISPUTE_ATTACHMENT: the resulting fileS3Key/originalFileName is threaded onto PersonalParticularsChangeRequest.attachmentS3Key by PersonalParticularsChangeRequestService, not written to employee_documents. */
+    PERSONAL_PARTICULARS_CHANGE_REQUEST_ATTACHMENT,
+    PERMANENT_ADDRESS_CHANGE_REQUEST_PROOF,
     OTHER
 }

@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(TourRequestController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "EMPLOYEE")
 class TourRequestControllerTest {
 

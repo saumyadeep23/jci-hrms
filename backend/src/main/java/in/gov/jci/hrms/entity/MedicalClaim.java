@@ -69,6 +69,20 @@ public class MedicalClaim implements Auditable {
     @Column(name = "approved_by_finance", length = 150)
     private String approvedByFinance;
 
+    /** Set once a ClaimSupplementaryBill has been created, OR once PayrollBatchComputationService has swept this claim into a batch (Employee Claims & Bill Workspace) - the duplicate-payment guard. */
+    @Column(name = "picked_up_for_payment", nullable = false)
+    private boolean pickedUpForPayment = false;
+
+    /** Null until HR Bill decides (Employee Claims & Bill Workspace); SALARY_BATCH only ever set for an ACTIVE employee. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_channel", length = 30)
+    private PaymentChannel paymentChannel;
+
+    /** Set only for the SALARY_BATCH channel, once actually swept into a batch - mirrors EmployeeCeaClaim.payrollBatch. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "payroll_batch_id")
+    private PayrollBatch payrollBatch;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -151,6 +165,30 @@ public class MedicalClaim implements Auditable {
 
     public void setApprovedByFinance(String approvedByFinance) {
         this.approvedByFinance = approvedByFinance;
+    }
+
+    public boolean isPickedUpForPayment() {
+        return pickedUpForPayment;
+    }
+
+    public void setPickedUpForPayment(boolean pickedUpForPayment) {
+        this.pickedUpForPayment = pickedUpForPayment;
+    }
+
+    public PaymentChannel getPaymentChannel() {
+        return paymentChannel;
+    }
+
+    public void setPaymentChannel(PaymentChannel paymentChannel) {
+        this.paymentChannel = paymentChannel;
+    }
+
+    public PayrollBatch getPayrollBatch() {
+        return payrollBatch;
+    }
+
+    public void setPayrollBatch(PayrollBatch payrollBatch) {
+        this.payrollBatch = payrollBatch;
     }
 
     public Instant getCreatedAt() {

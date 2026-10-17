@@ -110,6 +110,18 @@ class TerminalSettlementServiceTest {
                 leaveBalanceRepository, cpfBalanceLedgerRepository, exitClearanceItemRepository, exitClearanceRequestRepository,
                 employeeBankAccountRepository, employeeNomineeRepository, leaveLedgerEntryRepository,
                 terminalSettlementRepository, beneficiaryRepository);
+        // P4 gate collaborator: verification/boundary logic is covered in TerminalLeaveVerificationServiceTest; here it is a permissive stub so the existing approve() mechanics stay under test.
+        TerminalLeaveVerificationService gate = org.mockito.Mockito.mock(TerminalLeaveVerificationService.class);
+        in.gov.jci.hrms.entity.TerminalLeaveVerificationCertificate cert = org.mockito.Mockito.mock(in.gov.jci.hrms.entity.TerminalLeaveVerificationCertificate.class);
+        Employee approverEmployee = new Employee("A99", "Ap", "Prover", "a99@example.com", LocalDate.of(2000, 1, 1), new Department("ENG", "Engineering"), new Designation("Officer"));
+        ReflectionTestUtils.setField(approverEmployee, "id", 99L);
+        Employee verifierEmployee = new Employee("V77", "Ve", "Rifier", "v77@example.com", LocalDate.of(2000, 1, 1), new Department("ENG", "Engineering"), new Designation("Officer"));
+        ReflectionTestUtils.setField(verifierEmployee, "id", 77L);
+        lenient().when(cert.getVerifier()).thenReturn(verifierEmployee);
+        lenient().when(employeeRepository.findById(99L)).thenReturn(Optional.of(approverEmployee));
+        lenient().when(gate.requireValidVerification(any())).thenReturn(cert);
+        lenient().when(gate.currentBoundary(any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(new TerminalLeaveVerificationService.Boundary(0L, null, null));
+        service.setTerminalLeaveVerificationService(gate);
 
         Department department = new Department("ENG", "Engineering");
         Designation designation = new Designation("Officer");
@@ -310,7 +322,7 @@ class TerminalSettlementServiceTest {
     @Test
     void replaceBeneficiaries_sharesNotSummingTo100_throws() {
         TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
 
         List<TerminalSettlementBeneficiaryRequest> requests = List.of(
                 new TerminalSettlementBeneficiaryRequest(BeneficiaryType.NOMINEE, "A", "Spouse",
@@ -326,7 +338,7 @@ class TerminalSettlementServiceTest {
     @Test
     void replaceBeneficiaries_amountsNotMatchingNetPayable_throws() {
         TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
 
         List<TerminalSettlementBeneficiaryRequest> requests = List.of(
                 new TerminalSettlementBeneficiaryRequest(BeneficiaryType.NOMINEE, "A", "Spouse",
@@ -340,7 +352,7 @@ class TerminalSettlementServiceTest {
     @Test
     void replaceBeneficiaries_validSplit_persists() {
         TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
         when(beneficiaryRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         List<TerminalSettlementBeneficiaryRequest> requests = List.of(
@@ -357,21 +369,21 @@ class TerminalSettlementServiceTest {
     @Test
     void approve_withoutBeneficiaries_throws() {
         TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
         when(beneficiaryRepository.findBySettlementId(1L)).thenReturn(List.of());
 
-        assertThatThrownBy(() -> service.approve(1L)).isInstanceOf(BusinessRuleViolationException.class);
+        assertThatThrownBy(() -> service.approve(1L, 99L)).isInstanceOf(BusinessRuleViolationException.class);
     }
 
     @Test
     void approve_withValidAllocation_setsApproved() {
         TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
         TerminalSettlementBeneficiary self = new TerminalSettlementBeneficiary(settlement, BeneficiaryType.SELF, "Self", "SELF",
                 new BigDecimal("100.00"), new BigDecimal("100000.00"), "111", "IFSC0001", "Bank", "PAN1");
         when(beneficiaryRepository.findBySettlementId(1L)).thenReturn(List.of(self));
 
-        TerminalSettlement approved = service.approve(1L);
+        TerminalSettlement approved = service.approve(1L, 99L);
 
         assertThat(approved.getStatus()).isEqualTo(TerminalSettlementStatus.APPROVED);
     }
@@ -379,12 +391,12 @@ class TerminalSettlementServiceTest {
     @Test
     void approve_missingBankDetails_throws() {
         TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
         TerminalSettlementBeneficiary noBank = new TerminalSettlementBeneficiary(settlement, BeneficiaryType.NOMINEE, "Nominee", "Spouse",
                 new BigDecimal("100.00"), new BigDecimal("100000.00"), null, null, null, null);
         when(beneficiaryRepository.findBySettlementId(1L)).thenReturn(List.of(noBank));
 
-        assertThatThrownBy(() -> service.approve(1L))
+        assertThatThrownBy(() -> service.approve(1L, 99L))
                 .isInstanceOf(BusinessRuleViolationException.class)
                 .hasMessageContaining("bank account");
     }
@@ -393,9 +405,9 @@ class TerminalSettlementServiceTest {
     void approve_alreadyApproved_throws() {
         TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
         ReflectionTestUtils.setField(settlement, "status", TerminalSettlementStatus.APPROVED);
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
 
-        assertThatThrownBy(() -> service.approve(1L))
+        assertThatThrownBy(() -> service.approve(1L, 99L))
                 .isInstanceOf(BusinessRuleViolationException.class)
                 .hasMessageContaining("already");
     }
@@ -407,7 +419,7 @@ class TerminalSettlementServiceTest {
     void approve_debitsElAndHplBalances_andWritesLedgerEntries() {
         TerminalSettlement settlement = draftSettlementWithEncashment(new BigDecimal("100000.00"),
                 new BigDecimal("250.00"), new BigDecimal("50.00"));
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
         TerminalSettlementBeneficiary self = new TerminalSettlementBeneficiary(settlement, BeneficiaryType.SELF, "Self", "SELF",
                 new BigDecimal("100.00"), new BigDecimal("100000.00"), "111", "IFSC0001", "Bank", "PAN1");
         when(beneficiaryRepository.findBySettlementId(1L)).thenReturn(List.of(self));
@@ -424,7 +436,7 @@ class TerminalSettlementServiceTest {
         when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, HPL_TYPE_ID, 2026))
                 .thenReturn(Optional.of(hplBalance));
 
-        service.approve(1L);
+        service.approve(1L, 99L);
 
         assertThat(elBalance.getEncashableCurrent()).isEqualByComparingTo("0.00");
         assertThat(elBalance.getEncashableEncashed()).isEqualByComparingTo("250.00");
@@ -439,12 +451,12 @@ class TerminalSettlementServiceTest {
     @Test
     void approve_zeroEncashedDays_skipsLeaveDebitEntirely() {
         TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
-        when(terminalSettlementRepository.findById(1L)).thenReturn(Optional.of(settlement));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
         TerminalSettlementBeneficiary self = new TerminalSettlementBeneficiary(settlement, BeneficiaryType.SELF, "Self", "SELF",
                 new BigDecimal("100.00"), new BigDecimal("100000.00"), "111", "IFSC0001", "Bank", "PAN1");
         when(beneficiaryRepository.findBySettlementId(1L)).thenReturn(List.of(self));
 
-        service.approve(1L);
+        service.approve(1L, 99L);
 
         org.mockito.Mockito.verifyNoInteractions(leaveLedgerEntryRepository);
     }
@@ -537,6 +549,29 @@ class TerminalSettlementServiceTest {
     }
 
     /** Zero elDaysEncashed/hplDaysEncashed - these callers test beneficiary validation, not leave debiting, so approve() should skip debitEncashedLeave() entirely (see draftSettlementWithEncashment for the one test that does exercise it). */
+    @Test
+    void approve_aggregateAbove300_isRefusedBeforeAnyDebit() {
+        TerminalSettlement settlement = draftSettlementWithEncashment(new BigDecimal("100000.00"), new BigDecimal("250"), new BigDecimal("100"));
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
+        TerminalSettlementBeneficiary self = new TerminalSettlementBeneficiary(settlement, BeneficiaryType.SELF, "Self", "SELF",
+                new BigDecimal("100.00"), new BigDecimal("100000.00"), "111", "IFSC0001", "Bank", "PAN1");
+        when(beneficiaryRepository.findBySettlementId(1L)).thenReturn(List.of(self));
+        assertThatThrownBy(() -> service.approve(1L, 99L)).hasMessageContaining("TERMINAL_AGGREGATE_CEILING_EXCEEDED");
+        org.mockito.Mockito.verifyNoInteractions(leaveLedgerEntryRepository);
+        assertThat(settlement.getStatus()).isEqualTo(TerminalSettlementStatus.DRAFT);
+    }
+
+    @Test
+    void approve_isRefusedForTheSubjectAndThePreparer_makerChecker() {
+        TerminalSettlement settlement = draftSettlement(new BigDecimal("100000.00"));
+        Employee preparer = new Employee("P55", "Pre", "Parer", "p55@example.com", LocalDate.of(2000, 1, 1), new Department("ENG", "Engineering"), new Designation("Officer"));
+        ReflectionTestUtils.setField(preparer, "id", 55L);
+        settlement.recordPreparation(preparer, 0L, null, null);
+        when(terminalSettlementRepository.findForUpdate(1L)).thenReturn(Optional.of(settlement));
+        assertThatThrownBy(() -> service.approve(1L, 55L)).hasMessageContaining("FINANCIAL_APPROVAL_CONFLICT");
+        assertThatThrownBy(() -> service.approve(1L, EMPLOYEE_ID)).hasMessageContaining("FINANCIAL_APPROVAL_CONFLICT");
+    }
+
     private TerminalSettlement draftSettlement(BigDecimal netPayable) {
         return draftSettlementWithEncashment(netPayable, BigDecimal.ZERO, BigDecimal.ZERO);
     }

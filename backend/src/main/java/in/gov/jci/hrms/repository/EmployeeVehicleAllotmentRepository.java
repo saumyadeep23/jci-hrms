@@ -11,4 +11,7 @@ public interface EmployeeVehicleAllotmentRepository extends JpaRepository<Employ
     List<EmployeeVehicleAllotment> findByEmployee_IdOrderByAllottedFromDesc(Long employeeId);
 
     List<EmployeeVehicleAllotment> findByEmployee_IdAndStatus(Long employeeId, VehicleAllotmentStatus status);
+
+    /** PayrollReadinessService's cross-employee count of currently active allotments (car-use recovery this cycle). */
+    List<EmployeeVehicleAllotment> findByStatus(VehicleAllotmentStatus status);
 }

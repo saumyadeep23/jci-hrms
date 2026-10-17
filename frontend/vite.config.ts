@@ -29,6 +29,10 @@ export default defineConfig(({ mode }) => {
   // port) - it never affects a production build, since server.proxy has no effect outside `vite dev`.
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const devBackendTarget = env.VITE_DEV_BACKEND_TARGET || 'http://localhost:8080'
+  // Localhost is the normal same-PC development topology.  Deliberately opt in to a LAN bind in
+  // .env.local when testing from another device; do not make a changing Wi-Fi address part of the
+  // everyday setup.
+  const devHost = env.VITE_DEV_HOST || 'localhost'
 
   return {
     plugins: [
@@ -69,16 +73,23 @@ export default defineConfig(({ mode }) => {
           // cache - only precache the app shell itself, let every /api/* call
           // hit the network live.
           navigateFallbackDenylist: [/^\/api\//],
+          // Workbox's own default cap is 2 MiB; the app shell bundle is already past that (PWA/offline
+          // operation is a hard requirement, so it must stay precached rather than excluded). 3 MiB is a
+          // documented, modest headroom above the current bundle size - not a blanket "cache anything"
+          // raise. If the shell keeps growing, prefer the route-level code-splitting below over raising
+          // this further.
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         },
       }),
     ],
     server: {
       port: 5173,
-      // 0.0.0.0 (not just localhost) so the dev server is reachable from another device on the LAN, e.g.
-      // a phone testing the mobile punch flow - see api/client.ts, which requests a relative '/api/...'
-      // regardless of what host/protocol this page was loaded as, and the proxy below forwards it.
-      host: true,
-      https: httpsConfig,
+      // Bind only to localhost by default.  VITE_DEV_HOST=true is the explicit, temporary LAN/device
+      // testing mode; the relative /api client still works through the proxy in either mode.
+      host: devHost,
+      // A certificate being present must not silently change the normal URL that email links use.
+      // HTTPS is an explicit opt-in for LAN/device camera or geolocation testing.
+      https: env.VITE_DEV_HTTPS === 'true' ? httpsConfig : undefined,
       proxy: {
         // src/api/client.ts requests a relative '/api/...' baseURL. This proxy resolves it server-side
         // (a Node-to-Node HTTP request Vite itself makes, never a browser fetch) to the backend, which
@@ -94,6 +105,13 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: devBackendTarget,
           changeOrigin: true,
+          // The browser is same-origin with Vite, not the backend. Forwarding that browser Origin
+          // to Spring makes its CORS filter reject a legitimate proxied request whenever the dev
+          // server is reached via a new LAN address. Remove it on this server-to-server hop; direct
+          // browser calls to the backend remain subject to SecurityConfig's explicit CORS policy.
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyRequest) => proxyRequest.removeHeader('origin'))
+          },
         },
       },
     },

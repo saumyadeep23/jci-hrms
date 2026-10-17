@@ -3,6 +3,7 @@ package in.gov.jci.hrms.service;
 import in.gov.jci.hrms.dto.CpfLoanApplicationRequest;
 import in.gov.jci.hrms.dto.CpfLoanApplicationResponse;
 import in.gov.jci.hrms.dto.CpfLoanEligibilityResponse;
+import in.gov.jci.hrms.dto.CpfLoanRecoveryHistoryEntryResponse;
 import in.gov.jci.hrms.dto.CpfLoanSanctionRequest;
 import in.gov.jci.hrms.dto.CpfResolvedRateDto;
 import in.gov.jci.hrms.entity.CpfLedgerEntryType;
@@ -16,6 +17,8 @@ import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.repository.CpfLoanApplicationRepository;
+import in.gov.jci.hrms.repository.CpfLoanBatchRecoveryRepository;
+import in.gov.jci.hrms.repository.CpfLoanSettlementRepository;
 import in.gov.jci.hrms.repository.CpfTrustMemberLedgerEntryRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import org.springframework.security.access.AccessDeniedException;
@@ -57,15 +60,20 @@ public class CpfLoanApplicationService {
     private final EmployeeRepository employeeRepository;
     private final CpfRateResolutionService rateResolutionService;
     private final CpfLoanRecoveryPolicyService recoveryPolicyService;
+    private final CpfLoanBatchRecoveryRepository batchRecoveryRepository;
+    private final CpfLoanSettlementRepository settlementRepository;
 
     public CpfLoanApplicationService(CpfLoanApplicationRepository loanRepository, CpfTrustMemberLedgerEntryRepository ledgerRepository,
                                       EmployeeRepository employeeRepository, CpfRateResolutionService rateResolutionService,
-                                      CpfLoanRecoveryPolicyService recoveryPolicyService) {
+                                      CpfLoanRecoveryPolicyService recoveryPolicyService, CpfLoanBatchRecoveryRepository batchRecoveryRepository,
+                                      CpfLoanSettlementRepository settlementRepository) {
         this.loanRepository = loanRepository;
         this.ledgerRepository = ledgerRepository;
         this.employeeRepository = employeeRepository;
         this.rateResolutionService = rateResolutionService;
         this.recoveryPolicyService = recoveryPolicyService;
+        this.batchRecoveryRepository = batchRecoveryRepository;
+        this.settlementRepository = settlementRepository;
     }
 
     public CpfLoanEligibilityResponse checkEligibility(Long employeeId, CpfLoanType loanType, String purpose) {
@@ -344,6 +352,18 @@ public class CpfLoanApplicationService {
                                                                                        org.springframework.data.domain.Pageable pageable) {
         var page = status != null ? loanRepository.findByStatus(status, pageable) : loanRepository.findAll(pageable);
         return page.map(CpfLoanApplicationResponse::from);
+    }
+
+    /** Loan & Recovery Desk's Recovery History tab - merged payroll-batch-recovery + cash-settlement feed, newest first. */
+    public List<CpfLoanRecoveryHistoryEntryResponse> findRecoveryHistory(Long loanId) {
+        findOrThrow(loanId);
+        List<CpfLoanRecoveryHistoryEntryResponse> history = new java.util.ArrayList<>();
+        batchRecoveryRepository.findByLoan_IdOrderByCreatedAtDesc(loanId).stream()
+                .map(CpfLoanRecoveryHistoryEntryResponse::fromBatchRecovery).forEach(history::add);
+        settlementRepository.findByLoanIdOrderByCreatedAtDesc(loanId).stream()
+                .map(CpfLoanRecoveryHistoryEntryResponse::fromSettlement).forEach(history::add);
+        history.sort((a, b) -> b.postingDate().compareTo(a.postingDate()));
+        return history;
     }
 
     private CpfLoanApplication findOrThrow(Long id) {

@@ -32,21 +32,34 @@ export function LeaveBalanceSplitCard({ year }: { year: number }) {
   })
 
   const el = entitlementQuery.data?.find((b) => b.leaveTypeCode === 'EL')
+  // UNIFIED_ACTIVE (accepted statutory-ledger backend): EL is ONE pool - the encashable/enjoyable split is not authoritative and is not shown.
+  // The split remains only for LEGACY accounts; RECONCILIATION_REQUIRED is shown as such instead of guessing a balance.
+  const elPool = balancesQuery.data?.find((b) => b.leaveTypeCode === 'EL')
+  const elUnified = elPool?.authorityState === 'UNIFIED_ACTIVE'
+  const elReconciling = elPool?.authorityState === 'RECONCILIATION_REQUIRED'
   const hpl = balancesQuery.data?.find((b) => b.leaveTypeCode === 'HPL')
   const cl = balancesQuery.data?.find((b) => b.leaveTypeCode === 'CL')
   const rh = balancesQuery.data?.find((b) => b.leaveTypeCode === 'RH')
   // Computed from the split rather than trusted from el.availableBalance directly - the two are
   // supposed to always agree, but deriving the total this way means a display never contradicts
   // itself even if a future write path ever lets them drift again.
-  const totalElAvailable = el ? Number(el.encashableAvailable || 0) + Number(el.enjoyableAvailable || 0) : null
+  const totalElAvailable = elUnified ? Number(elPool!.unifiedAvailableDays ?? elPool!.availableDays) : el ? Number(el.availableBalance || 0) : null
 
   return (
     <Card>
       <h2 className="mb-3 text-sm font-semibold text-slate-700">Leave Balance Summary</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Chip label="Total EL" value={totalElAvailable !== null ? totalElAvailable.toFixed(2) : '—'} tone="brand" />
-        <Chip label="Encashable EL" value={el ? el.encashableAvailable.toFixed(2) : '—'} tone="success" />
-        <Chip label="Enjoyable EL" value={el ? el.enjoyableAvailable.toFixed(2) : '—'} tone="neutral" />
+        {elUnified ? (
+          <>
+            <Chip label="EL held by pending requests" value={(Number(elPool!.reservedDays) + Number(elPool!.reservedBufferDays ?? 0)).toFixed(2)} tone="warning" />
+            <Chip label="EL used / encashed" value={Number(elPool!.usedDays).toFixed(2)} tone="neutral" />
+          </>
+        ) : (
+          <>
+            <Chip label="EL (pending reconciliation)" value={el ? el.availableBalance.toFixed(2) : '—'} tone="warning" />
+          </>
+        )}
         <Chip label="HPL" value={hpl ? hpl.availableDays.toFixed(1) : '—'} tone="neutral" />
         <Chip label="Casual Leave (CL)" value={cl ? cl.availableDays.toFixed(1) : '—'} tone="neutral" />
         <Chip
@@ -55,7 +68,16 @@ export function LeaveBalanceSplitCard({ year }: { year: number }) {
           tone="warning"
         />
       </div>
-      {el && (
+      {elReconciling && (
+        <p className="mt-3 rounded bg-amber-50 p-2 text-xs text-amber-800">Your Earned Leave / Half Pay Leave account is awaiting statutory reconciliation. Balances are not shown as authoritative until HR completes it, and EL encashment is unavailable meanwhile.</p>
+      )}
+      {elUnified && (
+        <p className="mt-3 flex items-start gap-1.5 text-xs text-slate-500">
+          <Info size={13} className="mt-0.5 shrink-0" />
+          Earned Leave is a single statutory pool: physical leave and in-service encashment draw on the same balance, and pending requests hold days until decided.
+        </p>
+      )}
+      {el && !elUnified && (
         <p className="mt-3 flex items-start gap-1.5 text-xs text-slate-500">
           <Info size={13} className="mt-0.5 shrink-0" />
           Enjoyable EL is debited first for physical leave to protect your encashable balance (Favorable Preservation).

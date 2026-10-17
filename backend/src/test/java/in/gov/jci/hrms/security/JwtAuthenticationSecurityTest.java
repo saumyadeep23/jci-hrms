@@ -7,6 +7,7 @@ import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import in.gov.jci.hrms.controller.DepartmentController;
+import in.gov.jci.hrms.controller.WebMvcSecuritySliceConfig;
 import in.gov.jci.hrms.dto.DepartmentResponse;
 import in.gov.jci.hrms.service.DepartmentService;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * rejects bad tokens after the SEC-001 fail-closed guard was added.
  */
 @WebMvcTest(DepartmentController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 class JwtAuthenticationSecurityTest {
 
     private static final String LOCAL_DEV_SECRET = AuthenticationModeGuard.LOCAL_DEV_DEFAULT_SECRET;

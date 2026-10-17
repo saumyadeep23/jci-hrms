@@ -32,6 +32,8 @@ import java.util.List;
 public class TerminalSettlementController {
 
     private final TerminalSettlementService terminalSettlementService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private in.gov.jci.hrms.service.TerminalLeaveVerificationService leaveVerificationService;
 
     public TerminalSettlementController(TerminalSettlementService terminalSettlementService) {
         this.terminalSettlementService = terminalSettlementService;
@@ -52,9 +54,11 @@ public class TerminalSettlementController {
     @PostMapping("/generate/{employeeId}")
     @PreAuthorize("hasRole('HR_ADMIN')")
     public ResponseEntity<TerminalSettlementResponse> generate(@PathVariable Long employeeId,
-                                                                 @Valid @RequestBody TerminalSettlementGenerateRequest request) {
+                                                                 @Valid @RequestBody TerminalSettlementGenerateRequest request,
+                                                                 org.springframework.security.core.Authentication authentication) {
         TerminalSettlement settlement = terminalSettlementService.generate(
-                employeeId, request.separationType(), request.separationDate(), request.clearanceRequestId(), request.cpfAccruedInterest());
+                employeeId, request.separationType(), request.separationDate(), request.clearanceRequestId(), request.cpfAccruedInterest(),
+                in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication));
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(settlement));
     }
 
@@ -91,8 +95,43 @@ public class TerminalSettlementController {
     // change (a new actor column) and is not invented in this closure task.
     @PostMapping("/{id}/approve")
     @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
-    public TerminalSettlementResponse approve(@PathVariable Long id) {
-        return toResponse(terminalSettlementService.approve(id));
+    public TerminalSettlementResponse approve(@PathVariable Long id, org.springframework.security.core.Authentication authentication) {
+        return toResponse(terminalSettlementService.approve(id, in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication)));
+    }
+
+
+    public record LeaveVerificationRequest(String remarks) {}
+    public record DisburseRequest(@jakarta.validation.constraints.NotBlank String paymentReference) {}
+    public record ReverseRequest(@jakarta.validation.constraints.NotBlank String reason) {}
+
+    /** Leave Account verification certificate (HR). The acting identity is the authenticated principal; competent-verifier rule is configuration-driven. */
+    @PostMapping("/{id}/leave-verification")
+    @PreAuthorize("hasRole('HR_ADMIN')")
+    public java.util.Map<String, Object> verifyLeaveAccount(@PathVariable Long id, @RequestBody(required = false) LeaveVerificationRequest request,
+                                                             org.springframework.security.core.Authentication authentication) {
+        var c = leaveVerificationService.verify(id, in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication), request == null ? null : request.remarks());
+        return java.util.Map.of("certificateId", c.getId(), "status", c.getStatus().name(), "competentVerifierRule", c.getCompetentVerifierRule());
+    }
+
+    public record CertificateView(Long id, String status, Long verifierEmployeeId, String verifierDesignation, String competentVerifierRule, Long boundaryLedgerEntryId, java.math.BigDecimal verifiedElDays, java.math.BigDecimal verifiedHplDays) {}
+
+    @GetMapping("/{id}/leave-verification")
+    @PreAuthorize("hasRole('HR_ADMIN') or @rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
+    public java.util.List<CertificateView> leaveVerificationHistory(@PathVariable Long id) {
+        return leaveVerificationService.certificates(id).stream().map(c -> new CertificateView(c.getId(), c.getStatus().name(), c.getVerifier().getId(), c.getVerifierDesignation(),
+                c.getCompetentVerifierRule(), c.getBoundaryLedgerEntryId(), c.getVerifiedElDays(), c.getVerifiedHplDays())).toList();
+    }
+
+    @PostMapping("/{id}/disburse")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
+    public TerminalSettlementResponse disburse(@PathVariable Long id, @Valid @RequestBody DisburseRequest request, org.springframework.security.core.Authentication authentication) {
+        return toResponse(terminalSettlementService.disburse(id, request.paymentReference(), in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication)));
+    }
+
+    @PostMapping("/{id}/reverse")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
+    public TerminalSettlementResponse reverse(@PathVariable Long id, @Valid @RequestBody ReverseRequest request, org.springframework.security.core.Authentication authentication) {
+        return toResponse(terminalSettlementService.reverseApproved(id, request.reason(), in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication)));
     }
 
     private TerminalSettlementResponse toResponse(TerminalSettlement settlement) {

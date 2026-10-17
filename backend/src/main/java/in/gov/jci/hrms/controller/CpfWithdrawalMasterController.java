@@ -20,7 +20,6 @@ import java.util.List;
 /** Withdrawal Type/Purpose/Head master lookups (Parts 5-7) plus Payroll Deduction Cap (Part 18) - same authorization convention as CpfTrustController. */
 @RestController
 @RequestMapping("/api/v1/payroll/trust/withdrawal-masters")
-@PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN')")
 public class CpfWithdrawalMasterController {
 
     private final CpfWithdrawalMasterService masterService;
@@ -32,32 +31,37 @@ public class CpfWithdrawalMasterController {
     }
 
     @GetMapping("/types")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfWithdrawalTypeResponse> types() {
         return masterService.listTypes();
     }
 
     @GetMapping("/purposes")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfWithdrawalPurposeResponse> purposes() {
         return masterService.listPurposes();
     }
 
     @GetMapping("/heads")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfHeadMasterResponse> heads() {
         return masterService.listHeads();
     }
 
     @GetMapping("/payroll-deduction-cap")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfPayrollDeductionCapResponse currentDeductionCap() {
         return deductionCapService.getCurrent();
     }
 
     @GetMapping("/payroll-deduction-cap/history")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfPayrollDeductionCapResponse> deductionCapHistory() {
         return deductionCapService.history();
     }
 
     @PostMapping("/payroll-deduction-cap")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_SANCTION')")
     public CpfPayrollDeductionCapResponse reviseDeductionCap(@Valid @RequestBody CpfPayrollDeductionCapRequest request) {
         return deductionCapService.revise(request);
     }

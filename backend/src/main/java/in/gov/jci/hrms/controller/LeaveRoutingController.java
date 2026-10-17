@@ -29,7 +29,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/v1/leaves")
-@PreAuthorize("hasAnyRole('EMPLOYEE', 'HR_ADMIN')")
+@PreAuthorize("isAuthenticated()")
 public class LeaveRoutingController {
 
     private final LeaveApplicationService leaveApplicationService;
@@ -39,7 +39,7 @@ public class LeaveRoutingController {
     }
 
     @PostMapping("/{id}/forward")
-    @PreAuthorize("hasRole('HR_ADMIN') or @leaveSec.isCurrentAssignee(authentication, #id)")
+    @PreAuthorize("@leaveSec.isCurrentAssignee(authentication, #id)")
     public LeaveApplicationResponse forward(@PathVariable Long id, @Valid @RequestBody LeaveForwardRequest request,
                                              Authentication authentication) {
         return leaveApplicationService.forward(id, request.forwardedToEmployeeId(), request.remarks(),
@@ -47,7 +47,7 @@ public class LeaveRoutingController {
     }
 
     @PostMapping("/{id}/sanction")
-    @PreAuthorize("hasRole('HR_ADMIN') or @leaveSec.isCurrentAssignee(authentication, #id)")
+    @PreAuthorize("@leaveSec.isCurrentAssignee(authentication, #id)")
     public LeaveApplicationResponse sanction(@PathVariable Long id, @RequestBody(required = false) LeaveDecisionRequest request,
                                               Authentication authentication) {
         String remarks = request != null ? request.remarks() : null;
@@ -55,7 +55,7 @@ public class LeaveRoutingController {
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasRole('HR_ADMIN') or @leaveSec.isCurrentAssignee(authentication, #id)")
+    @PreAuthorize("@leaveSec.isCurrentAssignee(authentication, #id)")
     public LeaveApplicationResponse reject(@PathVariable Long id, @RequestBody LeaveDecisionRequest request,
                                             Authentication authentication) {
         return leaveApplicationService.rejectWithRemarks(id, request.remarks(), SecurityUtils.currentEmployeeId(authentication));

@@ -25,7 +25,7 @@ import java.net.URI;
 /** Master Data Console's Shift Master (Watchmen/Security/General rosters). */
 @RestController
 @RequestMapping("/api/v1/attendance/shifts")
-@PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST')")
 public class ShiftMasterController {
 
     private final ShiftMasterService shiftMasterService;

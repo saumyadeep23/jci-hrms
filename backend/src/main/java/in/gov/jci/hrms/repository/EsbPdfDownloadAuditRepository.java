@@ -1,0 +1,1 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.EsbPdfDownloadAudit; import org.springframework.data.jpa.repository.JpaRepository; public interface EsbPdfDownloadAuditRepository extends JpaRepository<EsbPdfDownloadAudit,Long>{}

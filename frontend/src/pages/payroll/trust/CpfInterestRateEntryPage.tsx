@@ -31,7 +31,7 @@ const EMPTY_FORM = {
  */
 export function CpfInterestRateEntryPage() {
   const { hasRole } = useAuth()
-  const canCreate = hasRole('CPF_ADMIN', 'SUPER_ADMIN')
+  const canCreate = hasRole('CPF_ADMIN', 'SUPER_ADMIN', 'FIN_ADMIN_CPF')
   const queryClient = useQueryClient()
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)

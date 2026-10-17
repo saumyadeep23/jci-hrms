@@ -27,7 +27,7 @@ import java.net.URI;
 
 @RestController
 @RequestMapping({"/api/dpcs", "/api/v1/admin/masters/dpcs", "/api/v1/master/dpc"})
-@PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
 public class DpcController {
 
     private final DpcService dpcService;

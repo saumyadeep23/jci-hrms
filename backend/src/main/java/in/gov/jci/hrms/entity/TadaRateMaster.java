@@ -20,12 +20,13 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * (designation_id, city_class) uniqueness is enforced by a partial unique
- * index (WHERE deleted_at IS NULL) in the Flyway migration.
+ * Pay scale, city class and effective date form the rate eligibility key.
+ * designation_id is retained only as legacy-source/audit context.
  */
 @Entity
 @Table(name = "tada_rate_master")
@@ -37,9 +38,13 @@ public class TadaRateMaster implements Auditable {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "designation_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "designation_id")
     private Designation designation;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "grade_scale_id")
+    private GradeScaleMaster gradeScale;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "city_class", nullable = false, length = 1, columnDefinition = "VARCHAR")
@@ -53,6 +58,37 @@ public class TadaRateMaster implements Auditable {
 
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
+
+    @Column(name = "version", nullable = false)
+    private int version = 1;
+
+    @Column(name = "effective_from", nullable = false)
+    private LocalDate effectiveFrom;
+
+    @Column(name = "effective_to")
+    private LocalDate effectiveTo;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 20)
+    private TadaRateStatus status = TadaRateStatus.PUBLISHED;
+
+    @Column(name = "submitted_by")
+    private Long submittedBy;
+
+    @Column(name = "verified_by")
+    private Long verifiedBy;
+
+    @Column(name = "published_by")
+    private Long publishedBy;
+
+    @Column(name = "published_at")
+    private Instant publishedAt;
+
+    @Column(name = "superseded_at")
+    private Instant supersededAt;
+
+    @Column(name = "rate_key_migration_state", nullable = false, length = 30)
+    private String rateKeyMigrationState = "PAY_SCALE_NATIVE";
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -68,13 +104,14 @@ public class TadaRateMaster implements Auditable {
     protected TadaRateMaster() {
     }
 
-    public TadaRateMaster(Designation designation, CityClass cityClass, BigDecimal roomRentCeiling,
-                           BigDecimal dailyAllowanceCeiling, boolean active) {
-        this.designation = designation;
+    public TadaRateMaster(GradeScaleMaster gradeScale, CityClass cityClass, BigDecimal roomRentCeiling,
+                           BigDecimal dailyAllowanceCeiling, boolean active, LocalDate effectiveFrom) {
+        this.gradeScale = gradeScale;
         this.cityClass = cityClass;
         this.roomRentCeiling = roomRentCeiling;
         this.dailyAllowanceCeiling = dailyAllowanceCeiling;
         this.active = active;
+        this.effectiveFrom = effectiveFrom;
     }
 
     public Long getId() {
@@ -88,6 +125,10 @@ public class TadaRateMaster implements Auditable {
     public void setDesignation(Designation designation) {
         this.designation = designation;
     }
+
+    public GradeScaleMaster getGradeScale() { return gradeScale; }
+
+    public void setGradeScale(GradeScaleMaster gradeScale) { this.gradeScale = gradeScale; }
 
     public CityClass getCityClass() {
         return cityClass;
@@ -121,6 +162,82 @@ public class TadaRateMaster implements Auditable {
         this.active = active;
     }
 
+    public int getVersion() {
+        return version;
+    }
+
+    public void setVersion(int version) {
+        this.version = version;
+    }
+
+    public LocalDate getEffectiveFrom() {
+        return effectiveFrom;
+    }
+
+    public void setEffectiveFrom(LocalDate effectiveFrom) {
+        this.effectiveFrom = effectiveFrom;
+    }
+
+    public LocalDate getEffectiveTo() {
+        return effectiveTo;
+    }
+
+    public void setEffectiveTo(LocalDate effectiveTo) {
+        this.effectiveTo = effectiveTo;
+    }
+
+    public TadaRateStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(TadaRateStatus status) {
+        this.status = status;
+    }
+
+    public Long getSubmittedBy() {
+        return submittedBy;
+    }
+
+    public void setSubmittedBy(Long submittedBy) {
+        this.submittedBy = submittedBy;
+    }
+
+    public Long getVerifiedBy() {
+        return verifiedBy;
+    }
+
+    public void setVerifiedBy(Long verifiedBy) {
+        this.verifiedBy = verifiedBy;
+    }
+
+    public Long getPublishedBy() {
+        return publishedBy;
+    }
+
+    public void setPublishedBy(Long publishedBy) {
+        this.publishedBy = publishedBy;
+    }
+
+    public Instant getPublishedAt() {
+        return publishedAt;
+    }
+
+    public void setPublishedAt(Instant publishedAt) {
+        this.publishedAt = publishedAt;
+    }
+
+    public Instant getSupersededAt() {
+        return supersededAt;
+    }
+
+    public void setSupersededAt(Instant supersededAt) {
+        this.supersededAt = supersededAt;
+    }
+
+    public String getRateKeyMigrationState() { return rateKeyMigrationState; }
+
+    public void setRateKeyMigrationState(String rateKeyMigrationState) { this.rateKeyMigrationState = rateKeyMigrationState; }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -150,11 +267,17 @@ public class TadaRateMaster implements Auditable {
     @Override
     public Map<String, Object> auditSnapshot() {
         Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("designationId", designation != null ? designation.getId() : null);
+        snapshot.put("payScaleId", gradeScale != null ? gradeScale.getId() : null);
+        snapshot.put("legacyDesignationId", designation != null ? designation.getId() : null);
         snapshot.put("cityClass", cityClass);
         snapshot.put("roomRentCeiling", roomRentCeiling);
         snapshot.put("dailyAllowanceCeiling", dailyAllowanceCeiling);
         snapshot.put("active", active);
+        snapshot.put("version", version);
+        snapshot.put("effectiveFrom", effectiveFrom);
+        snapshot.put("effectiveTo", effectiveTo);
+        snapshot.put("status", status);
+        snapshot.put("rateKeyMigrationState", rateKeyMigrationState);
         snapshot.put("deletedAt", deletedAt);
         return snapshot;
     }

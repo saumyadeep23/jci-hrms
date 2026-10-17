@@ -1,0 +1,7 @@
+package in.gov.jci.hrms.entity;
+import jakarta.persistence.*; import java.math.BigDecimal; import java.time.Instant;
+@Entity @Table(name="tada_outstation_entitlement") public class TadaOutstationEntitlement {
+ @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id; @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="policy_id") private TadaPolicy policy; @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="grade_scale_id") private GradeScaleMaster gradeScale;
+ @Column(name="city_category") private String cityCategory; @Column(name="room_rent_basis") private String roomRentBasis; @Column(name="room_rent_amount") private BigDecimal roomRentAmount; @Column(name="da_basis") private String daBasis; @Column(name="da_amount") private BigDecimal daAmount; private String conditions; private boolean active; @Column(name="created_at") private Instant createdAt;
+ public Long getId(){return id;} public TadaPolicy getPolicy(){return policy;} public GradeScaleMaster getGradeScale(){return gradeScale;} public String getCityCategory(){return cityCategory;} public String getRoomRentBasis(){return roomRentBasis;} public BigDecimal getRoomRentAmount(){return roomRentAmount;} public String getDaBasis(){return daBasis;} public BigDecimal getDaAmount(){return daAmount;} public String getConditions(){return conditions;} public boolean isActive(){return active;} public Instant getCreatedAt(){return createdAt;}
+}

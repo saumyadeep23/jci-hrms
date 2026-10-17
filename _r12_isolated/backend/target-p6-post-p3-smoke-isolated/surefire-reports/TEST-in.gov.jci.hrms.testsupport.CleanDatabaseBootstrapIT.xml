@@ -1,0 +1,835 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report-3.0.xsd" version="3.0" name="in.gov.jci.hrms.testsupport.CleanDatabaseBootstrapIT" time="41.768" tests="7" errors="0" skipped="0" failures="0">
+  <properties>
+    <property name="java.specification.version" value="21"/>
+    <property name="sun.cpu.isalist" value="amd64"/>
+    <property name="sun.jnu.encoding" value="Cp1252"/>
+    <property name="java.class.path" value="E:\jci-hrms-dev-env\backend\target-p6-post-p3-smoke-isolated\test-classes;E:\jci-hrms-dev-env\backend\target-p6-post-p3-smoke-isolated\classes;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-web\3.3.2\spring-boot-starter-web-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter\3.3.2\spring-boot-starter-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot\3.3.2\spring-boot-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-autoconfigure\3.3.2\spring-boot-autoconfigure-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-logging\3.3.2\spring-boot-starter-logging-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\ch\qos\logback\logback-classic\1.5.6\logback-classic-1.5.6.jar;C:\Users\Saumyadeep\.m2\repository\ch\qos\logback\logback-core\1.5.6\logback-core-1.5.6.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\logging\log4j\log4j-to-slf4j\2.23.1\log4j-to-slf4j-2.23.1.jar;C:\Users\Saumyadeep\.m2\repository\org\slf4j\jul-to-slf4j\2.0.13\jul-to-slf4j-2.0.13.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\annotation\jakarta.annotation-api\2.1.1\jakarta.annotation-api-2.1.1.jar;C:\Users\Saumyadeep\.m2\repository\org\yaml\snakeyaml\2.2\snakeyaml-2.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-json\3.3.2\spring-boot-starter-json-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\core\jackson-databind\2.17.2\jackson-databind-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\core\jackson-annotations\2.17.2\jackson-annotations-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\datatype\jackson-datatype-jdk8\2.17.2\jackson-datatype-jdk8-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\datatype\jackson-datatype-jsr310\2.17.2\jackson-datatype-jsr310-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\module\jackson-module-parameter-names\2.17.2\jackson-module-parameter-names-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-tomcat\3.3.2\spring-boot-starter-tomcat-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\tomcat\embed\tomcat-embed-core\10.1.26\tomcat-embed-core-10.1.26.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\tomcat\embed\tomcat-embed-websocket\10.1.26\tomcat-embed-websocket-10.1.26.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-web\6.1.11\spring-web-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-beans\6.1.11\spring-beans-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-webmvc\6.1.11\spring-webmvc-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-context\6.1.11\spring-context-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-expression\6.1.11\spring-expression-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-data-jpa\3.3.2\spring-boot-starter-data-jpa-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-aop\3.3.2\spring-boot-starter-aop-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\aspectj\aspectjweaver\1.9.22.1\aspectjweaver-1.9.22.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-jdbc\3.3.2\spring-boot-starter-jdbc-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\com\zaxxer\HikariCP\5.1.0\HikariCP-5.1.0.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-jdbc\6.1.11\spring-jdbc-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\hibernate\orm\hibernate-core\6.5.2.Final\hibernate-core-6.5.2.Final.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\persistence\jakarta.persistence-api\3.1.0\jakarta.persistence-api-3.1.0.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\transaction\jakarta.transaction-api\2.0.1\jakarta.transaction-api-2.0.1.jar;C:\Users\Saumyadeep\.m2\repository\org\jboss\logging\jboss-logging\3.5.3.Final\jboss-logging-3.5.3.Final.jar;C:\Users\Saumyadeep\.m2\repository\org\hibernate\common\hibernate-commons-annotations\6.0.6.Final\hibernate-commons-annotations-6.0.6.Final.jar;C:\Users\Saumyadeep\.m2\repository\io\smallrye\jandex\3.1.2\jandex-3.1.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\classmate\1.7.0\classmate-1.7.0.jar;C:\Users\Saumyadeep\.m2\repository\net\bytebuddy\byte-buddy\1.14.18\byte-buddy-1.14.18.jar;C:\Users\Saumyadeep\.m2\repository\org\glassfish\jaxb\jaxb-runtime\4.0.5\jaxb-runtime-4.0.5.jar;C:\Users\Saumyadeep\.m2\repository\org\glassfish\jaxb\jaxb-core\4.0.5\jaxb-core-4.0.5.jar;C:\Users\Saumyadeep\.m2\repository\org\glassfish\jaxb\txw2\4.0.5\txw2-4.0.5.jar;C:\Users\Saumyadeep\.m2\repository\com\sun\istack\istack-commons-runtime\4.1.2\istack-commons-runtime-4.1.2.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\inject\jakarta.inject-api\2.0.1\jakarta.inject-api-2.0.1.jar;C:\Users\Saumyadeep\.m2\repository\org\antlr\antlr4-runtime\4.13.0\antlr4-runtime-4.13.0.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\data\spring-data-jpa\3.3.2\spring-data-jpa-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\data\spring-data-commons\3.3.2\spring-data-commons-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-orm\6.1.11\spring-orm-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-tx\6.1.11\spring-tx-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\slf4j\slf4j-api\2.0.13\slf4j-api-2.0.13.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-aspects\6.1.11\spring-aspects-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-actuator\3.3.2\spring-boot-starter-actuator-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-actuator-autoconfigure\3.3.2\spring-boot-actuator-autoconfigure-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-actuator\3.3.2\spring-boot-actuator-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\io\micrometer\micrometer-observation\1.13.2\micrometer-observation-1.13.2.jar;C:\Users\Saumyadeep\.m2\repository\io\micrometer\micrometer-commons\1.13.2\micrometer-commons-1.13.2.jar;C:\Users\Saumyadeep\.m2\repository\io\micrometer\micrometer-jakarta9\1.13.2\micrometer-jakarta9-1.13.2.jar;C:\Users\Saumyadeep\.m2\repository\io\micrometer\micrometer-core\1.13.2\micrometer-core-1.13.2.jar;C:\Users\Saumyadeep\.m2\repository\org\hdrhistogram\HdrHistogram\2.2.2\HdrHistogram-2.2.2.jar;C:\Users\Saumyadeep\.m2\repository\org\latencyutils\LatencyUtils\2.0.3\LatencyUtils-2.0.3.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-validation\3.3.2\spring-boot-starter-validation-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\tomcat\embed\tomcat-embed-el\10.1.26\tomcat-embed-el-10.1.26.jar;C:\Users\Saumyadeep\.m2\repository\org\hibernate\validator\hibernate-validator\8.0.1.Final\hibernate-validator-8.0.1.Final.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\validation\jakarta.validation-api\3.0.2\jakarta.validation-api-3.0.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-security\3.3.2\spring-boot-starter-security-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-aop\6.1.11\spring-aop-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-config\6.3.1\spring-security-config-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-web\6.3.1\spring-security-web-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-oauth2-resource-server\3.3.2\spring-boot-starter-oauth2-resource-server-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-core\6.3.1\spring-security-core-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-crypto\6.3.1\spring-security-crypto-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-oauth2-resource-server\6.3.1\spring-security-oauth2-resource-server-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-oauth2-core\6.3.1\spring-security-oauth2-core-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-oauth2-jose\6.3.1\spring-security-oauth2-jose-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\com\nimbusds\nimbus-jose-jwt\9.37.3\nimbus-jose-jwt-9.37.3.jar;C:\Users\Saumyadeep\.m2\repository\com\github\stephenc\jcip\jcip-annotations\1.0-1\jcip-annotations-1.0-1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-cache\3.3.2\spring-boot-starter-cache-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-context-support\6.1.11\spring-context-support-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-mail\3.3.2\spring-boot-starter-mail-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\eclipse\angus\jakarta.mail\2.0.3\jakarta.mail-2.0.3.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\activation\jakarta.activation-api\2.1.3\jakarta.activation-api-2.1.3.jar;C:\Users\Saumyadeep\.m2\repository\org\eclipse\angus\angus-activation\2.0.2\angus-activation-2.0.2.jar;C:\Users\Saumyadeep\.m2\repository\com\github\ben-manes\caffeine\caffeine\3.1.8\caffeine-3.1.8.jar;C:\Users\Saumyadeep\.m2\repository\org\checkerframework\checker-qual\3.37.0\checker-qual-3.37.0.jar;C:\Users\Saumyadeep\.m2\repository\com\google\errorprone\error_prone_annotations\2.21.1\error_prone_annotations-2.21.1.jar;C:\Users\Saumyadeep\.m2\repository\org\postgresql\postgresql\42.7.3\postgresql-42.7.3.jar;C:\Users\Saumyadeep\.m2\repository\org\flywaydb\flyway-core\10.10.0\flyway-core-10.10.0.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\dataformat\jackson-dataformat-toml\2.17.2\jackson-dataformat-toml-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\core\jackson-core\2.17.2\jackson-core-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\google\code\gson\gson\2.10.1\gson-2.10.1.jar;C:\Users\Saumyadeep\.m2\repository\org\flywaydb\flyway-database-postgresql\10.10.0\flyway-database-postgresql-10.10.0.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\poi\poi-ooxml\5.3.0\poi-ooxml-5.3.0.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\poi\poi\5.3.0\poi-5.3.0.jar;C:\Users\Saumyadeep\.m2\repository\commons-codec\commons-codec\1.16.1\commons-codec-1.16.1.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\commons\commons-math3\3.6.1\commons-math3-3.6.1.jar;C:\Users\Saumyadeep\.m2\repository\com\zaxxer\SparseBitSet\1.3\SparseBitSet-1.3.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\poi\poi-ooxml-lite\5.3.0\poi-ooxml-lite-5.3.0.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\xmlbeans\xmlbeans\5.2.1\xmlbeans-5.2.1.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\commons\commons-compress\1.26.2\commons-compress-1.26.2.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\commons\commons-lang3\3.14.0\commons-lang3-3.14.0.jar;C:\Users\Saumyadeep\.m2\repository\commons-io\commons-io\2.16.1\commons-io-2.16.1.jar;C:\Users\Saumyadeep\.m2\repository\com\github\virtuald\curvesapi\1.08\curvesapi-1.08.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\logging\log4j\log4j-api\2.23.1\log4j-api-2.23.1.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\commons\commons-collections4\4.4\commons-collections4-4.4.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\pdfbox\pdfbox\3.0.3\pdfbox-3.0.3.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\pdfbox\pdfbox-io\3.0.3\pdfbox-io-3.0.3.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\pdfbox\fontbox\3.0.3\fontbox-3.0.3.jar;C:\Users\Saumyadeep\.m2\repository\commons-logging\commons-logging\1.3.3\commons-logging-1.3.3.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-test\3.3.2\spring-boot-starter-test-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-test\3.3.2\spring-boot-test-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-test-autoconfigure\3.3.2\spring-boot-test-autoconfigure-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\com\jayway\jsonpath\json-path\2.9.0\json-path-2.9.0.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\xml\bind\jakarta.xml.bind-api\4.0.2\jakarta.xml.bind-api-4.0.2.jar;C:\Users\Saumyadeep\.m2\repository\net\minidev\json-smart\2.5.1\json-smart-2.5.1.jar;C:\Users\Saumyadeep\.m2\repository\net\minidev\accessors-smart\2.5.1\accessors-smart-2.5.1.jar;C:\Users\Saumyadeep\.m2\repository\org\ow2\asm\asm\9.6\asm-9.6.jar;C:\Users\Saumyadeep\.m2\repository\org\assertj\assertj-core\3.25.3\assertj-core-3.25.3.jar;C:\Users\Saumyadeep\.m2\repository\org\awaitility\awaitility\4.2.1\awaitility-4.2.1.jar;C:\Users\Saumyadeep\.m2\repository\org\hamcrest\hamcrest\2.2\hamcrest-2.2.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\jupiter\junit-jupiter\5.10.3\junit-jupiter-5.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\jupiter\junit-jupiter-api\5.10.3\junit-jupiter-api-5.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\opentest4j\opentest4j\1.3.0\opentest4j-1.3.0.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\platform\junit-platform-commons\1.10.3\junit-platform-commons-1.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\apiguardian\apiguardian-api\1.1.2\apiguardian-api-1.1.2.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\jupiter\junit-jupiter-params\5.10.3\junit-jupiter-params-5.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\jupiter\junit-jupiter-engine\5.10.3\junit-jupiter-engine-5.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\platform\junit-platform-engine\1.10.3\junit-platform-engine-1.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\mockito\mockito-core\5.11.0\mockito-core-5.11.0.jar;C:\Users\Saumyadeep\.m2\repository\net\bytebuddy\byte-buddy-agent\1.14.18\byte-buddy-agent-1.14.18.jar;C:\Users\Saumyadeep\.m2\repository\org\objenesis\objenesis\3.3\objenesis-3.3.jar;C:\Users\Saumyadeep\.m2\repository\org\mockito\mockito-junit-jupiter\5.11.0\mockito-junit-jupiter-5.11.0.jar;C:\Users\Saumyadeep\.m2\repository\org\skyscreamer\jsonassert\1.5.3\jsonassert-1.5.3.jar;C:\Users\Saumyadeep\.m2\repository\com\vaadin\external\google\android-json\0.0.20131108.vaadin1\android-json-0.0.20131108.vaadin1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-core\6.1.11\spring-core-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-jcl\6.1.11\spring-jcl-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-test\6.1.11\spring-test-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\xmlunit\xmlunit-core\2.9.1\xmlunit-core-2.9.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-test\6.3.1\spring-security-test-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\testcontainers\postgresql\1.21.3\postgresql-1.21.3.jar;C:\Users\Saumyadeep\.m2\repository\org\testcontainers\jdbc\1.21.3\jdbc-1.21.3.jar;C:\Users\Saumyadeep\.m2\repository\org\testcontainers\database-commons\1.21.3\database-commons-1.21.3.jar;C:\Users\Saumyadeep\.m2\repository\org\testcontainers\testcontainers\1.21.3\testcontainers-1.21.3.jar;C:\Users\Saumyadeep\.m2\repository\junit\junit\4.13.2\junit-4.13.2.jar;C:\Users\Saumyadeep\.m2\repository\org\hamcrest\hamcrest-core\2.2\hamcrest-core-2.2.jar;C:\Users\Saumyadeep\.m2\repository\org\rnorth\duct-tape\duct-tape\1.0.8\duct-tape-1.0.8.jar;C:\Users\Saumyadeep\.m2\repository\org\jetbrains\annotations\17.0.0\annotations-17.0.0.jar;C:\Users\Saumyadeep\.m2\repository\com\github\docker-java\docker-java-api\3.4.2\docker-java-api-3.4.2.jar;C:\Users\Saumyadeep\.m2\repository\com\github\docker-java\docker-java-transport-zerodep\3.4.2\docker-java-transport-zerodep-3.4.2.jar;C:\Users\Saumyadeep\.m2\repository\com\github\docker-java\docker-java-transport\3.4.2\docker-java-transport-3.4.2.jar;C:\Users\Saumyadeep\.m2\repository\net\java\dev\jna\jna\5.13.0\jna-5.13.0.jar;"/>
+    <property name="java.vm.vendor" value="Eclipse Adoptium"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="user.variant" value=""/>
+    <property name="java.vendor.url" value="https://adoptium.net/"/>
+    <property name="user.timezone" value="UTC"/>
+    <property name="org.jboss.logging.provider" value="slf4j"/>
+    <property name="os.name" value="Windows 11"/>
+    <property name="java.vm.specification.version" value="21"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="IN"/>
+    <property name="sun.boot.library.path" value="C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot\bin"/>
+    <property name="sun.java.command" value="C:\Users\Saumyadeep\AppData\Local\Temp\surefire6364695413242986478\surefirebooter-20260926100936427_3.jar C:\Users\Saumyadeep\AppData\Local\Temp\surefire6364695413242986478 2026-09-26T10-09-36_163-jvmRun1 surefire-20260926100936427_1tmp surefire_0-20260926100936427_2tmp"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="test" value="PimsDataVerificationIT,PimsDataVerificationHttpIT,PimsFieldGovernanceCatalogueTest,ServiceBookGateCSecurityIT,CleanDatabaseBootstrapIT"/>
+    <property name="surefire.test.class.path" value="E:\jci-hrms-dev-env\backend\target-p6-post-p3-smoke-isolated\test-classes;E:\jci-hrms-dev-env\backend\target-p6-post-p3-smoke-isolated\classes;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-web\3.3.2\spring-boot-starter-web-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter\3.3.2\spring-boot-starter-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot\3.3.2\spring-boot-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-autoconfigure\3.3.2\spring-boot-autoconfigure-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-logging\3.3.2\spring-boot-starter-logging-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\ch\qos\logback\logback-classic\1.5.6\logback-classic-1.5.6.jar;C:\Users\Saumyadeep\.m2\repository\ch\qos\logback\logback-core\1.5.6\logback-core-1.5.6.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\logging\log4j\log4j-to-slf4j\2.23.1\log4j-to-slf4j-2.23.1.jar;C:\Users\Saumyadeep\.m2\repository\org\slf4j\jul-to-slf4j\2.0.13\jul-to-slf4j-2.0.13.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\annotation\jakarta.annotation-api\2.1.1\jakarta.annotation-api-2.1.1.jar;C:\Users\Saumyadeep\.m2\repository\org\yaml\snakeyaml\2.2\snakeyaml-2.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-json\3.3.2\spring-boot-starter-json-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\core\jackson-databind\2.17.2\jackson-databind-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\core\jackson-annotations\2.17.2\jackson-annotations-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\datatype\jackson-datatype-jdk8\2.17.2\jackson-datatype-jdk8-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\datatype\jackson-datatype-jsr310\2.17.2\jackson-datatype-jsr310-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\module\jackson-module-parameter-names\2.17.2\jackson-module-parameter-names-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-tomcat\3.3.2\spring-boot-starter-tomcat-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\tomcat\embed\tomcat-embed-core\10.1.26\tomcat-embed-core-10.1.26.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\tomcat\embed\tomcat-embed-websocket\10.1.26\tomcat-embed-websocket-10.1.26.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-web\6.1.11\spring-web-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-beans\6.1.11\spring-beans-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-webmvc\6.1.11\spring-webmvc-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-context\6.1.11\spring-context-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-expression\6.1.11\spring-expression-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-data-jpa\3.3.2\spring-boot-starter-data-jpa-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-aop\3.3.2\spring-boot-starter-aop-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\aspectj\aspectjweaver\1.9.22.1\aspectjweaver-1.9.22.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-jdbc\3.3.2\spring-boot-starter-jdbc-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\com\zaxxer\HikariCP\5.1.0\HikariCP-5.1.0.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-jdbc\6.1.11\spring-jdbc-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\hibernate\orm\hibernate-core\6.5.2.Final\hibernate-core-6.5.2.Final.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\persistence\jakarta.persistence-api\3.1.0\jakarta.persistence-api-3.1.0.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\transaction\jakarta.transaction-api\2.0.1\jakarta.transaction-api-2.0.1.jar;C:\Users\Saumyadeep\.m2\repository\org\jboss\logging\jboss-logging\3.5.3.Final\jboss-logging-3.5.3.Final.jar;C:\Users\Saumyadeep\.m2\repository\org\hibernate\common\hibernate-commons-annotations\6.0.6.Final\hibernate-commons-annotations-6.0.6.Final.jar;C:\Users\Saumyadeep\.m2\repository\io\smallrye\jandex\3.1.2\jandex-3.1.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\classmate\1.7.0\classmate-1.7.0.jar;C:\Users\Saumyadeep\.m2\repository\net\bytebuddy\byte-buddy\1.14.18\byte-buddy-1.14.18.jar;C:\Users\Saumyadeep\.m2\repository\org\glassfish\jaxb\jaxb-runtime\4.0.5\jaxb-runtime-4.0.5.jar;C:\Users\Saumyadeep\.m2\repository\org\glassfish\jaxb\jaxb-core\4.0.5\jaxb-core-4.0.5.jar;C:\Users\Saumyadeep\.m2\repository\org\glassfish\jaxb\txw2\4.0.5\txw2-4.0.5.jar;C:\Users\Saumyadeep\.m2\repository\com\sun\istack\istack-commons-runtime\4.1.2\istack-commons-runtime-4.1.2.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\inject\jakarta.inject-api\2.0.1\jakarta.inject-api-2.0.1.jar;C:\Users\Saumyadeep\.m2\repository\org\antlr\antlr4-runtime\4.13.0\antlr4-runtime-4.13.0.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\data\spring-data-jpa\3.3.2\spring-data-jpa-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\data\spring-data-commons\3.3.2\spring-data-commons-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-orm\6.1.11\spring-orm-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-tx\6.1.11\spring-tx-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\slf4j\slf4j-api\2.0.13\slf4j-api-2.0.13.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-aspects\6.1.11\spring-aspects-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-actuator\3.3.2\spring-boot-starter-actuator-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-actuator-autoconfigure\3.3.2\spring-boot-actuator-autoconfigure-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-actuator\3.3.2\spring-boot-actuator-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\io\micrometer\micrometer-observation\1.13.2\micrometer-observation-1.13.2.jar;C:\Users\Saumyadeep\.m2\repository\io\micrometer\micrometer-commons\1.13.2\micrometer-commons-1.13.2.jar;C:\Users\Saumyadeep\.m2\repository\io\micrometer\micrometer-jakarta9\1.13.2\micrometer-jakarta9-1.13.2.jar;C:\Users\Saumyadeep\.m2\repository\io\micrometer\micrometer-core\1.13.2\micrometer-core-1.13.2.jar;C:\Users\Saumyadeep\.m2\repository\org\hdrhistogram\HdrHistogram\2.2.2\HdrHistogram-2.2.2.jar;C:\Users\Saumyadeep\.m2\repository\org\latencyutils\LatencyUtils\2.0.3\LatencyUtils-2.0.3.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-validation\3.3.2\spring-boot-starter-validation-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\tomcat\embed\tomcat-embed-el\10.1.26\tomcat-embed-el-10.1.26.jar;C:\Users\Saumyadeep\.m2\repository\org\hibernate\validator\hibernate-validator\8.0.1.Final\hibernate-validator-8.0.1.Final.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\validation\jakarta.validation-api\3.0.2\jakarta.validation-api-3.0.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-security\3.3.2\spring-boot-starter-security-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-aop\6.1.11\spring-aop-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-config\6.3.1\spring-security-config-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-web\6.3.1\spring-security-web-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-oauth2-resource-server\3.3.2\spring-boot-starter-oauth2-resource-server-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-core\6.3.1\spring-security-core-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-crypto\6.3.1\spring-security-crypto-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-oauth2-resource-server\6.3.1\spring-security-oauth2-resource-server-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-oauth2-core\6.3.1\spring-security-oauth2-core-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-oauth2-jose\6.3.1\spring-security-oauth2-jose-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\com\nimbusds\nimbus-jose-jwt\9.37.3\nimbus-jose-jwt-9.37.3.jar;C:\Users\Saumyadeep\.m2\repository\com\github\stephenc\jcip\jcip-annotations\1.0-1\jcip-annotations-1.0-1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-cache\3.3.2\spring-boot-starter-cache-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-context-support\6.1.11\spring-context-support-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-mail\3.3.2\spring-boot-starter-mail-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\eclipse\angus\jakarta.mail\2.0.3\jakarta.mail-2.0.3.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\activation\jakarta.activation-api\2.1.3\jakarta.activation-api-2.1.3.jar;C:\Users\Saumyadeep\.m2\repository\org\eclipse\angus\angus-activation\2.0.2\angus-activation-2.0.2.jar;C:\Users\Saumyadeep\.m2\repository\com\github\ben-manes\caffeine\caffeine\3.1.8\caffeine-3.1.8.jar;C:\Users\Saumyadeep\.m2\repository\org\checkerframework\checker-qual\3.37.0\checker-qual-3.37.0.jar;C:\Users\Saumyadeep\.m2\repository\com\google\errorprone\error_prone_annotations\2.21.1\error_prone_annotations-2.21.1.jar;C:\Users\Saumyadeep\.m2\repository\org\postgresql\postgresql\42.7.3\postgresql-42.7.3.jar;C:\Users\Saumyadeep\.m2\repository\org\flywaydb\flyway-core\10.10.0\flyway-core-10.10.0.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\dataformat\jackson-dataformat-toml\2.17.2\jackson-dataformat-toml-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\fasterxml\jackson\core\jackson-core\2.17.2\jackson-core-2.17.2.jar;C:\Users\Saumyadeep\.m2\repository\com\google\code\gson\gson\2.10.1\gson-2.10.1.jar;C:\Users\Saumyadeep\.m2\repository\org\flywaydb\flyway-database-postgresql\10.10.0\flyway-database-postgresql-10.10.0.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\poi\poi-ooxml\5.3.0\poi-ooxml-5.3.0.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\poi\poi\5.3.0\poi-5.3.0.jar;C:\Users\Saumyadeep\.m2\repository\commons-codec\commons-codec\1.16.1\commons-codec-1.16.1.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\commons\commons-math3\3.6.1\commons-math3-3.6.1.jar;C:\Users\Saumyadeep\.m2\repository\com\zaxxer\SparseBitSet\1.3\SparseBitSet-1.3.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\poi\poi-ooxml-lite\5.3.0\poi-ooxml-lite-5.3.0.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\xmlbeans\xmlbeans\5.2.1\xmlbeans-5.2.1.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\commons\commons-compress\1.26.2\commons-compress-1.26.2.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\commons\commons-lang3\3.14.0\commons-lang3-3.14.0.jar;C:\Users\Saumyadeep\.m2\repository\commons-io\commons-io\2.16.1\commons-io-2.16.1.jar;C:\Users\Saumyadeep\.m2\repository\com\github\virtuald\curvesapi\1.08\curvesapi-1.08.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\logging\log4j\log4j-api\2.23.1\log4j-api-2.23.1.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\commons\commons-collections4\4.4\commons-collections4-4.4.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\pdfbox\pdfbox\3.0.3\pdfbox-3.0.3.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\pdfbox\pdfbox-io\3.0.3\pdfbox-io-3.0.3.jar;C:\Users\Saumyadeep\.m2\repository\org\apache\pdfbox\fontbox\3.0.3\fontbox-3.0.3.jar;C:\Users\Saumyadeep\.m2\repository\commons-logging\commons-logging\1.3.3\commons-logging-1.3.3.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-starter-test\3.3.2\spring-boot-starter-test-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-test\3.3.2\spring-boot-test-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\boot\spring-boot-test-autoconfigure\3.3.2\spring-boot-test-autoconfigure-3.3.2.jar;C:\Users\Saumyadeep\.m2\repository\com\jayway\jsonpath\json-path\2.9.0\json-path-2.9.0.jar;C:\Users\Saumyadeep\.m2\repository\jakarta\xml\bind\jakarta.xml.bind-api\4.0.2\jakarta.xml.bind-api-4.0.2.jar;C:\Users\Saumyadeep\.m2\repository\net\minidev\json-smart\2.5.1\json-smart-2.5.1.jar;C:\Users\Saumyadeep\.m2\repository\net\minidev\accessors-smart\2.5.1\accessors-smart-2.5.1.jar;C:\Users\Saumyadeep\.m2\repository\org\ow2\asm\asm\9.6\asm-9.6.jar;C:\Users\Saumyadeep\.m2\repository\org\assertj\assertj-core\3.25.3\assertj-core-3.25.3.jar;C:\Users\Saumyadeep\.m2\repository\org\awaitility\awaitility\4.2.1\awaitility-4.2.1.jar;C:\Users\Saumyadeep\.m2\repository\org\hamcrest\hamcrest\2.2\hamcrest-2.2.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\jupiter\junit-jupiter\5.10.3\junit-jupiter-5.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\jupiter\junit-jupiter-api\5.10.3\junit-jupiter-api-5.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\opentest4j\opentest4j\1.3.0\opentest4j-1.3.0.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\platform\junit-platform-commons\1.10.3\junit-platform-commons-1.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\apiguardian\apiguardian-api\1.1.2\apiguardian-api-1.1.2.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\jupiter\junit-jupiter-params\5.10.3\junit-jupiter-params-5.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\jupiter\junit-jupiter-engine\5.10.3\junit-jupiter-engine-5.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\junit\platform\junit-platform-engine\1.10.3\junit-platform-engine-1.10.3.jar;C:\Users\Saumyadeep\.m2\repository\org\mockito\mockito-core\5.11.0\mockito-core-5.11.0.jar;C:\Users\Saumyadeep\.m2\repository\net\bytebuddy\byte-buddy-agent\1.14.18\byte-buddy-agent-1.14.18.jar;C:\Users\Saumyadeep\.m2\repository\org\objenesis\objenesis\3.3\objenesis-3.3.jar;C:\Users\Saumyadeep\.m2\repository\org\mockito\mockito-junit-jupiter\5.11.0\mockito-junit-jupiter-5.11.0.jar;C:\Users\Saumyadeep\.m2\repository\org\skyscreamer\jsonassert\1.5.3\jsonassert-1.5.3.jar;C:\Users\Saumyadeep\.m2\repository\com\vaadin\external\google\android-json\0.0.20131108.vaadin1\android-json-0.0.20131108.vaadin1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-core\6.1.11\spring-core-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-jcl\6.1.11\spring-jcl-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\spring-test\6.1.11\spring-test-6.1.11.jar;C:\Users\Saumyadeep\.m2\repository\org\xmlunit\xmlunit-core\2.9.1\xmlunit-core-2.9.1.jar;C:\Users\Saumyadeep\.m2\repository\org\springframework\security\spring-security-test\6.3.1\spring-security-test-6.3.1.jar;C:\Users\Saumyadeep\.m2\repository\org\testcontainers\postgresql\1.21.3\postgresql-1.21.3.jar;C:\Users\Saumyadeep\.m2\repository\org\testcontainers\jdbc\1.21.3\jdbc-1.21.3.jar;C:\Users\Saumyadeep\.m2\repository\org\testcontainers\database-commons\1.21.3\database-commons-1.21.3.jar;C:\Users\Saumyadeep\.m2\repository\org\testcontainers\testcontainers\1.21.3\testcontainers-1.21.3.jar;C:\Users\Saumyadeep\.m2\repository\junit\junit\4.13.2\junit-4.13.2.jar;C:\Users\Saumyadeep\.m2\repository\org\hamcrest\hamcrest-core\2.2\hamcrest-core-2.2.jar;C:\Users\Saumyadeep\.m2\repository\org\rnorth\duct-tape\duct-tape\1.0.8\duct-tape-1.0.8.jar;C:\Users\Saumyadeep\.m2\repository\org\jetbrains\annotations\17.0.0\annotations-17.0.0.jar;C:\Users\Saumyadeep\.m2\repository\com\github\docker-java\docker-java-api\3.4.2\docker-java-api-3.4.2.jar;C:\Users\Saumyadeep\.m2\repository\com\github\docker-java\docker-java-transport-zerodep\3.4.2\docker-java-transport-zerodep-3.4.2.jar;C:\Users\Saumyadeep\.m2\repository\com\github\docker-java\docker-java-transport\3.4.2\docker-java-transport-3.4.2.jar;C:\Users\Saumyadeep\.m2\repository\net\java\dev\jna\jna\5.13.0\jna-5.13.0.jar;"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="C:\Users\Saumyadeep"/>
+    <property name="user.language" value="en"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.version.date" value="2026-07-21"/>
+    <property name="java.home" value="C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot"/>
+    <property name="file.separator" value="\"/>
+    <property name="basedir" value="E:\jci-hrms-dev-env\backend"/>
+    <property name="java.vm.compressedOopsMode" value="Zero based"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="FILE_LOG_CHARSET" value="UTF-8"/>
+    <property name="java.awt.headless" value="true"/>
+    <property name="surefire.real.class.path" value="C:\Users\Saumyadeep\AppData\Local\Temp\surefire6364695413242986478\surefirebooter-20260926100936427_3.jar"/>
+    <property name="api.version" value="1.44"/>
+    <property name="user.script" value=""/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="java.runtime.version" value="21.0.12+8-LTS"/>
+    <property name="user.name" value="Saumyadeep"/>
+    <property name="stdout.encoding" value="Cp1252"/>
+    <property name="path.separator" value=";"/>
+    <property name="os.version" value="10.0"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="java.vendor.version" value="Temurin-21.0.12+8"/>
+    <property name="localRepository" value="C:\Users\Saumyadeep\.m2\repository"/>
+    <property name="java.vendor.url.bug" value="https://github.com/adoptium/adoptium-support/issues"/>
+    <property name="java.io.tmpdir" value="C:\Users\SAUMYA~1\AppData\Local\Temp\"/>
+    <property name="com.zaxxer.hikari.pool_number" value="2"/>
+    <property name="java.version" value="21.0.12"/>
+    <property name="user.dir" value="E:\jci-hrms-dev-env\backend"/>
+    <property name="os.arch" value="amd64"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="PID" value="10296"/>
+    <property name="sun.os.patch.level" value=""/>
+    <property name="CONSOLE_LOG_CHARSET" value="UTF-8"/>
+    <property name="native.encoding" value="Cp1252"/>
+    <property name="java.library.path" value="C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot\bin;C:\WINDOWS\Sun\Java\bin;C:\WINDOWS\system32;C:\WINDOWS;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell;C:\Users\Saumyadeep\.codex\tmp\arg0\codex-arg07Wz1Of;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\libheif\libheif\bin;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\jxrlib\jxrlib\bin;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\poppler\Library\bin;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\bin\override;C:\WINDOWS\system32;C:\WINDOWS;C:\WINDOWS\System32\Wbem;C:\WINDOWS\System32\WindowsPowerShell\v1.0\;C:\WINDOWS\System32\OpenSSH\;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell;C:\Users\Saumyadeep\AppData\Local\Microsoft\WindowsApps;C:\Users\Saumyadeep\AppData\Local\Programs\Amazon\AWSCLIV2\;C:\Users\Saumyadeep\AppData\Local\Microsoft\WinGet\Packages\Hashicorp.Terraform_Microsoft.Winget.Source_8wekyb3d8bbwe;C:\Users\Saumyadeep\AppData\Local\Programs\DockerDesktop\resources\bin;C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot\bin;C:\Program Files\Apache\maven\bin;C:\Program Files\Git\cmd;C:\Program Files\nodejs\;C:\Users\Saumyadeep\.local\bin;C:\Users\Saumyadeep\AppData\Local\Programs\Azure Data Studio\bin;C:\Users\Saumyadeep\AppData\Roaming\npm;C:\Users\Saumyadeep\AppData\Local\Programs\Microsoft VS Code\bin;C:\Users\Saumyadeep\AppData\Local\Microsoft\WinGet\Packages\FiloSottile.mkcert_Microsoft.Winget.Source_8wekyb3d8bbwe;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\bin\fallback;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin;C:\Users\Saumyadeep\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\git\cmd;C:\Users\Saumyadeep\AppData\Local\OpenAI\Codex\bin\a9b4d7dd6031a02d;C:\Users\Saumyadeep\AppData\Local\OpenAI\Codex\bin\13995fba801849b0;."/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="Cp1252"/>
+    <property name="java.vendor" value="Eclipse Adoptium"/>
+    <property name="java.vm.version" value="21.0.12+8-LTS"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeLittle"/>
+    <property name="java.class.version" value="65.0"/>
+    <property name="LOGGED_APPLICATION_NAME" value="[jci-hrms-backend] "/>
+  </properties>
+  <testcase name="anExistingV121InstallationAdvancesThroughV122_mappingOldStatuses" classname="in.gov.jci.hrms.testsupport.CleanDatabaseBootstrapIT" time="7.041">
+    <system-out><![CDATA[2026-09-26T04:40:45.634Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Creating container for image: postgres:16
+2026-09-26T04:40:45.766Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 is starting: 85b188d372ed3837bb1b50839c18e3e0edbc4c6a10f76dbe588ffa9d86bd28af
+2026-09-26T04:40:47.533Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 started in PT1.8988714S
+2026-09-26T04:40:47.533Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container is started (JDBC URL: jdbc:postgresql://localhost:59414/jcihrms_it_c319c5eda8e7?loggerLevel=OFF)
+2026-09-26T04:40:47.579Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59414/jcihrms_it_c319c5eda8e7 (PostgreSQL 16.15)
+2026-09-26T04:40:47.677Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-09-26T04:40:47.683Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.089s)
+2026-09-26T04:40:47.704Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-09-26T04:40:47.774Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-09-26T04:40:48.283Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "117 - authoritative baseline"
+2026-09-26T04:40:51.445Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:40:51.446Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:40:51.447Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1478   |
++--------+
+
+2026-09-26T04:40:51.448Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 2      |
++--------+
+
+2026-09-26T04:40:51.448Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 3      |
++--------+
+
+2026-09-26T04:40:51.449Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:40:51.450Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 9      |
++--------+
+
+2026-09-26T04:40:51.451Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:40:51.453Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:40:51.454Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 213    |
++--------+
+
+2026-09-26T04:40:51.455Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 27     |
++--------+
+
+2026-09-26T04:40:51.456Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 100    |
++--------+
+
+2026-09-26T04:40:51.457Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 10     |
++--------+
+
+2026-09-26T04:40:51.458Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:40:51.485Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "118 - supplementary leave policy rules"
+2026-09-26T04:40:51.587Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "119 - supplementary leave business confirmations"
+2026-09-26T04:40:51.669Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "120 - attendance engine acceptance"
+2026-09-26T04:40:51.773Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "121 - leave accrual engine closure"
+2026-09-26T04:40:51.815Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 5 migrations to schema "public", now at version v121 (execution time 00:03.450s)
+2026-09-26T04:40:51.888Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59414/jcihrms_it_c319c5eda8e7 (PostgreSQL 16.15)
+2026-09-26T04:40:51.951Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.053s)
+2026-09-26T04:40:51.982Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": 121
+2026-09-26T04:40:51.989Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "122 - leave reconciliation source register"
+2026-09-26T04:40:52.031Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 1 migration to schema "public", now at version v122 (execution time 00:00.031s)
+]]></system-out>
+  </testcase>
+  <testcase name="anExistingV120InstallationAdvancesThroughV121" classname="in.gov.jci.hrms.testsupport.CleanDatabaseBootstrapIT" time="5.949">
+    <system-out><![CDATA[2026-09-26T04:40:52.676Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Creating container for image: postgres:16
+2026-09-26T04:40:52.806Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 is starting: 0d02c345828813c27ebc597762e08de18fb235bb956162e3388d2d779b730029
+2026-09-26T04:40:54.565Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 started in PT1.8886523S
+2026-09-26T04:40:54.565Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container is started (JDBC URL: jdbc:postgresql://localhost:59424/jcihrms_it_da90f4684ef1?loggerLevel=OFF)
+2026-09-26T04:40:54.590Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59424/jcihrms_it_da90f4684ef1 (PostgreSQL 16.15)
+2026-09-26T04:40:54.634Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-09-26T04:40:54.636Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.039s)
+2026-09-26T04:40:54.646Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-09-26T04:40:54.677Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-09-26T04:40:54.845Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "117 - authoritative baseline"
+2026-09-26T04:40:57.604Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:40:57.605Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:40:57.606Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1478   |
++--------+
+
+2026-09-26T04:40:57.607Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 2      |
++--------+
+
+2026-09-26T04:40:57.608Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 3      |
++--------+
+
+2026-09-26T04:40:57.609Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:40:57.610Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 9      |
++--------+
+
+2026-09-26T04:40:57.611Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:40:57.611Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:40:57.612Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 213    |
++--------+
+
+2026-09-26T04:40:57.613Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 27     |
++--------+
+
+2026-09-26T04:40:57.614Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 100    |
++--------+
+
+2026-09-26T04:40:57.615Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 10     |
++--------+
+
+2026-09-26T04:40:57.616Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:40:57.647Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "118 - supplementary leave policy rules"
+2026-09-26T04:40:57.739Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "119 - supplementary leave business confirmations"
+2026-09-26T04:40:57.819Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "120 - attendance engine acceptance"
+2026-09-26T04:40:57.908Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 4 migrations to schema "public", now at version v120 (execution time 00:02.988s)
+2026-09-26T04:40:57.947Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59424/jcihrms_it_da90f4684ef1 (PostgreSQL 16.15)
+2026-09-26T04:40:58.009Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.052s)
+2026-09-26T04:40:58.040Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": 120
+2026-09-26T04:40:58.045Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "121 - leave accrual engine closure"
+2026-09-26T04:40:58.096Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 1 migration to schema "public", now at version v121 (execution time 00:00.040s)
+]]></system-out>
+  </testcase>
+  <testcase name="anExistingV119InstallationAdvancesThroughV120" classname="in.gov.jci.hrms.testsupport.CleanDatabaseBootstrapIT" time="5.471">
+    <system-out><![CDATA[2026-09-26T04:40:58.627Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Creating container for image: postgres:16
+2026-09-26T04:40:58.751Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 is starting: c7367c09108418b4c3821210026ec43da24312216e62291fafe3c677d6751237
+2026-09-26T04:41:00.350Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 started in PT1.7232828S
+2026-09-26T04:41:00.351Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container is started (JDBC URL: jdbc:postgresql://localhost:59433/jcihrms_it_c394b9073531?loggerLevel=OFF)
+2026-09-26T04:41:00.376Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59433/jcihrms_it_c394b9073531 (PostgreSQL 16.15)
+2026-09-26T04:41:00.418Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-09-26T04:41:00.419Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.036s)
+2026-09-26T04:41:00.429Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-09-26T04:41:00.458Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-09-26T04:41:00.602Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "117 - authoritative baseline"
+2026-09-26T04:41:02.977Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:02.977Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:02.978Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1478   |
++--------+
+
+2026-09-26T04:41:02.979Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 2      |
++--------+
+
+2026-09-26T04:41:02.980Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 3      |
++--------+
+
+2026-09-26T04:41:02.981Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:02.982Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 9      |
++--------+
+
+2026-09-26T04:41:02.983Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:02.984Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:02.985Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 213    |
++--------+
+
+2026-09-26T04:41:02.985Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 27     |
++--------+
+
+2026-09-26T04:41:02.987Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 100    |
++--------+
+
+2026-09-26T04:41:02.987Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 10     |
++--------+
+
+2026-09-26T04:41:02.988Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:03.015Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "118 - supplementary leave policy rules"
+2026-09-26T04:41:03.099Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "119 - supplementary leave business confirmations"
+2026-09-26T04:41:03.162Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 3 migrations to schema "public", now at version v119 (execution time 00:02.513s)
+2026-09-26T04:41:03.296Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59433/jcihrms_it_c394b9073531 (PostgreSQL 16.15)
+2026-09-26T04:41:03.349Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.045s)
+2026-09-26T04:41:03.375Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": 119
+2026-09-26T04:41:03.384Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "120 - attendance engine acceptance"
+2026-09-26T04:41:03.469Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 1 migration to schema "public", now at version v120 (execution time 00:00.075s)
+]]></system-out>
+  </testcase>
+  <testcase name="anExistingV123InstallationAdvancesThroughV124_seedingServiceBookViewToHrOnly" classname="in.gov.jci.hrms.testsupport.CleanDatabaseBootstrapIT" time="6.025">
+    <system-out><![CDATA[2026-09-26T04:41:04.099Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Creating container for image: postgres:16
+2026-09-26T04:41:04.213Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 is starting: 2aee4e5cd7c9e553a4cb35696de92c3f5a62ccb3c425cd049ebc62691cd31cdb
+2026-09-26T04:41:06.118Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 started in PT2.019716S
+2026-09-26T04:41:06.119Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container is started (JDBC URL: jdbc:postgresql://localhost:59445/jcihrms_it_1df5ba4bfaf2?loggerLevel=OFF)
+2026-09-26T04:41:06.152Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59445/jcihrms_it_1df5ba4bfaf2 (PostgreSQL 16.15)
+2026-09-26T04:41:06.229Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-09-26T04:41:06.231Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.070s)
+2026-09-26T04:41:06.246Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-09-26T04:41:06.293Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-09-26T04:41:06.486Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "117 - authoritative baseline"
+2026-09-26T04:41:09.107Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:09.108Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:09.109Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1478   |
++--------+
+
+2026-09-26T04:41:09.110Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 2      |
++--------+
+
+2026-09-26T04:41:09.111Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 3      |
++--------+
+
+2026-09-26T04:41:09.112Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:09.113Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 9      |
++--------+
+
+2026-09-26T04:41:09.114Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:09.116Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:09.117Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 213    |
++--------+
+
+2026-09-26T04:41:09.118Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 27     |
++--------+
+
+2026-09-26T04:41:09.119Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 100    |
++--------+
+
+2026-09-26T04:41:09.119Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 10     |
++--------+
+
+2026-09-26T04:41:09.121Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:09.151Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "118 - supplementary leave policy rules"
+2026-09-26T04:41:09.248Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "119 - supplementary leave business confirmations"
+2026-09-26T04:41:09.323Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "120 - attendance engine acceptance"
+2026-09-26T04:41:09.403Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "121 - leave accrual engine closure"
+2026-09-26T04:41:09.442Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "122 - leave reconciliation source register"
+2026-09-26T04:41:09.478Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "123 - leave policy governance"
+2026-09-26T04:41:09.520Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 7 migrations to schema "public", now at version v123 (execution time 00:02.925s)
+2026-09-26T04:41:09.567Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59445/jcihrms_it_1df5ba4bfaf2 (PostgreSQL 16.15)
+2026-09-26T04:41:09.616Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.041s)
+2026-09-26T04:41:09.639Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": 123
+2026-09-26T04:41:09.643Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "124 - service book view permission"
+2026-09-26T04:41:09.660Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 1 migration to schema "public", now at version v124 (execution time 00:00.007s)
+]]></system-out>
+  </testcase>
+  <testcase name="anExistingV125InstallationAdvancesThroughV126_seedingReligionAndLanguageMasters" classname="in.gov.jci.hrms.testsupport.CleanDatabaseBootstrapIT" time="5.738">
+    <system-out><![CDATA[2026-09-26T04:41:10.124Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Creating container for image: postgres:16
+2026-09-26T04:41:10.230Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 is starting: 540d0018f9bc664b1c3e97a4c940b2d38da35f3e02e0e5b6e6510d8dc8d55ab3
+2026-09-26T04:41:11.812Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 started in PT1.6875416S
+2026-09-26T04:41:11.812Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container is started (JDBC URL: jdbc:postgresql://localhost:56319/jcihrms_it_bbc6715fc264?loggerLevel=OFF)
+2026-09-26T04:41:11.838Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:56319/jcihrms_it_bbc6715fc264 (PostgreSQL 16.15)
+2026-09-26T04:41:11.880Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-09-26T04:41:11.882Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.037s)
+2026-09-26T04:41:11.892Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-09-26T04:41:11.925Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-09-26T04:41:12.075Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "117 - authoritative baseline"
+2026-09-26T04:41:14.758Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:14.759Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:14.760Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1478   |
++--------+
+
+2026-09-26T04:41:14.760Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 2      |
++--------+
+
+2026-09-26T04:41:14.761Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 3      |
++--------+
+
+2026-09-26T04:41:14.762Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:14.762Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 9      |
++--------+
+
+2026-09-26T04:41:14.764Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:14.765Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:14.766Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 213    |
++--------+
+
+2026-09-26T04:41:14.767Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 27     |
++--------+
+
+2026-09-26T04:41:14.768Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 100    |
++--------+
+
+2026-09-26T04:41:14.769Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 10     |
++--------+
+
+2026-09-26T04:41:14.769Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:14.793Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "118 - supplementary leave policy rules"
+2026-09-26T04:41:14.876Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "119 - supplementary leave business confirmations"
+2026-09-26T04:41:14.946Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "120 - attendance engine acceptance"
+2026-09-26T04:41:15.018Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "121 - leave accrual engine closure"
+2026-09-26T04:41:15.055Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "122 - leave reconciliation source register"
+2026-09-26T04:41:15.088Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "123 - leave policy governance"
+2026-09-26T04:41:15.132Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "124 - service book view permission"
+2026-09-26T04:41:15.146Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "125 - el encashment ceiling and withdrawal"
+2026-09-26T04:41:15.156Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 9 migrations to schema "public", now at version v125 (execution time 00:02.968s)
+2026-09-26T04:41:15.227Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:56319/jcihrms_it_bbc6715fc264 (PostgreSQL 16.15)
+2026-09-26T04:41:15.275Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.040s)
+2026-09-26T04:41:15.299Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": 125
+2026-09-26T04:41:15.304Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "126 - pims personal particulars enhancement"
+2026-09-26T04:41:15.339Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 1 migration to schema "public", now at version v126 (execution time 00:00.025s)
+]]></system-out>
+  </testcase>
+  <testcase name="anEmptyDatabaseBootstrapsFromTheBaseline_withoutReplayingLegacyHistory_andWithoutOperationalData" classname="in.gov.jci.hrms.testsupport.CleanDatabaseBootstrapIT" time="6.092">
+    <system-out><![CDATA[2026-09-26T04:41:15.862Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Creating container for image: postgres:16
+2026-09-26T04:41:15.974Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 is starting: 13218792586af9eb8d8605e719a0862ba4626e8f666af290ef828bbb47e5aa23
+2026-09-26T04:41:17.563Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 started in PT1.7005377S
+2026-09-26T04:41:17.563Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container is started (JDBC URL: jdbc:postgresql://localhost:56330/jcihrms_it_84b80c8e8cf6?loggerLevel=OFF)
+2026-09-26T04:41:17.589Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:56330/jcihrms_it_84b80c8e8cf6 (PostgreSQL 16.15)
+2026-09-26T04:41:17.630Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-09-26T04:41:17.632Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.035s)
+2026-09-26T04:41:17.642Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-09-26T04:41:17.670Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-09-26T04:41:17.849Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "117 - authoritative baseline"
+2026-09-26T04:41:20.290Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:20.291Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:20.291Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1478   |
++--------+
+
+2026-09-26T04:41:20.292Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 2      |
++--------+
+
+2026-09-26T04:41:20.293Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 3      |
++--------+
+
+2026-09-26T04:41:20.294Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:20.294Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 9      |
++--------+
+
+2026-09-26T04:41:20.295Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:20.296Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:20.298Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 213    |
++--------+
+
+2026-09-26T04:41:20.299Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 27     |
++--------+
+
+2026-09-26T04:41:20.300Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 100    |
++--------+
+
+2026-09-26T04:41:20.301Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 10     |
++--------+
+
+2026-09-26T04:41:20.302Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:20.333Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "118 - supplementary leave policy rules"
+2026-09-26T04:41:20.423Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "119 - supplementary leave business confirmations"
+2026-09-26T04:41:20.495Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "120 - attendance engine acceptance"
+2026-09-26T04:41:20.570Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "121 - leave accrual engine closure"
+2026-09-26T04:41:20.612Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "122 - leave reconciliation source register"
+2026-09-26T04:41:20.645Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "123 - leave policy governance"
+2026-09-26T04:41:20.690Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "124 - service book view permission"
+2026-09-26T04:41:20.705Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "125 - el encashment ceiling and withdrawal"
+2026-09-26T04:41:20.723Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "126 - pims personal particulars enhancement"
+2026-09-26T04:41:20.753Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "127 - personal particulars governance"
+2026-09-26T04:41:20.788Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "128 - personal particulars governance religion language"
+2026-09-26T04:41:20.801Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "129 - pims all section governance"
+2026-09-26T04:41:20.842Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "130 - permanent address change requests"
+2026-09-26T04:41:20.865Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "131 - pims epersonal file governance"
+2026-09-26T04:41:20.899Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "132 - pims epersonal file content permissions"
+2026-09-26T04:41:20.912Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "133 - pims epersonal file verification versioning"
+2026-09-26T04:41:20.932Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "134 - pims epersonal file verification permission"
+2026-09-26T04:41:20.949Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "135 - pims master data governance"
+2026-09-26T04:41:20.994Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "136 - epf document replacement lifecycle"
+2026-09-26T04:41:21.015Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "137 - epf security admission foundation"
+2026-09-26T04:41:21.048Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 21 migrations to schema "public", now at version v137 (execution time 00:02.938s)
+]]></system-out>
+  </testcase>
+  <testcase name="anExistingV122InstallationAdvancesThroughV123_preservingRulesAndEnforcingGovernance" classname="in.gov.jci.hrms.testsupport.CleanDatabaseBootstrapIT" time="5.448">
+    <system-out><![CDATA[2026-09-26T04:41:21.954Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Creating container for image: postgres:16
+2026-09-26T04:41:22.072Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 is starting: 5d57c698511ee8294bf4246fbbe29fb12297355820b427de1bf3b8597c14ebcd
+2026-09-26T04:41:23.630Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container postgres:16 started in PT1.6757705S
+2026-09-26T04:41:23.630Z  INFO 10296 --- [jci-hrms-backend] [           main] tc.postgres:16                           : Container is started (JDBC URL: jdbc:postgresql://localhost:56342/jcihrms_it_5016e77e2732?loggerLevel=OFF)
+2026-09-26T04:41:23.674Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:56342/jcihrms_it_5016e77e2732 (PostgreSQL 16.15)
+2026-09-26T04:41:23.757Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-09-26T04:41:23.759Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.075s)
+2026-09-26T04:41:23.776Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-09-26T04:41:23.811Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-09-26T04:41:23.988Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "117 - authoritative baseline"
+2026-09-26T04:41:26.399Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:26.399Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:26.399Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1478   |
++--------+
+
+2026-09-26T04:41:26.402Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 2      |
++--------+
+
+2026-09-26T04:41:26.402Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 3      |
++--------+
+
+2026-09-26T04:41:26.402Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:26.402Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 9      |
++--------+
+
+2026-09-26T04:41:26.402Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:26.402Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 1      |
++--------+
+
+2026-09-26T04:41:26.402Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 213    |
++--------+
+
+2026-09-26T04:41:26.408Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 27     |
++--------+
+
+2026-09-26T04:41:26.409Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 100    |
++--------+
+
+2026-09-26T04:41:26.409Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 10     |
++--------+
+
+2026-09-26T04:41:26.410Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +--------+
+| setval |
++--------+
+| 7      |
++--------+
+
+2026-09-26T04:41:26.435Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "118 - supplementary leave policy rules"
+2026-09-26T04:41:26.515Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "119 - supplementary leave business confirmations"
+2026-09-26T04:41:26.581Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "120 - attendance engine acceptance"
+2026-09-26T04:41:26.653Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "121 - leave accrual engine closure"
+2026-09-26T04:41:26.689Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "122 - leave reconciliation source register"
+2026-09-26T04:41:26.718Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 6 migrations to schema "public", now at version v122 (execution time 00:02.645s)
+2026-09-26T04:41:26.766Z  INFO 10296 --- [jci-hrms-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:56342/jcihrms_it_5016e77e2732 (PostgreSQL 16.15)
+2026-09-26T04:41:26.812Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 138 migrations (execution time 00:00.038s)
+2026-09-26T04:41:26.834Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": 122
+2026-09-26T04:41:26.839Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "123 - leave policy governance"
+2026-09-26T04:41:26.884Z  INFO 10296 --- [jci-hrms-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 1 migration to schema "public", now at version v123 (execution time 00:00.035s)
+]]></system-out>
+  </testcase>
+</testsuite>

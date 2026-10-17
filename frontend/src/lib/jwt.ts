@@ -25,7 +25,13 @@ export function decodeJwt(token: string): DecodedToken | null {
   }
 }
 
-const KNOWN_ROLES: Role[] = ['EMPLOYEE', 'HR_ADMIN', 'FINANCE_ADMIN', 'CPF_ADMIN', 'COOP_ADMIN', 'SUPER_ADMIN']
+const KNOWN_ROLES: Role[] = [
+  'USER', 'EMPLOYEE', 'HR_ADMIN', 'FINANCE_ADMIN', 'CPF_ADMIN', 'COOP_ADMIN', 'SUPER_ADMIN',
+  'SYSTEM_ADMIN', 'HR_ADMIN_PERS', 'HR_MAKER_PERS', 'HR_ADMIN_BILL', 'HR_MAKER_BILL',
+  'HR_ADMIN_EST', 'HR_MAKER_EST', 'BILL_SUPERVISOR',
+  'FIN_ADMIN_CPF', 'FIN_MAKER_CPF', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB',
+  'JCIECCS_ADMIN', 'JCIECCS_MAKER',
+]
 
 export function extractRoles(decoded: DecodedToken | null): Role[] {
   if (!decoded) return []

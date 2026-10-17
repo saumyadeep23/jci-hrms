@@ -38,7 +38,7 @@ import java.net.URI;
  */
 @RestController
 @RequestMapping({"/api/v1/onboarding", "/api/onboarding"})
-@PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
 public class EmployeeOnboardingController {
 
     private final EmployeeOnboardingService onboardingService;

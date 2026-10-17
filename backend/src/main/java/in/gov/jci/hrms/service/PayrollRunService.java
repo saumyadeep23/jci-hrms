@@ -7,6 +7,7 @@ import in.gov.jci.hrms.dto.PayslipResponse;
 import in.gov.jci.hrms.entity.ApprovalStatus;
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.LeaveEncashmentApplication;
+import in.gov.jci.hrms.entity.LeaveFinancialEvent;
 import in.gov.jci.hrms.entity.PayrollRun;
 import in.gov.jci.hrms.entity.PayrollRunStatus;
 import in.gov.jci.hrms.entity.Payslip;
@@ -52,6 +53,15 @@ public class PayrollRunService {
     private final PayrollComputationService payrollComputationService;
     private final LeaveEncashmentApplicationRepository encashmentRepository;
     private final LeaveEncashmentService leaveEncashmentService;
+    private LeaveFinancialRevisionService revisionService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) void setLeaveFinancialRevisionService(LeaveFinancialRevisionService value) { this.revisionService = value; }
+
+    private PayrollAttendanceGateway payrollAttendanceGateway;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setPayrollAttendanceGateway(PayrollAttendanceGateway value) {
+        this.payrollAttendanceGateway = value;
+    }
 
     public PayrollRunService(PayrollRunRepository payrollRunRepository, PayslipRepository payslipRepository,
                               PayslipItemRepository payslipItemRepository,
@@ -97,13 +107,20 @@ public class PayrollRunService {
 
         // Fetched once for the whole run, not per employee - grouped in memory below.
         Map<Long, List<LeaveEncashmentApplication>> encashmentsByEmployeeId =
-                encashmentRepository.findByFinanceApprovalStatusAndPayrollRunIsNull(ApprovalStatus.APPROVED).stream()
+                encashmentRepository.findByFinanceApprovalStatusAndPayrollRunIsNull(ApprovalStatus.APPROVED).stream().filter(a -> !a.isReversed())
                         .collect(Collectors.groupingBy(a -> a.getEmployee().getId()));
         Map<Long, List<LeaveEncashmentApplication>> arrearsByEmployeeId =
                 encashmentRepository.findByArrearSettledFalseAndArrearPayrollRunIsNull().stream()
                         .collect(Collectors.groupingBy(a -> a.getEmployee().getId()));
 
-        for (Employee employee : employeeRepository.findAll()) {
+        // Approved retrospective-revision (arrear) payables, separated payees included; each is ingested at most once (status PENDING -> INGESTED).
+        Map<Long, List<LeaveFinancialEvent>> arrearEventsByEmployeeId = revisionService != null ? revisionService.pendingArrearEventsByEmployee() : Map.of();
+        // CONFIRMED routing: salary payroll covers payroll-active employees only. A separated/retired employee is never salary-computed merely because a
+        // historical encashment/arrear exists - those liabilities are paid through the supplementary disbursement route.
+        List<Employee> allEmployees = employeeRepository.findAll();
+        java.util.Set<Long> payrollActiveIds = allEmployees.stream().filter(SupplementaryDisbursementService::isPayrollActive).map(Employee::getId).collect(Collectors.toSet());
+        for (Employee employee : allEmployees) {
+            if (!payrollActiveIds.contains(employee.getId())) continue;
             PayrollComputationService.PayrollComputationResult result = payrollComputationService.compute(employee, run);
 
             Payslip payslip = new Payslip(run, employee, result.basicPay(), result.totalEarnings(),
@@ -122,12 +139,20 @@ public class PayrollRunService {
             for (LeaveEncashmentApplication encashment : encashmentsByEmployeeId.getOrDefault(employee.getId(), List.of())) {
                 addItem(payslip, headsByCode, "EL_ENCASHMENT", encashment.getGrossAmount());
                 encashment.setPayrollRun(run);
+                if (revisionService != null) revisionService.advanceOriginalInService(encashment.getId(), run, false);
+            }
+            for (LeaveFinancialEvent arrearEvent : arrearEventsByEmployeeId.getOrDefault(employee.getId(), List.of())) {
+                addItem(payslip, headsByCode, revisionService.payrollHeadCode(arrearEvent), arrearEvent.getAmount());
+                revisionService.ingest(arrearEvent, run);
             }
             for (LeaveEncashmentApplication arrear : arrearsByEmployeeId.getOrDefault(employee.getId(), List.of())) {
                 addItem(payslip, headsByCode, "EL_ENCASHMENT_ARREAR", arrear.getArrearAmount());
                 arrear.setArrearPayrollRun(run);
             }
         }
+
+        if (revisionService != null) revisionService.routePendingForNonActive(arrearEventsByEmployeeId, payrollActiveIds);
+        encashmentsByEmployeeId.forEach((employeeId, apps) -> { if (!payrollActiveIds.contains(employeeId)) apps.forEach(leaveEncashmentService::routeToSupplementaryIfNonActive); });
 
         run.setStatus(PayrollRunStatus.COMPUTED);
         return PayrollRunResponse.from(run);
@@ -140,12 +165,15 @@ public class PayrollRunService {
 
         for (LeaveEncashmentApplication encashment : encashmentRepository.findByPayrollRunId(run.getId())) {
             encashment.setPayrollProcessed(true);
+            if (revisionService != null) revisionService.advanceOriginalInService(encashment.getId(), run, true);
         }
         for (LeaveEncashmentApplication arrear : encashmentRepository.findByArrearPayrollRunId(run.getId())) {
             arrear.setArrearSettled(true);
             leaveEncashmentService.recordArrearClearance(arrear, run.getCycleYear(), run.getCycleMonth());
         }
 
+        if (revisionService != null) revisionService.onRunFinalized(run);
+        if (payrollAttendanceGateway != null) payrollAttendanceGateway.markConsumed(run.getCycleYear(), run.getCycleMonth(), "RUN:" + run.getId());
         run.setStatus(PayrollRunStatus.FINALIZED);
         run.setFinalizedBy(finalizedBy);
         run.setFinalizedAt(Instant.now());

@@ -1,22 +1,27 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
+import axios from 'axios'
 import { KeyRound, Loader2, ShieldAlert } from 'lucide-react'
 import { BrandMark } from '../../components/common/BrandMark'
 import { useAuth } from '../../auth/AuthContext'
 import { apiClient } from '../../api/client'
+import type { CurrentUser } from '../../types/auth'
 
 /**
- * There is no token-issuance endpoint anywhere in the backend yet (it's a
- * pure OAuth2 resource server - see SecurityConfig on the Spring side - it
- * validates JWTs, it doesn't mint them). The username/password form below
- * posts to the conventional /api/auth/login path and will fail until that's
- * built. Until then, "Developer sign-in" lets you paste a JWT you obtained
- * some other way (e.g. minted against the local HS256 dev secret) so the
- * rest of this app is actually testable against the real backend today.
+ * POST /api/auth/login sets an HttpOnly session cookie server-side (AuthController) - this page
+ * never sees or stores the token itself, only the CurrentUser profile the login response returns.
+ * "Developer sign-in (paste a JWT)" is the pre-login-endpoint dev workaround
+ * (AuthController didn't exist yet when it was written) and must not appear in a production
+ * build - import.meta.env.DEV is Vite's own "this is a local `vite dev` run, not a built bundle"
+ * signal, which is the explicit local-dev mode this needs to stay gated behind.
  */
 export function LoginPage() {
-  const { isAuthenticated, setToken } = useAuth()
-  const [username, setUsername] = useState('')
+  const { isAuthenticated, authError, setToken, setMe } = useAuth()
+  // Developer JWT access remains available for local development. It is
+  // deliberately absent from production builds; apiClient never sends this
+  // token to the password-login/setup endpoints.
+  const developerJwtSignInEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEVELOPER_JWT_SIGN_IN === 'true'
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -32,10 +37,14 @@ export function LoginPage() {
     setSubmitting(true)
     setError(null)
     try {
-      const response = await apiClient.post<{ token: string }>('/auth/login', { username, password })
-      setToken(response.data.token)
-    } catch {
-      setError('Sign-in is not available yet - this backend has no identity provider wired up. Use Developer sign-in below.')
+      const response = await apiClient.post<CurrentUser>('/auth/login', { email, password })
+      setMe(response.data)
+    } catch (err) {
+      if (axios.isAxiosError<{ message?: string }>(err) && err.response?.status === 401) {
+        setError(err.response.data?.message ?? 'Invalid email or password.')
+      } else {
+        setError('Sign-in failed. Please try again.')
+      }
     } finally {
       setSubmitting(false)
     }
@@ -62,12 +71,14 @@ export function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Username / Employee Code</label>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Official JCI Email</label>
             <input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-forest focus:outline-none focus:ring-1 focus:ring-brand-forest"
-              placeholder="EMP-001"
+              placeholder="name@jcimail.in"
+              autoComplete="username"
             />
           </div>
           <div>
@@ -78,13 +89,14 @@ export function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-forest focus:outline-none focus:ring-1 focus:ring-brand-forest"
               placeholder="••••••••"
+              autoComplete="current-password"
             />
           </div>
 
-          {error && (
+          {(error || authError === 'invalid_token') && (
             <div className="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-xs text-amber-800">
               <ShieldAlert size={16} className="mt-0.5 shrink-0" />
-              <span>{error}</span>
+              <span>{error ?? 'This developer JWT is expired, malformed, or was not signed by the current local backend.'}</span>
             </div>
           )}
 
@@ -94,35 +106,45 @@ export function LoginPage() {
             className="flex w-full items-center justify-center gap-2 rounded-md bg-brand-forest px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-forest-dark disabled:opacity-60"
           >
             {submitting && <Loader2 size={16} className="animate-spin" />}
-            Sign in
+            Sign In
           </button>
+
+          <div className="text-center">
+            <Link to="/forgot-password" className="text-xs font-medium text-slate-500 hover:text-brand-forest">
+              Forgot Password?
+            </Link>
+          </div>
         </form>
 
-        <button
-          type="button"
-          onClick={() => setShowDevSignIn((v) => !v)}
-          className="mt-6 flex w-full items-center justify-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-600"
-        >
-          <KeyRound size={13} />
-          Developer sign-in (paste a JWT)
-        </button>
-
-        {showDevSignIn && (
-          <form onSubmit={handleDevSignIn} className="mt-3 space-y-2">
-            <textarea
-              value={pastedToken}
-              onChange={(e) => setPastedToken(e.target.value)}
-              rows={3}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-forest focus:outline-none"
-              placeholder="eyJhbGciOi..."
-            />
+        {developerJwtSignInEnabled && (
+          <>
             <button
-              type="submit"
-              className="w-full rounded-md border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              type="button"
+              onClick={() => setShowDevSignIn((v) => !v)}
+              className="mt-6 flex w-full items-center justify-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-600"
             >
-              Use this token
+              <KeyRound size={13} />
+              Developer sign-in (paste a JWT)
             </button>
-          </form>
+
+            {showDevSignIn && (
+              <form onSubmit={handleDevSignIn} className="mt-3 space-y-2">
+                <textarea
+                  value={pastedToken}
+                  onChange={(e) => setPastedToken(e.target.value)}
+                  rows={3}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-forest focus:outline-none"
+                  placeholder="eyJhbGciOi..."
+                />
+                <button
+                  type="submit"
+                  className="w-full rounded-md border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Use this token
+                </button>
+              </form>
+            )}
+          </>
         )}
       </div>
     </div>

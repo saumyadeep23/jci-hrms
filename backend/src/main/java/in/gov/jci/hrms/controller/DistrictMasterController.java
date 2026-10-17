@@ -38,44 +38,44 @@ public class DistrictMasterController {
     }
 
     @PostMapping
-    @PreAuthorize("@rbac.hasPermission(authentication, 'ESTABLISHMENT_MAINTAIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS') or @rbac.hasPermission(authentication, 'ESTABLISHMENT_MAINTAIN')")
     public ResponseEntity<DistrictMasterResponse> create(@Valid @RequestBody DistrictMasterRequest request) {
         DistrictMasterResponse created = districtMasterService.create(request);
         return ResponseEntity.created(URI.create("/api/v1/admin/masters/districts/" + created.id())).body(created);
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'ESTABLISHMENT_VIEW')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS') or @rbac.hasPermission(authentication, 'ESTABLISHMENT_VIEW')")
     public DistrictMasterResponse getById(@PathVariable UUID id) {
         return districtMasterService.getById(id);
     }
 
     @GetMapping
-    @PreAuthorize("@rbac.hasPermission(authentication, 'ESTABLISHMENT_VIEW')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS') or @rbac.hasPermission(authentication, 'ESTABLISHMENT_VIEW')")
     public Page<DistrictMasterResponse> list(@RequestParam(required = false) UUID stateId, Pageable pageable) {
         return districtMasterService.list(stateId, pageable);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'ESTABLISHMENT_MAINTAIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS') or @rbac.hasPermission(authentication, 'ESTABLISHMENT_MAINTAIN')")
     public DistrictMasterResponse update(@PathVariable UUID id, @Valid @RequestBody DistrictMasterRequest request) {
         return districtMasterService.update(id, request);
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'ESTABLISHMENT_MAINTAIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS') or @rbac.hasPermission(authentication, 'ESTABLISHMENT_MAINTAIN')")
     public DistrictMasterResponse updateStatus(@PathVariable UUID id, @Valid @RequestBody MasterStatusUpdateRequest request) {
         return districtMasterService.updateStatus(id, request.active());
     }
 
     @GetMapping("/{id}/dependencies")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'ESTABLISHMENT_VIEW')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS') or @rbac.hasPermission(authentication, 'ESTABLISHMENT_VIEW')")
     public DependencyCheckResponse dependencies(@PathVariable UUID id) {
         return districtMasterService.dependencies(id);
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'ESTABLISHMENT_MAINTAIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS') or @rbac.hasPermission(authentication, 'ESTABLISHMENT_MAINTAIN')")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         districtMasterService.delete(id);
         return ResponseEntity.noContent().build();

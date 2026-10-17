@@ -1,6 +1,8 @@
 package in.gov.jci.hrms.repository;
 
 import in.gov.jci.hrms.entity.CpfLoanSettlementTransaction;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +13,9 @@ import java.util.Optional;
 public interface CpfLoanSettlementRepository extends JpaRepository<CpfLoanSettlementTransaction, Long> {
 
     List<CpfLoanSettlementTransaction> findByLoanIdOrderByCreatedAtDesc(Long loanId);
+
+    /** CPF Trust Reports & Registers - the Settlement Register's org-wide, newest-first feed across every loan. */
+    Page<CpfLoanSettlementTransaction> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     /**
      * Part 23 idempotency check - a given instrument/challan number can settle a given loan at most once

@@ -16,6 +16,8 @@ import in.gov.jci.hrms.repository.CpfLoanApplicationRepository;
 import in.gov.jci.hrms.repository.CpfLoanSettlementRepository;
 import in.gov.jci.hrms.repository.CpfTrustMemberLedgerEntryRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -312,6 +314,11 @@ public class CpfLoanSettlementService {
         entry.setLoan(loan);
         entry.setRemarks("Direct cash settlement interest repayment against " + loan.getLoanApplicationNo());
         ledgerRepository.save(entry);
+    }
+
+    /** CPF Trust Reports & Registers - the Settlement Register (every direct cash/instrument settlement across every loan, newest first). */
+    public Page<CpfLoanSettlementResponse> findAllSettlements(Pageable pageable) {
+        return settlementRepository.findAllByOrderByCreatedAtDesc(pageable).map(CpfLoanSettlementResponse::from);
     }
 
     private CpfLoanApplication findOrThrow(Long id) {

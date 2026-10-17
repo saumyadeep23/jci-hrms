@@ -7,16 +7,17 @@ import in.gov.jci.hrms.entity.CityClass;
 import in.gov.jci.hrms.entity.Department;
 import in.gov.jci.hrms.entity.Designation;
 import in.gov.jci.hrms.entity.Employee;
+import in.gov.jci.hrms.entity.Cadre;
+import in.gov.jci.hrms.entity.GradeScaleMaster;
 import in.gov.jci.hrms.entity.ReimbursementClaimStatus;
 import in.gov.jci.hrms.entity.TadaClaim;
-import in.gov.jci.hrms.entity.TadaRateMaster;
 import in.gov.jci.hrms.entity.TourRequest;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
+import in.gov.jci.hrms.exception.TadaLegacyClaimDataInsufficientException;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.TadaClaimRepository;
-import in.gov.jci.hrms.repository.TadaRateMasterRepository;
 import in.gov.jci.hrms.repository.TourRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,7 @@ class TadaClaimServiceTest {
     private static final Long TOUR_REQUEST_ID = 2L;
     private static final Long CLAIM_ID = 3L;
     private static final Long DESIGNATION_ID = 20L;
+    private static final Long GRADE_SCALE_ID = 21L;
 
     @Mock
     private TadaClaimRepository tadaClaimRepository;
@@ -48,8 +50,6 @@ class TadaClaimServiceTest {
     private TourRequestRepository tourRequestRepository;
     @Mock
     private EmployeeRepository employeeRepository;
-    @Mock
-    private TadaRateMasterRepository tadaRateMasterRepository;
 
     private TadaClaimService tadaClaimService;
     private Employee employee;
@@ -58,11 +58,14 @@ class TadaClaimServiceTest {
 
     @BeforeEach
     void setUp() {
-        tadaClaimService = new TadaClaimService(tadaClaimRepository, tourRequestRepository, employeeRepository, tadaRateMasterRepository);
+        tadaClaimService = new TadaClaimService(tadaClaimRepository, tourRequestRepository, employeeRepository);
 
         Department department = new Department("ENG", "Engineering");
         designation = new Designation("Manager");
         ReflectionTestUtils.setField(designation, "id", DESIGNATION_ID);
+        GradeScaleMaster gradeScale = new GradeScaleMaster("E1", Cadre.EXECUTIVE, 1, false, new BigDecimal("50000"), new BigDecimal("90000"));
+        ReflectionTestUtils.setField(gradeScale, "id", GRADE_SCALE_ID);
+        designation.setGradeScale(gradeScale);
         employee = new Employee("EMP-001", "Asha", "Rao", "asha.rao@example.com",
                 LocalDate.of(2020, 1, 1), department, designation);
         ReflectionTestUtils.setField(employee, "id", EMPLOYEE_ID);
@@ -76,42 +79,6 @@ class TadaClaimServiceTest {
         TadaClaim claim = new TadaClaim(tourRequest, "TC-2026-001", employee, claimed);
         ReflectionTestUtils.setField(claim, "id", id);
         return claim;
-    }
-
-    private TadaRateMaster rate(BigDecimal roomRent, BigDecimal dailyAllowance) {
-        return new TadaRateMaster(designation, CityClass.X, roomRent, dailyAllowance, true);
-    }
-
-    // ---- computeDaPercentage (FR-TADA.5) ----
-
-    @Test
-    void computeDaPercentage_belowThreeHours_isZeroPercent() {
-        assertThat(tadaClaimService.computeDaPercentage(new BigDecimal("2.99"))).isEqualByComparingTo("0");
-    }
-
-    @Test
-    void computeDaPercentage_atExactlyThreeHours_isFiftyPercent() {
-        assertThat(tadaClaimService.computeDaPercentage(new BigDecimal("3"))).isEqualByComparingTo("50");
-    }
-
-    @Test
-    void computeDaPercentage_atExactlySixHours_isFiftyPercent() {
-        assertThat(tadaClaimService.computeDaPercentage(new BigDecimal("6"))).isEqualByComparingTo("50");
-    }
-
-    @Test
-    void computeDaPercentage_justAboveSixHours_isSeventyPercent() {
-        assertThat(tadaClaimService.computeDaPercentage(new BigDecimal("6.01"))).isEqualByComparingTo("70");
-    }
-
-    @Test
-    void computeDaPercentage_atExactlyEightHours_isSeventyPercent() {
-        assertThat(tadaClaimService.computeDaPercentage(new BigDecimal("8"))).isEqualByComparingTo("70");
-    }
-
-    @Test
-    void computeDaPercentage_justAboveEightHours_isHundredPercent() {
-        assertThat(tadaClaimService.computeDaPercentage(new BigDecimal("8.01"))).isEqualByComparingTo("100");
     }
 
     // ---- create ----
@@ -152,82 +119,33 @@ class TadaClaimServiceTest {
                 .isInstanceOf(EmployeeNotFoundException.class);
     }
 
-    // ---- verifyByHr (ceiling check) ----
+    // ---- verifyByHr: permanently retired, always throws, no claim/repository access at all ----
 
     @Test
-    void verifyByHr_withinCeiling_succeeds() {
-        // 3-day tour, hoursAway=7 -> 70% DA. roomRent=1000, dailyAllowance=500 -> maxPerDay = 1000 + 350 = 1350; maxTotal = 4050.
-        TadaClaim claim = claimFrom(CLAIM_ID, new BigDecimal("4000.00"));
-        claim.setStatus(ReimbursementClaimStatus.SUBMITTED);
-        when(tadaClaimRepository.findById(CLAIM_ID)).thenReturn(Optional.of(claim));
-        when(tadaRateMasterRepository.findByDesignationIdAndCityClassAndActiveTrue(DESIGNATION_ID, CityClass.X))
-                .thenReturn(Optional.of(rate(new BigDecimal("1000.00"), new BigDecimal("500.00"))));
-
+    void verifyByHr_alwaysThrowsTadaLegacyClaimDataInsufficientException() {
         TadaClaimVerifyRequest request = new TadaClaimVerifyRequest("hr.verifier", new BigDecimal("4000.00"),
                 new BigDecimal("7"), CityClass.X);
 
-        TadaClaimResponse response = tadaClaimService.verifyByHr(CLAIM_ID, request);
-
-        assertThat(response.status()).isEqualTo(ReimbursementClaimStatus.VERIFIED_BY_HR);
-        assertThat(response.outOfPocketAllowed()).isEqualByComparingTo("4000.00");
-    }
-
-    @Test
-    void verifyByHr_exceedingCeiling_throwsBusinessRuleViolationException() {
-        // Same ceiling as above (4050.00), but HR tries to allow more than that.
-        TadaClaim claim = claimFrom(CLAIM_ID, new BigDecimal("5000.00"));
-        claim.setStatus(ReimbursementClaimStatus.SUBMITTED);
-        when(tadaClaimRepository.findById(CLAIM_ID)).thenReturn(Optional.of(claim));
-        when(tadaRateMasterRepository.findByDesignationIdAndCityClassAndActiveTrue(DESIGNATION_ID, CityClass.X))
-                .thenReturn(Optional.of(rate(new BigDecimal("1000.00"), new BigDecimal("500.00"))));
-
-        TadaClaimVerifyRequest request = new TadaClaimVerifyRequest("hr.verifier", new BigDecimal("5000.00"),
-                new BigDecimal("7"), CityClass.X);
-
         assertThatThrownBy(() -> tadaClaimService.verifyByHr(CLAIM_ID, request))
+                .isInstanceOf(TadaLegacyClaimDataInsufficientException.class)
                 .isInstanceOf(BusinessRuleViolationException.class)
-                .hasMessageContaining("ceiling");
+                .hasMessageContaining("day-wise")
+                .hasMessageContaining(String.valueOf(CLAIM_ID));
     }
 
     @Test
-    void verifyByHr_whenAllowedExceedsClaimed_throwsBusinessRuleViolationException() {
-        TadaClaim claim = claimFrom(CLAIM_ID, new BigDecimal("1000.00"));
-        claim.setStatus(ReimbursementClaimStatus.SUBMITTED);
-        when(tadaClaimRepository.findById(CLAIM_ID)).thenReturn(Optional.of(claim));
+    void verifyByHr_throwsIdenticallyRegardlessOfClaimOrRequestState() {
+        // No claim is ever loaded from the repository, so an arbitrary claim id, a request with an
+        // amount exceeding nothing in particular, and no stubbed repository behavior all produce the
+        // exact same outcome - every caller sees the identical retirement message.
+        TadaClaimVerifyRequest request = new TadaClaimVerifyRequest("hr.verifier", new BigDecimal("999999.99"),
+                new BigDecimal("1"), CityClass.Z);
 
-        TadaClaimVerifyRequest request = new TadaClaimVerifyRequest("hr.verifier", new BigDecimal("2000.00"),
-                new BigDecimal("7"), CityClass.X);
+        assertThatThrownBy(() -> tadaClaimService.verifyByHr(999_999L, request))
+                .isInstanceOf(TadaLegacyClaimDataInsufficientException.class)
+                .hasMessageContaining("Automated verification is retired");
 
-        assertThatThrownBy(() -> tadaClaimService.verifyByHr(CLAIM_ID, request))
-                .isInstanceOf(BusinessRuleViolationException.class)
-                .hasMessageContaining("claimed amount");
-    }
-
-    @Test
-    void verifyByHr_whenNoRateConfigured_throwsBusinessRuleViolationException() {
-        TadaClaim claim = claimFrom(CLAIM_ID, new BigDecimal("1000.00"));
-        claim.setStatus(ReimbursementClaimStatus.SUBMITTED);
-        when(tadaClaimRepository.findById(CLAIM_ID)).thenReturn(Optional.of(claim));
-        when(tadaRateMasterRepository.findByDesignationIdAndCityClassAndActiveTrue(DESIGNATION_ID, CityClass.X))
-                .thenReturn(Optional.empty());
-
-        TadaClaimVerifyRequest request = new TadaClaimVerifyRequest("hr.verifier", new BigDecimal("500.00"),
-                new BigDecimal("7"), CityClass.X);
-
-        assertThatThrownBy(() -> tadaClaimService.verifyByHr(CLAIM_ID, request))
-                .isInstanceOf(BusinessRuleViolationException.class);
-    }
-
-    @Test
-    void verifyByHr_whenNotSubmitted_throwsBusinessRuleViolationException() {
-        TadaClaim claim = claimFrom(CLAIM_ID, new BigDecimal("1000.00"));
-        when(tadaClaimRepository.findById(CLAIM_ID)).thenReturn(Optional.of(claim));
-
-        TadaClaimVerifyRequest request = new TadaClaimVerifyRequest("hr.verifier", new BigDecimal("500.00"),
-                new BigDecimal("7"), CityClass.X);
-
-        assertThatThrownBy(() -> tadaClaimService.verifyByHr(CLAIM_ID, request))
-                .isInstanceOf(BusinessRuleViolationException.class);
+        org.mockito.Mockito.verifyNoInteractions(tadaClaimRepository);
     }
 
     // ---- approveByFinance / reject ----

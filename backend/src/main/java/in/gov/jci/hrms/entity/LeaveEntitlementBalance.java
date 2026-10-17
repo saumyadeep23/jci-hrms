@@ -87,6 +87,14 @@ public class LeaveEntitlementBalance {
     @Column(name = "enjoyable_available", nullable = false, precision = 5, scale = 2)
     private BigDecimal enjoyableAvailable = BigDecimal.ZERO;
 
+    /** EL retained above the statutory 300-day main accumulation ceiling. */
+    @Column(name = "separate_account_opening", nullable = false, precision = 5, scale = 2)
+    private BigDecimal separateAccountOpening = BigDecimal.ZERO;
+    @Column(name = "separate_account_current", nullable = false, precision = 5, scale = 2)
+    private BigDecimal separateAccountCurrent = BigDecimal.ZERO;
+    @Column(name = "separate_account_available", nullable = false, precision = 5, scale = 2)
+    private BigDecimal separateAccountAvailable = BigDecimal.ZERO;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -287,6 +295,13 @@ public class LeaveEntitlementBalance {
     public void setEnjoyableAvailable(BigDecimal enjoyableAvailable) {
         this.enjoyableAvailable = enjoyableAvailable;
     }
+
+    public BigDecimal getSeparateAccountOpening() { return separateAccountOpening; }
+    public void setSeparateAccountOpening(BigDecimal value) { separateAccountOpening = value; }
+    public BigDecimal getSeparateAccountCurrent() { return separateAccountCurrent; }
+    public void setSeparateAccountCurrent(BigDecimal value) { separateAccountCurrent = value; }
+    public BigDecimal getSeparateAccountAvailable() { return separateAccountAvailable; }
+    public void setSeparateAccountAvailable(BigDecimal value) { separateAccountAvailable = value; }
 
     public Instant getUpdatedAt() {
         return updatedAt;

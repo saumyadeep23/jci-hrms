@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, ShieldAlert } from 'lucide-react'
+import { BookOpen, HandCoins, ShieldAlert } from 'lucide-react'
 import { apiClient } from '../../../../api/client'
 import { useAuth } from '../../../../auth/AuthContext'
 import { formatDate } from '../../../../lib/date'
@@ -86,6 +87,7 @@ function Grid({ rows }: { rows: [string, string | number | null | undefined][] }
 }
 
 function OverviewTab({ member, onOpenLedger }: { member: CpfTrustMemberResponse; onOpenLedger: () => void }) {
+  const navigate = useNavigate()
   return (
     <div className="space-y-4">
       <Grid
@@ -101,9 +103,14 @@ function OverviewTab({ member, onOpenLedger }: { member: CpfTrustMemberResponse;
         <StatTile label="Accrued Interest" value={member.accruedInterest} />
         <StatTile label="Total Payable" value={member.totalPayable} emphasize />
       </div>
-      <SecondaryButton onClick={onOpenLedger}>
-        <BookOpen size={14} /> Open Full Ledger
-      </SecondaryButton>
+      <div className="flex flex-wrap gap-2">
+        <SecondaryButton onClick={onOpenLedger}>
+          <BookOpen size={14} /> Open Full Ledger (Passbook)
+        </SecondaryButton>
+        <SecondaryButton onClick={() => navigate(`/payroll/trust/loans?search=${encodeURIComponent(member.cpfAcNo)}`)}>
+          <HandCoins size={14} /> View Active Loans
+        </SecondaryButton>
+      </div>
     </div>
   )
 }

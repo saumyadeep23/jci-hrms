@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping({"/api/pay-scales", "/api/v1/admin/masters/pay-scales"})
-@PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
 @Deprecated
 public class PayScaleController {
 

@@ -36,7 +36,7 @@ public record CpfDisputeAdminResponse(
 ) {
     public static CpfDisputeAdminResponse from(CpfTransactionDispute d) {
         return new CpfDisputeAdminResponse(d.getId(), d.getDisputeNumber(), d.getEmployee().getId(), d.getEmployee().getEmployeeCode(),
-                (d.getEmployee().getFirstName() + " " + d.getEmployee().getLastName()).trim(), d.getCpfLedgerTransaction().getId(),
+                d.getEmployee().firstAndLastName(), d.getCpfLedgerTransaction().getId(),
                 d.getDisputeCategory(), d.getStatus(), d.getEmployeeRemarks(), d.getAttachmentOriginalFilename(), d.getAttachmentS3Key(),
                 d.getRaisedBy().getId(), d.getRaisedAt(), d.getAssignedTo() != null ? d.getAssignedTo().getId() : null, d.getAssignedAt(),
                 d.getReviewerRemarks(), d.getClarificationRequest(), d.getEmployeeResponse(), d.getResolutionRemarks(),

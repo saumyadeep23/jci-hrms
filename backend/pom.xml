@@ -19,6 +19,8 @@
 
   <properties>
     <java.version>21</java.version>
+    <!-- Spring Boot 3.3.2 manages Testcontainers 1.19.x, whose docker-java client is rejected by current Docker Engines (API >= 1.44); test scope only. -->
+    <testcontainers.version>1.21.3</testcontainers.version>
   </properties>
 
   <dependencies>
@@ -51,6 +53,10 @@
       <artifactId>spring-boot-starter-cache</artifactId>
     </dependency>
     <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-mail</artifactId>
+    </dependency>
+    <dependency>
       <groupId>com.github.ben-manes.caffeine</groupId>
       <artifactId>caffeine</artifactId>
     </dependency>
@@ -78,6 +84,13 @@
       <artifactId>pdfbox</artifactId>
       <version>3.0.3</version>
     </dependency>
+    <!-- ESS Salary Slip: imported Salary_slip.jrxml/Salary_slip_YTD.jrxml templates (reports/salary-slip),
+         filled from an in-memory datasource mapped from the HRMS DB - never the legacy embedded Oracle SQL. -->
+    <dependency>
+      <groupId>net.sf.jasperreports</groupId>
+      <artifactId>jasperreports</artifactId>
+      <version>6.21.3</version>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
@@ -86,6 +99,11 @@
     <dependency>
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>postgresql</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -104,6 +122,10 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
           <argLine>-Duser.timezone=UTC</argLine>
+          <!-- Test JVM never sees the real SMTP credential: SmtpConfiguredCondition then selects LoggingEmailService, so tests cannot send mail. -->
+          <environmentVariables>
+            <HRMS_SMTP_PASSWORD></HRMS_SMTP_PASSWORD>
+          </environmentVariables>
         </configuration>
       </plugin>
     </plugins>

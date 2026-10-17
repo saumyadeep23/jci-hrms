@@ -18,8 +18,20 @@ public record PostIncumbencyResponse(
         String orderReference,
         boolean active,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String employeeName,
+        String postTitle,
+        String businessPostCode
 ) {
+    /** Pre-business-code shape, kept so existing callers and tests keep compiling. */
+    public PostIncumbencyResponse(
+            Long id, Long postId, String postCode, Long employeeId, String employeeCode,
+            AssignmentType assignmentType, LocalDate startDate, LocalDate endDate, String orderReference,
+            boolean active, Instant createdAt, Instant updatedAt) {
+        this(id, postId, postCode, employeeId, employeeCode, assignmentType, startDate, endDate,
+                orderReference, active, createdAt, updatedAt, null, null, null);
+    }
+
     public static PostIncumbencyResponse from(PostIncumbency incumbency) {
         return new PostIncumbencyResponse(
                 incumbency.getId(),
@@ -33,7 +45,10 @@ public record PostIncumbencyResponse(
                 incumbency.getOrderReference(),
                 incumbency.isActive(),
                 incumbency.getCreatedAt(),
-                incumbency.getUpdatedAt()
+                incumbency.getUpdatedAt(),
+                incumbency.getEmployee().getFullName(),
+                incumbency.getPost().getTitle(),
+                incumbency.getPost().getBusinessPostCode()
         );
     }
 }

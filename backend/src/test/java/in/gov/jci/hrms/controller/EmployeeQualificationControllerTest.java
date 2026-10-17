@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(EmployeeQualificationController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "HR_ADMIN")
 class EmployeeQualificationControllerTest {
 
@@ -43,6 +43,9 @@ class EmployeeQualificationControllerTest {
 
     @MockBean
     private EmployeeQualificationService qualificationService;
+
+    @MockBean
+    private in.gov.jci.hrms.service.PimsDomainLockGuard pimsDomainLockGuard;
 
     private QualificationRequest validRequest() {
         return new QualificationRequest(QualificationLevel.GRADUATION, "B.Tech", "Computer Science",

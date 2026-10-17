@@ -64,6 +64,10 @@ public class PostIncumbency implements Auditable {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    /** Traceability back to the POST-07 movement request that created this row. */
+    @Column(name = "movement_request_id")
+    private Long movementRequestId;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -145,6 +149,14 @@ public class PostIncumbency implements Auditable {
         this.active = active;
     }
 
+    public Long getMovementRequestId() {
+        return movementRequestId;
+    }
+
+    public void setMovementRequestId(Long movementRequestId) {
+        this.movementRequestId = movementRequestId;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -181,6 +193,7 @@ public class PostIncumbency implements Auditable {
         snapshot.put("endDate", endDate);
         snapshot.put("orderReference", orderReference);
         snapshot.put("active", active);
+        snapshot.put("movementRequestId", movementRequestId);
         snapshot.put("deletedAt", deletedAt);
         return snapshot;
     }

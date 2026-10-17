@@ -2,7 +2,9 @@ package in.gov.jci.hrms.controller;
 
 import in.gov.jci.hrms.dto.QualificationRequest;
 import in.gov.jci.hrms.dto.QualificationResponse;
+import in.gov.jci.hrms.entity.PimsVerificationDomain;
 import in.gov.jci.hrms.service.EmployeeQualificationService;
+import in.gov.jci.hrms.service.PimsDomainLockGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,42 +26,47 @@ import java.util.List;
 public class EmployeeQualificationController {
 
     private final EmployeeQualificationService qualificationService;
+    private final PimsDomainLockGuard lockGuard;
 
-    public EmployeeQualificationController(EmployeeQualificationService qualificationService) {
+    public EmployeeQualificationController(EmployeeQualificationService qualificationService, PimsDomainLockGuard lockGuard) {
         this.qualificationService = qualificationService;
+        this.lockGuard = lockGuard;
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('HR_ADMIN') or @employeeSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #employeeId)")
     public List<QualificationResponse> list(@PathVariable Long employeeId) {
         return qualificationService.listByEmployee(employeeId);
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize("@rbac.mayEditAnotherEmployeeRecord(authentication, #employeeId)")
     public ResponseEntity<QualificationResponse> create(@PathVariable Long employeeId,
                                                           @Valid @RequestBody QualificationRequest request) {
+        lockGuard.assertGenericEditAllowed(employeeId, PimsVerificationDomain.QUALIFICATION);
         QualificationResponse created = qualificationService.create(employeeId, request);
         return ResponseEntity.created(URI.create("/api/employees/" + employeeId + "/qualifications/" + created.id()))
                 .body(created);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize("@rbac.mayEditAnotherEmployeeRecord(authentication, #employeeId)")
     public QualificationResponse update(@PathVariable Long employeeId, @PathVariable Long id,
                                          @Valid @RequestBody QualificationRequest request) {
+        lockGuard.assertGenericEditAllowed(employeeId, PimsVerificationDomain.QUALIFICATION);
         return qualificationService.update(employeeId, id, request);
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize("@rbac.mayEditAnotherEmployeeRecord(authentication, #employeeId)")
     public ResponseEntity<Void> delete(@PathVariable Long employeeId, @PathVariable Long id) {
+        lockGuard.assertGenericEditAllowed(employeeId, PimsVerificationDomain.QUALIFICATION);
         qualificationService.delete(employeeId, id);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/verify")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize("@rbac.mayEditAnotherEmployeeRecord(authentication, #employeeId)")
     public QualificationResponse verify(@PathVariable Long employeeId, @PathVariable Long id,
                                          @RequestHeader(value = "X-Acting-User", required = false) String actingUser) {
         return qualificationService.verify(employeeId, id, actingUser);

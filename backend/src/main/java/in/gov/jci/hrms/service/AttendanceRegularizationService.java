@@ -46,31 +46,33 @@ import java.util.Set;
 @Transactional(readOnly = true)
 public class AttendanceRegularizationService {
 
-    private static final BigDecimal PENALTY_AMOUNT = new BigDecimal("0.5");
     /** ABSENT/HALF_DAY_ABSENT widened in alongside the original late/short-hours pair - same submit()/applyRegularization() flow handles a missing punch exactly as it handles a wrong one (both just need corrected in/out times and HoD sign-off). */
     private static final Set<AttendanceDetailStatus> REGULARIZABLE_STATUSES = Set.of(
             AttendanceDetailStatus.REQUIRES_REGULARIZATION, AttendanceDetailStatus.UNAUTHORIZED_LATE,
-            AttendanceDetailStatus.ABSENT, AttendanceDetailStatus.HALF_DAY_ABSENT);
+            AttendanceDetailStatus.ABSENT, AttendanceDetailStatus.HALF_DAY_ABSENT, AttendanceDetailStatus.MISSED_PUNCH);
 
     private final AttendanceRegularizationApplicationRepository regularizationRepository;
     private final DailyAttendanceRepository dailyAttendanceRepository;
-    private final LeaveBalanceRepository leaveBalanceRepository;
-    private final LeaveLedgerEntryRepository leaveLedgerEntryRepository;
     private final EmployeeRepository employeeRepository;
     private final SupervisorResolutionService supervisorResolutionService;
+    private final LatePenaltyReversalService latePenaltyReversalService;
+    private final AttendanceRecomputeService recomputeService;
+    private final AttendanceAuditService auditService;
 
     public AttendanceRegularizationService(AttendanceRegularizationApplicationRepository regularizationRepository,
                                             DailyAttendanceRepository dailyAttendanceRepository,
-                                            LeaveBalanceRepository leaveBalanceRepository,
-                                            LeaveLedgerEntryRepository leaveLedgerEntryRepository,
                                             EmployeeRepository employeeRepository,
-                                            SupervisorResolutionService supervisorResolutionService) {
+                                            SupervisorResolutionService supervisorResolutionService,
+                                            LatePenaltyReversalService latePenaltyReversalService,
+                                            AttendanceRecomputeService recomputeService,
+                                            AttendanceAuditService auditService) {
+        this.recomputeService = recomputeService;
+        this.auditService = auditService;
         this.regularizationRepository = regularizationRepository;
         this.dailyAttendanceRepository = dailyAttendanceRepository;
-        this.leaveBalanceRepository = leaveBalanceRepository;
-        this.leaveLedgerEntryRepository = leaveLedgerEntryRepository;
         this.employeeRepository = employeeRepository;
         this.supervisorResolutionService = supervisorResolutionService;
+        this.latePenaltyReversalService = latePenaltyReversalService;
     }
 
     /**
@@ -102,13 +104,19 @@ public class AttendanceRegularizationService {
                     "A regularization request for " + request.attendanceDate() + " is already pending approval");
         }
 
+        if (!request.correctedOutTime().isAfter(request.correctedInTime())) {
+            throw new BusinessRuleViolationException("CORRECTED_TIMES_INVALID: the corrected OUT time must be after the corrected IN time");
+        }
         AttendanceRegularizationApplication application = new AttendanceRegularizationApplication(
                 employee, request.attendanceDate(), dailyAttendance, request.reasonCode(), request.remarks(),
                 request.correctedInTime(), request.correctedOutTime());
         supervisorResolutionService.resolveSupervisor(employee.getId())
                 .ifPresent(resolution -> application.setDesignatedApprover(resolution.employee()));
-
-        return AttendanceRegularizationResponse.from(regularizationRepository.saveAndFlush(application));
+        AttendanceRegularizationApplication persisted = regularizationRepository.saveAndFlush(application);
+        auditService.record("REGULARIZATION_REQUESTED", callerEmployeeId, employee.getId(), request.attendanceDate(), "REGULARIZATION", String.valueOf(persisted.getId()), "PENDING", request.reasonCode().name());
+        // a PENDING regularization makes the day unresolved (it blocks finalisation until decided) - refresh the daily result
+        recomputeService.recomputeAfterCommit(employee.getId(), request.attendanceDate(), request.attendanceDate(), "REGULARIZATION_REQUESTED");
+        return AttendanceRegularizationResponse.from(persisted);
     }
 
     /**
@@ -123,6 +131,9 @@ public class AttendanceRegularizationService {
         AttendanceRegularizationApplication application = findOrThrow(id);
         Employee designatedApprover = application.getDesignatedApprover();
         boolean isDesignatedApprover = designatedApprover != null && designatedApprover.getId().equals(callerId);
+        if (designatedApprover != null && designatedApprover.getId().equals(application.getEmployee().getId())) {
+            throw new AccessDeniedException("SELF_APPROVAL_FORBIDDEN: an employee cannot decide their own regularization application");
+        }
         if (!isDesignatedApprover) {
             throw new AccessDeniedException("You are not the designated approver for regularization application " + id);
         }
@@ -138,6 +149,10 @@ public class AttendanceRegularizationService {
         }
         application.setApprovedAt(Instant.now());
         application.setApproverRemarks(decision.remarks());
+        auditService.record(application.getApprovalStatus() == ApprovalStatus.APPROVED ? "REGULARIZATION_APPROVED" : "REGULARIZATION_REJECTED", callerId,
+                application.getEmployee().getId(), application.getAttendanceDate(), "REGULARIZATION", String.valueOf(application.getId()), application.getApprovalStatus().name(), decision.remarks());
+        // the evidence decision changes the daily result (and, inside a finalised period, raises the canonical correction requirement)
+        recomputeService.recomputeAfterCommit(application.getEmployee().getId(), application.getAttendanceDate(), application.getAttendanceDate(), "REGULARIZATION");
         return AttendanceRegularizationResponse.from(application);
     }
 
@@ -161,35 +176,30 @@ public class AttendanceRegularizationService {
         dailyAttendance.setRegularized(true);
 
         if (dailyAttendance.isAutoPenaltyDebited()) {
-            refundPenalty(application.getEmployee(), dailyAttendance);
+            refundPenalty(application, dailyAttendance);
             dailyAttendance.setAutoPenaltyDebited(false);
         }
         dailyAttendanceRepository.saveAndFlush(dailyAttendance);
     }
 
-    /** Reverses the original AttendanceLeaveDeductionService debit: credits the same leave type's usedDays back (LWP has no LeaveBalance row, so only the ledger entry applies there) and writes an equal-and-opposite ledger entry. */
-    private void refundPenalty(Employee employee, DailyAttendance dailyAttendance) {
-        LeaveLedgerEntry originalDebit = leaveLedgerEntryRepository.findByRelatedDailyAttendanceId(dailyAttendance.getId())
-                .orElse(null);
-        if (originalDebit == null) {
+    /**
+     * Reverses the original AttendanceLeaveDeductionService debit through the ONE central, idempotent reversal (LatePenaltyReversalService): a linked, immutable
+     * +0.5 ledger entry carrying the approver, the attendance event and the before/after balance - the original debit is never touched. Nothing is posted when the
+     * penalty was already reversed (e.g. by an approved condonation) or never debited.
+     */
+    private void refundPenalty(AttendanceRegularizationApplication application, DailyAttendance dailyAttendance) {
+        LeaveLedgerEntry originalDebit = latePenaltyReversalService.originalDebitFor(dailyAttendance.getId());
+        if (originalDebit == null || latePenaltyReversalService.isReversed(originalDebit.getId())) {
             return;
         }
-
-        leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(
-                        employee.getId(), originalDebit.getLeaveType().getId(), dailyAttendance.getAttendanceDate().getYear())
-                .ifPresent(balance -> creditBack(balance));
-
-        LeaveLedgerEntry refund = new LeaveLedgerEntry(employee, originalDebit.getLeaveType(), dailyAttendance.getAttendanceDate(),
-                PENALTY_AMOUNT, "Refund of auto-debited " + PENALTY_AMOUNT + " " + originalDebit.getLeaveType().getCode()
-                        + " on regularization approval for " + dailyAttendance.getAttendanceDate(),
-                LeaveLedgerSource.ATTENDANCE_PENALTY_REFUND);
-        refund.setRelatedDailyAttendance(dailyAttendance);
-        leaveLedgerEntryRepository.saveAndFlush(refund);
-    }
-
-    private void creditBack(LeaveBalance balance) {
-        balance.setUsedDays(balance.getUsedDays().subtract(PENALTY_AMOUNT).max(BigDecimal.ZERO));
-        leaveBalanceRepository.saveAndFlush(balance);
+        if (originalDebit.getLeaveType() != null && "LWP".equalsIgnoreCase(originalDebit.getLeaveType().getCode())) {
+            // A Leave-ledger refund must never independently undo an LWP consequence that may already have affected salary: fail safely, no silent payroll rewrite.
+            throw new BusinessRuleViolationException("PAYROLL_CORRECTION_REQUIRED: the penalty of " + dailyAttendance.getAttendanceDate()
+                    + " fell to Leave Without Pay; approving this regularization would need a payroll correction, which is not done through the leave ledger");
+        }
+        Employee approver = application.getDesignatedApprover();
+        latePenaltyReversalService.reverse(originalDebit.getId(), LatePenaltyReversalService.Origin.REGULARIZATION, approver, approver, null,
+                "Attendance regularization application " + application.getId() + " approved for " + dailyAttendance.getAttendanceDate());
     }
 
     private AttendanceRegularizationApplication findOrThrow(Long id) {

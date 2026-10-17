@@ -1,0 +1,2 @@
+package in.gov.jci.hrms.service; import org.springframework.scheduling.annotation.Scheduled; import org.springframework.stereotype.Component;
+/** Daily IST-safe date evaluation is delegated to the service. */ @Component public class EsbAnnualVerificationScheduler {private final EsbAnnualVerificationService service;public EsbAnnualVerificationScheduler(EsbAnnualVerificationService s){service=s;}@Scheduled(cron="0 15 0 * * *",zone="Asia/Kolkata")public void closeExpiredWindows(){service.processExpiredVerificationWindows();}}

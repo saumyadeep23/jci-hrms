@@ -17,6 +17,18 @@ public class LeaveApplicationSecurity {
         this.leaveApplicationRepository = leaveApplicationRepository;
     }
 
+    private RbacSecurity rbac;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRbac(RbacSecurity value) { this.rbac = value; }
+
+    /** RBAC permission held over the applicant's OFFICE / REGION / HO / ALL_JCI scope (never a blanket role): the business-scope check for HR actions on another employee's application. */
+    public boolean hasPermissionForApplication(Authentication authentication, Long leaveApplicationId, String permissionCode) {
+        if (rbac == null) return false;
+        return leaveApplicationRepository.findById(leaveApplicationId)
+                .map(a -> rbac.hasPermissionInScope(authentication, permissionCode, a.getEmployee().getId()))
+                .orElse(false);
+    }
+
     public boolean isSelf(Authentication authentication, Long leaveApplicationId) {
         return matches(authentication, leaveApplicationId, LeaveApplication::getEmployee);
     }

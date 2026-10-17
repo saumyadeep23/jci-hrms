@@ -6,7 +6,8 @@ import in.gov.jci.hrms.dto.DeviceStatusUpdateRequest;
 import in.gov.jci.hrms.dto.RegisteredDeviceResponse;
 import in.gov.jci.hrms.entity.DeviceApprovalStatus;
 import in.gov.jci.hrms.entity.DeviceType;
-import in.gov.jci.hrms.security.SecurityConfig;
+import in.gov.jci.hrms.security.RbacSecurity;
+import in.gov.jci.hrms.service.DeviceRegistrationService;
 import in.gov.jci.hrms.service.RegisteredDeviceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,7 +17,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.support.WithAnonymousUser;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(RegisteredDeviceController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 class RegisteredDeviceControllerTest {
 
     @Autowired
@@ -45,18 +45,25 @@ class RegisteredDeviceControllerTest {
     @MockBean
     private RegisteredDeviceService registeredDeviceService;
 
+    @MockBean
+    private DeviceRegistrationService deviceRegistrationService;
+
+    @MockBean(name = "rbac")
+    private RbacSecurity rbac;
+
     private RegisteredDeviceResponse response() {
         return new RegisteredDeviceResponse(1L, 7L, "EMP-007", "Asha Rao", "Head Office", "Asha's Phone",
-                DeviceType.ANDROID_MOBILE, "device-uuid-123", "Android 14", DeviceApprovalStatus.PENDING_APPROVAL, null, null, Instant.now());
+                DeviceType.ANDROID_MOBILE, "device-uuid-123", "Android 14", DeviceApprovalStatus.PENDING_REVIEW,
+                true, null, null, null, null, null, null, null, false, null, null, Instant.now());
     }
 
     private DeviceRegistrationRequest validRequest() {
-        return new DeviceRegistrationRequest("Asha's Phone", DeviceType.ANDROID_MOBILE, "device-uuid-123", "Android 14");
+        return new DeviceRegistrationRequest("Asha's Phone", DeviceType.ANDROID_MOBILE, "device-uuid-123", "Android 14", null);
     }
 
     @Test
     void register_resolvesEmployeeIdFromJwtClaim_returns201() throws Exception {
-        when(registeredDeviceService.register(eq(7L), any(DeviceRegistrationRequest.class))).thenReturn(response());
+        when(deviceRegistrationService.register(eq(7L), any(DeviceRegistrationRequest.class))).thenReturn(response());
 
         mockMvc.perform(post("/api/v1/attendance/devices/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -64,7 +71,7 @@ class RegisteredDeviceControllerTest {
                         .with(jwt().jwt(builder -> builder.claim("employee_id", "7"))
                                 .authorities(new SimpleGrantedAuthority("ROLE_EMPLOYEE"))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("PENDING_APPROVAL"));
+                .andExpect(jsonPath("$.status").value("PENDING_REVIEW"));
     }
 
     @Test
@@ -97,25 +104,29 @@ class RegisteredDeviceControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "HR_ADMIN")
-    void listAll_asHrAdmin_returns200() throws Exception {
+    void listAll_withDeviceReviewViewPermission_returns200() throws Exception {
+        when(rbac.hasPermission(any(), eq("DEVICE_REVIEW_VIEW"))).thenReturn(true);
         when(registeredDeviceService.listAll()).thenReturn(List.of(response()));
 
-        mockMvc.perform(get("/api/v1/attendance/devices"))
+        mockMvc.perform(get("/api/v1/attendance/devices")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_HR_ADMIN"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].employeeCode").value("EMP-007"));
     }
 
     @Test
-    @WithMockUser(roles = "EMPLOYEE")
-    void listAll_asEmployee_returns403() throws Exception {
-        mockMvc.perform(get("/api/v1/attendance/devices"))
+    void listAll_withoutDeviceReviewViewPermission_returns403() throws Exception {
+        when(rbac.hasPermission(any(), eq("DEVICE_REVIEW_VIEW"))).thenReturn(false);
+
+        mockMvc.perform(get("/api/v1/attendance/devices")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_EMPLOYEE"))))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    void updateStatus_asHrAdmin_resolvesApproverFromJwtClaim_returns200() throws Exception {
-        DeviceStatusUpdateRequest request = new DeviceStatusUpdateRequest(DeviceApprovalStatus.APPROVED);
+    void updateStatus_withDeviceReviewApprovePermission_returns200() throws Exception {
+        DeviceStatusUpdateRequest request = new DeviceStatusUpdateRequest(DeviceApprovalStatus.APPROVED, null);
+        when(rbac.hasPermission(any(), eq("DEVICE_REVIEW_APPROVE"))).thenReturn(true);
         when(registeredDeviceService.updateStatus(eq(1L), any(DeviceStatusUpdateRequest.class), eq(2L))).thenReturn(response());
 
         mockMvc.perform(patch("/api/v1/attendance/devices/1/status")
@@ -127,13 +138,14 @@ class RegisteredDeviceControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "EMPLOYEE")
-    void updateStatus_asEmployee_returns403() throws Exception {
-        DeviceStatusUpdateRequest request = new DeviceStatusUpdateRequest(DeviceApprovalStatus.APPROVED);
+    void updateStatus_withoutDeviceReviewApprovePermission_returns403() throws Exception {
+        DeviceStatusUpdateRequest request = new DeviceStatusUpdateRequest(DeviceApprovalStatus.APPROVED, null);
+        when(rbac.hasPermission(any(), eq("DEVICE_REVIEW_APPROVE"))).thenReturn(false);
 
         mockMvc.perform(patch("/api/v1/attendance/devices/1/status")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_EMPLOYEE"))))
                 .andExpect(status().isForbidden());
     }
 }

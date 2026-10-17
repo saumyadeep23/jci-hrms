@@ -11,6 +11,11 @@ public record LeaveApplicationPreviewRequest(
         @NotNull Long leaveTypeId,
         @NotNull LocalDate startDate,
         @NotNull LocalDate endDate,
-        LeaveSession leaveSession
+        LeaveSession leaveSession,
+        /** Category-specific details (delivery date, ground, purpose ...) so the policy rules can be previewed. */
+        java.util.Map<String, Object> categoryDetails
 ) {
+    public LeaveApplicationPreviewRequest(Long employeeId, Long leaveTypeId, LocalDate startDate, LocalDate endDate, LeaveSession leaveSession) {
+        this(employeeId, leaveTypeId, startDate, endDate, leaveSession, null);
+    }
 }

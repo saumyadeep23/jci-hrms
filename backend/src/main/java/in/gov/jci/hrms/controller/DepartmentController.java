@@ -30,7 +30,7 @@ import java.net.URI;
  */
 @RestController
 @RequestMapping({"/api/departments", "/api/v1/admin/masters/departments", "/api/v1/departments"})
-@PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
 public class DepartmentController {
 
     private final DepartmentService departmentService;

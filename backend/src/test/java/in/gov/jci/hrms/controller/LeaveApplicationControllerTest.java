@@ -13,8 +13,10 @@ import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.repository.LeaveApplicationRepository;
 import in.gov.jci.hrms.security.AttendanceAggregationSecurity;
 import in.gov.jci.hrms.security.LeaveApplicationSecurity;
+import in.gov.jci.hrms.security.RbacSecurity;
 import in.gov.jci.hrms.security.SecurityConfig;
 import in.gov.jci.hrms.service.LeaveApplicationService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -33,6 +35,8 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -59,6 +63,26 @@ class LeaveApplicationControllerTest {
     @MockBean
     private LeaveApplicationRepository leaveApplicationRepository;
 
+    @MockBean
+    private in.gov.jci.hrms.repository.StationLeaveRequestRepository stationLeaveRequestRepository;
+
+    @MockBean
+    private in.gov.jci.hrms.service.CommutedLeaveLifecycleService commutedLeaveLifecycleService;
+
+    @MockBean
+    private in.gov.jci.hrms.security.CookieBearerTokenResolver cookieBearerTokenResolver;
+
+    @MockBean(name = "rbac")
+    private RbacSecurity rbacSecurity;
+
+    @MockBean(name = "leaveSec")
+    private LeaveApplicationSecurity leaveApplicationSecurity;
+
+    @BeforeEach
+    void allowDbBackedPermissionChecksUnlessTheTestOverridesThem() {
+        when(rbacSecurity.hasPermission(any(), anyString())).thenReturn(true);
+    }
+
     private LeaveApplicationRequest validRequest() {
         return new LeaveApplicationRequest(1L, 2L, LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 12),
                 new BigDecimal("3.0"), "Family event", null);
@@ -68,8 +92,11 @@ class LeaveApplicationControllerTest {
         Instant now = Instant.now();
         return new LeaveApplicationResponse(1L, 1L, "EMP-001", 2L, "EL",
                 LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 12), new BigDecimal("3.0"), "Family event",
-                status, in.gov.jci.hrms.entity.LeaveSession.FULL_DAY, null, null, null, null, null, null, null, null,
-                null, null, null, null, now, now);
+                status, in.gov.jci.hrms.entity.LeaveSession.FULL_DAY, null, null, null, null,
+                in.gov.jci.hrms.entity.LeaveWorkflowStage.DRAFT, null, null, null, null, null, null, null,
+                false, null, null, null, null,
+                null, null, null, null, null, null,
+                now, now);
     }
 
     @Test
@@ -155,6 +182,7 @@ class LeaveApplicationControllerTest {
         in.gov.jci.hrms.entity.LeaveApplication application = new in.gov.jci.hrms.entity.LeaveApplication(
                 employee, leaveType, LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 12), new BigDecimal("3.0"), "Family event");
         when(leaveApplicationRepository.findById(1L)).thenReturn(Optional.of(application));
+        when(leaveApplicationSecurity.isSelf(any(), eq(1L))).thenReturn(true);
         when(leaveApplicationService.update(org.mockito.ArgumentMatchers.eq(1L), any(LeaveApplicationRequest.class)))
                 .thenReturn(responseWithStatus(LeaveApplicationStatus.DRAFT));
 
@@ -208,7 +236,8 @@ class LeaveApplicationControllerTest {
 
     @Test
     void approve_returns200WithApprovedStatus() throws Exception {
-        when(leaveApplicationService.approve(1L)).thenReturn(responseWithStatus(LeaveApplicationStatus.APPROVED));
+        when(leaveApplicationSecurity.isCurrentAssignee(any(), eq(1L))).thenReturn(true);
+        when(leaveApplicationService.sanction(1L, null, null)).thenReturn(responseWithStatus(LeaveApplicationStatus.APPROVED));
 
         mockMvc.perform(post("/api/leave-applications/1/approve"))
                 .andExpect(status().isOk())
@@ -217,7 +246,8 @@ class LeaveApplicationControllerTest {
 
     @Test
     void approve_whenNotPendingApproval_returns400() throws Exception {
-        when(leaveApplicationService.approve(1L))
+        when(leaveApplicationSecurity.isCurrentAssignee(any(), eq(1L))).thenReturn(true);
+        when(leaveApplicationService.sanction(1L, null, null))
                 .thenThrow(new BusinessRuleViolationException("Leave Application 1 must be PENDING_APPROVAL but is DRAFT"));
 
         mockMvc.perform(post("/api/leave-applications/1/approve"))
@@ -226,15 +256,20 @@ class LeaveApplicationControllerTest {
 
     @Test
     void reject_returns200WithRejectedStatus() throws Exception {
-        when(leaveApplicationService.reject(1L)).thenReturn(responseWithStatus(LeaveApplicationStatus.REJECTED));
+        when(leaveApplicationSecurity.isCurrentAssignee(any(), eq(1L))).thenReturn(true);
+        when(leaveApplicationService.rejectWithRemarks(1L, "Operational requirement", null))
+                .thenReturn(responseWithStatus(LeaveApplicationStatus.REJECTED));
 
-        mockMvc.perform(post("/api/leave-applications/1/reject"))
+        mockMvc.perform(post("/api/leave-applications/1/reject")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"remarks\":\"Operational requirement\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"));
     }
 
     @Test
     void cancel_returns200WithCancelledStatus() throws Exception {
+        when(leaveApplicationSecurity.isSelf(any(), eq(1L))).thenReturn(true);
         when(leaveApplicationService.cancel(1L)).thenReturn(responseWithStatus(LeaveApplicationStatus.CANCELLED));
 
         mockMvc.perform(post("/api/leave-applications/1/cancel"))
@@ -244,6 +279,7 @@ class LeaveApplicationControllerTest {
 
     @Test
     void cancel_whenAlreadyApproved_returns400() throws Exception {
+        when(leaveApplicationSecurity.isSelf(any(), eq(1L))).thenReturn(true);
         when(leaveApplicationService.cancel(1L))
                 .thenThrow(new BusinessRuleViolationException("Leave Application 1 cannot be cancelled from status APPROVED"));
 
@@ -310,6 +346,7 @@ class LeaveApplicationControllerTest {
         in.gov.jci.hrms.entity.LeaveApplication application = new in.gov.jci.hrms.entity.LeaveApplication(
                 employee, leaveType, LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 12), new BigDecimal("3.0"), "Family event");
         when(leaveApplicationRepository.findById(1L)).thenReturn(Optional.of(application));
+        when(leaveApplicationSecurity.isSelf(any(), eq(1L))).thenReturn(true);
         when(leaveApplicationService.cancel(1L)).thenReturn(responseWithStatus(LeaveApplicationStatus.CANCELLED));
 
         mockMvc.perform(post("/api/leave-applications/1/cancel")
@@ -330,6 +367,7 @@ class LeaveApplicationControllerTest {
         in.gov.jci.hrms.entity.LeaveApplication application = new in.gov.jci.hrms.entity.LeaveApplication(
                 employee, leaveType, LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 12), new BigDecimal("3.0"), "Family event");
         when(leaveApplicationRepository.findById(1L)).thenReturn(Optional.of(application));
+        when(leaveApplicationSecurity.isSelf(any(), eq(1L))).thenReturn(false);
 
         mockMvc.perform(post("/api/leave-applications/1/cancel")
                         .with(jwt().jwt(builder -> builder.claim("employee_id", "10"))

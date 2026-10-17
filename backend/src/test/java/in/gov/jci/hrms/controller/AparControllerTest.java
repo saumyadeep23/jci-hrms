@@ -20,6 +20,7 @@ import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.repository.EmployeeAparRepository;
 import in.gov.jci.hrms.security.AparSecurity;
 import in.gov.jci.hrms.security.SecurityConfig;
+import in.gov.jci.hrms.service.AparAuthorityDefaultsService;
 import in.gov.jci.hrms.service.AparService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AparController.class)
-@Import({SecurityConfig.class, AparSecurity.class})
+@Import({WebMvcSecuritySliceConfig.class, AparSecurity.class})
 @WithMockUser(roles = "HR_ADMIN")
 class AparControllerTest {
 
@@ -59,6 +60,9 @@ class AparControllerTest {
 
     @MockBean
     private AparService aparService;
+
+    @MockBean
+    private AparAuthorityDefaultsService aparAuthorityDefaultsService;
 
     @MockBean
     private EmployeeAparRepository employeeAparRepository;
@@ -86,7 +90,7 @@ class AparControllerTest {
 
     @Test
     void initiate_withValidRequest_returns201WithDraftStatus() throws Exception {
-        EmployeeAparRequest request = new EmployeeAparRequest(2L, 3L, 4L, 5L, 6L);
+        EmployeeAparRequest request = new EmployeeAparRequest(2L, 3L, 4L, 5L, 6L, null);
         when(aparService.initiate(any(EmployeeAparRequest.class))).thenReturn(responseWithStatus(EmployeeAparStatus.DRAFT));
 
         mockMvc.perform(post("/api/apar")
@@ -99,7 +103,7 @@ class AparControllerTest {
 
     @Test
     void initiate_withMissingRequiredFields_returns400() throws Exception {
-        EmployeeAparRequest invalid = new EmployeeAparRequest(null, null, null, null, null);
+        EmployeeAparRequest invalid = new EmployeeAparRequest(null, null, null, null, null, null);
 
         mockMvc.perform(post("/api/apar")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -109,13 +113,38 @@ class AparControllerTest {
 
     @Test
     void initiate_whenEmployeeMissing_returns404() throws Exception {
-        EmployeeAparRequest request = new EmployeeAparRequest(2L, 3L, 4L, 5L, 6L);
+        EmployeeAparRequest request = new EmployeeAparRequest(2L, 3L, 4L, 5L, 6L, null);
         when(aparService.initiate(any(EmployeeAparRequest.class))).thenThrow(new EmployeeNotFoundException(3L));
 
         mockMvc.perform(post("/api/apar")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void initiationDefaults_withHrAdmin_returns200WithSuggestions() throws Exception {
+        var defaults = new in.gov.jci.hrms.service.AparAuthorityDefaultsService.AparInitiationDefaults(
+                2L,
+                new in.gov.jci.hrms.service.AparAuthorityDefaultsService.OfficerSuggestion(3L, "EMP-003", "Reporting Officer", "POST_HIERARCHY", "Resolved."),
+                new in.gov.jci.hrms.service.AparAuthorityDefaultsService.OfficerSuggestion(4L, "EMP-004", "Reviewing Officer", "POST_HIERARCHY", "Resolved."),
+                new in.gov.jci.hrms.service.AparAuthorityDefaultsService.OfficerSuggestion(null, null, null, "NO_AUTHORITY_CONFIGURED", "No effective HOD configuration."));
+        when(aparAuthorityDefaultsService.suggestDefaults(org.mockito.ArgumentMatchers.eq(2L), any())).thenReturn(defaults);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/apar/initiation-defaults")
+                        .param("employeeId", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reportingOfficer.employeeId").value(3))
+                .andExpect(jsonPath("$.acceptingAuthority.employeeId").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.acceptingAuthority.reasonCode").value("NO_AUTHORITY_CONFIGURED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EMPLOYEE")
+    void initiationDefaults_withoutHrAdmin_returns403() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/apar/initiation-defaults")
+                        .param("employeeId", "2"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -200,7 +229,7 @@ class AparControllerTest {
     void initiate_withoutAuthentication_returns401() throws Exception {
         mockMvc.perform(post("/api/apar")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new EmployeeAparRequest(2L, 3L, 4L, 5L, 6L))))
+                        .content(objectMapper.writeValueAsString(new EmployeeAparRequest(2L, 3L, 4L, 5L, 6L, null))))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -209,7 +238,7 @@ class AparControllerTest {
     void initiate_withWrongRole_returns403() throws Exception {
         mockMvc.perform(post("/api/apar")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new EmployeeAparRequest(2L, 3L, 4L, 5L, 6L))))
+                        .content(objectMapper.writeValueAsString(new EmployeeAparRequest(2L, 3L, 4L, 5L, 6L, null))))
                 .andExpect(status().isForbidden());
     }
 

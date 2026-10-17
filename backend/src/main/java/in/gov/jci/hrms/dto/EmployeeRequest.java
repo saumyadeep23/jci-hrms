@@ -6,6 +6,8 @@ import in.gov.jci.hrms.entity.Gender;
 import in.gov.jci.hrms.entity.MaritalStatus;
 import in.gov.jci.hrms.entity.Salutation;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Past;
@@ -15,7 +17,7 @@ import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 
 /**
- * PIMS_SPEC.md Step 1 (Personal & Bio-Data). employeeCode is never
+ * PIMS_SPEC.md Step 1 (Personal Details). employeeCode is never
  * client-supplied - EmployeeCodeGeneratorService allocates it. cpfAcNo
  * (the employee's real Contributory Provident Fund account number) IS
  * client-supplied, same as panNumber - see V56 migration for why this is
@@ -28,9 +30,12 @@ import java.time.LocalDate;
  */
 public record EmployeeRequest(
         @NotNull Salutation salutation,
+        /** Mandatory. The letters-only / single-space rule and trimming live in PersonNameRules (service layer), because on edit only changed parts are held to it. */
         @NotBlank @Size(max = 100) String firstName,
+        /** Optional. */
         @Size(max = 100) String middleName,
-        @NotBlank @Size(max = 100) String lastName,
+        /** Optional (V146). */
+        @Size(max = 100) String lastName,
         @NotNull Gender gender,
         @NotNull @Past LocalDate dateOfBirth,
         @NotNull MaritalStatus maritalStatus,
@@ -57,9 +62,10 @@ public record EmployeeRequest(
         boolean geofenceExempted,
         /**
          * Optional Sanctioned Post (post_master) assignment - null means
-         * "no change to the employee's current post assignment" on create,
-         * and "release the currently held post with no replacement" on
-         * update. See EmployeeService.syncPostAssignment: assigning a post
+         * "no change to the employee's current post assignment" when absent
+         * on create. Generic update never changes a post assignment; that is
+         * owned by its dedicated workflow. See EmployeeService.syncPostAssignment:
+         * assigning a post
          * overrides departmentId/designationId/roId to match the post's own
          * values, since the post - not free-text fields - is authoritative
          * once assigned.
@@ -78,6 +84,20 @@ public record EmployeeRequest(
          */
         Boolean isEpsHigherPensionEligible,
         /** NPS Permanent Retirement Account Number (12 digits) - only meaningful when isNpsEligible. */
-        @Pattern(regexp = "^[0-9]{12}$") String pranNumber
+        @Pattern(regexp = "^[0-9]{12}$") String pranNumber,
+        /**
+         * PIMS Personal Particulars enhancement (V126). religionId/motherLanguageId
+         * reference the controlled ReligionMaster/LanguageMaster; there is
+         * deliberately no isMinority/minorityClassification field here - see
+         * EmployeeResponse for the derived, read-only value. serviceBookNumber
+         * is editable only through this HR_ADMIN-only request (no ESS
+         * self-edit path exists for Employee fields at all).
+         */
+        Long religionId,
+        @Min(0) Integer heightFeet,
+        @Min(0) @Max(11) Integer heightInches,
+        Integer serviceBookNumber,
+        Long motherLanguageId,
+        @Size(max = 255) String personalMarkOfIdentification
 ) {
 }

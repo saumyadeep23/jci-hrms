@@ -26,9 +26,13 @@ import type {
   LeaveEncashmentRequest,
   LeaveEncashmentResponse,
   LeaveEntitlementBalanceResponse,
+  LeaveBalanceResponse,
+  WithdrawEncashmentRequest,
 } from '../../types/api'
 
 const MIN_IN_SERVICE_DAYS = 15
+/** CONFIRMED JCI rule (E3): maximum encashable per request is 50% of the authoritative available EL balance - mirrors LeaveEncashmentService.MAXIMUM_ENCASHMENT_FRACTION. UX guard only; the backend is authoritative. */
+const MAX_ENCASHMENT_FRACTION = 0.5
 
 function formatInr(value: number | null): string {
   return value != null ? `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'
@@ -210,12 +214,8 @@ function AdminReviewRow({
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <SecondaryButton onClick={onViewLedger}>View Ledger</SecondaryButton>
-          <SecondaryButton onClick={onReject} disabled={actionPending}>
-            Reject
-          </SecondaryButton>
-          <PrimaryButton onClick={onApprove} disabled={actionPending}>
-            Approve
-          </PrimaryButton>
+          <SecondaryButton onClick={onReject} disabled={actionPending}>Reject</SecondaryButton>
+          <PrimaryButton onClick={onApprove} disabled={actionPending}>Concur</PrimaryButton>
         </div>
       </div>
     </div>
@@ -234,12 +234,14 @@ function FinanceReviewRow({
   onReject,
   onViewLedger,
   actionPending,
+  canDecide,
 }: {
   app: LeaveEncashmentResponse
   onApprove: () => void
   onReject: () => void
   onViewLedger: () => void
   actionPending: boolean
+  canDecide: boolean
 }) {
   const hasEmoluments = app.currentBasicPay != null && app.daRateApplied != null
   const daAmount = hasEmoluments ? (app.currentBasicPay! * app.daRateApplied!) / 100 : null
@@ -257,12 +259,10 @@ function FinanceReviewRow({
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <SecondaryButton onClick={onViewLedger}>View Ledger</SecondaryButton>
-          <SecondaryButton onClick={onReject} disabled={actionPending}>
-            Reject
-          </SecondaryButton>
-          <PrimaryButton onClick={onApprove} disabled={actionPending}>
-            Approve
-          </PrimaryButton>
+          {canDecide && <>
+            <SecondaryButton onClick={onReject} disabled={actionPending}>Reject</SecondaryButton>
+            <PrimaryButton onClick={onApprove} disabled={actionPending}>Concur</PrimaryButton>
+          </>}
         </div>
       </div>
 
@@ -307,6 +307,28 @@ function FinanceReviewRow({
 
 type EncashmentTab = 'claims' | 'history'
 
+function FinanceSanctionModal({ app, isPending, onClose, onConfirm }: { app: LeaveEncashmentResponse; isPending: boolean; onClose: () => void; onConfirm: (gross: number, tds: number, route: 'PAYROLL' | 'SUPPLEMENTARY_BILL', year?: number, month?: number, remarks?: string) => void }) {
+  const [gross, setGross] = useState(String(app.grossAmount ?? ''))
+  const [tds, setTds] = useState('0')
+  const [route, setRoute] = useState<'PAYROLL' | 'SUPPLEMENTARY_BILL'>('PAYROLL')
+  const payrollDefault = new Date()
+  if (payrollDefault.getDate() > 25) payrollDefault.setMonth(payrollDefault.getMonth() + 1)
+  const [year, setYear] = useState(payrollDefault.getFullYear()); const [month, setMonth] = useState(payrollDefault.getMonth() + 1)
+  const [remarks, setRemarks] = useState('')
+  const net = Math.round(Math.max(0, Number(gross || 0) - Number(tds || 0)))
+  return <Modal title={`Finance concurrence · ELE-${app.id}`} onClose={onClose}>
+    <div className="space-y-3 text-sm">
+      <p className="text-slate-600">System calculated amount may be revised with an audit remark. Record TDS before concurrence.</p>
+      <div className="grid grid-cols-2 gap-3"><label>Sanctioned gross<input className="mt-1 w-full rounded border p-2" type="number" min="0" value={gross} onChange={e => setGross(e.target.value)} /></label><label>TDS deduction<input className="mt-1 w-full rounded border p-2" type="number" min="0" value={tds} onChange={e => setTds(e.target.value)} /></label></div>
+      <p className="font-semibold">Net payment: {formatInr(net)}</p>
+      <label>Payment route<select className="mt-1 w-full rounded border p-2" value={route} onChange={e => setRoute(e.target.value as 'PAYROLL' | 'SUPPLEMENTARY_BILL')}><option value="PAYROLL">Selected monthly payroll</option><option value="SUPPLEMENTARY_BILL">Supplementary bill payment</option></select></label>
+      {route === 'PAYROLL' && <div className="grid grid-cols-2 gap-3"><label>Payroll month<input className="mt-1 w-full rounded border p-2" type="number" min="1" max="12" value={month} onChange={e => setMonth(Number(e.target.value))} /></label><label>Payroll year<input className="mt-1 w-full rounded border p-2" type="number" value={year} onChange={e => setYear(Number(e.target.value))} /></label></div>}
+      <label>Concurrence remarks<textarea className="mt-1 w-full rounded border p-2" value={remarks} onChange={e => setRemarks(e.target.value)} /></label>
+      <div className="flex justify-end gap-2"><SecondaryButton onClick={onClose}>Cancel</SecondaryButton><PrimaryButton disabled={isPending || Number(gross) <= 0 || Number(tds) < 0 || Number(tds) > Number(gross)} onClick={() => onConfirm(Number(gross), Number(tds), route, route === 'PAYROLL' ? year : undefined, route === 'PAYROLL' ? month : undefined, remarks)}>Concur</PrimaryButton></div>
+    </div>
+  </Modal>
+}
+
 /** ALMS Phase 3, Section 3. */
 export function LeaveEncashmentPage() {
   const { employeeId, hasRole } = useAuth()
@@ -321,7 +343,16 @@ export function LeaveEncashmentPage() {
       (await apiClient.get<LeaveEntitlementBalanceResponse[]>('/v1/leave-entitlement-balance/mine')).data,
   })
   const el = entitlementQuery.data?.find((b) => b.leaveTypeCode === 'EL')
-  const encashableAvailable = el?.encashableAvailable ?? 0
+  // UNIFIED_ACTIVE: encashment draws on the ONE statutory EL pool (the same pool physical leave uses); there is no separate "encashable EL" balance and no residual
+  // reserve - resulting EL is simply the pre-encashment balance minus the days encashed. LEGACY accounts keep the older encashable balance.
+  const poolQuery = useQuery({
+    queryKey: ['leave-balances-mine', new Date().getFullYear()],
+    queryFn: async () => (await apiClient.get<LeaveBalanceResponse[]>('/leave-balances/mine', { params: { year: new Date().getFullYear() } })).data,
+  })
+  const elPool = poolQuery.data?.find((b) => b.leaveTypeCode === 'EL')
+  const unifiedEl = elPool?.authorityState === 'UNIFIED_ACTIVE'
+  const reconciling = elPool?.authorityState === 'RECONCILIATION_REQUIRED'
+  const encashableAvailable = unifiedEl ? Number(elPool!.unifiedAvailableDays ?? elPool!.availableDays) : (el?.availableBalance ?? 0)
 
   const myApplicationsQuery = useQuery({
     queryKey: ['leave-encashment-mine'],
@@ -337,8 +368,10 @@ export function LeaveEncashmentPage() {
       a.encashmentType === 'IN_SERVICE_EL' &&
       a.hrApprovalStatus !== 'REJECTED' &&
       a.financeApprovalStatus !== 'REJECTED' &&
+      a.withdrawnAt == null &&
       new Date(a.applicationDate).getFullYear() === currentYear,
   )
+  const maximumEncashable = encashableAvailable * MAX_ENCASHMENT_FRACTION
 
   const applyMutation = useMutation({
     mutationFn: async () => {
@@ -356,23 +389,41 @@ export function LeaveEncashmentPage() {
     employeeId !== null &&
     Number(elDays) >= MIN_IN_SERVICE_DAYS &&
     Number(elDays) <= encashableAvailable &&
+    Number(elDays) <= maximumEncashable &&
     encashableAvailable >= MIN_IN_SERVICE_DAYS &&
+    maximumEncashable >= MIN_IN_SERVICE_DAYS &&
+    !reconciling &&
     !activeClaimThisYear &&
     !applyMutation.isPending
 
+  const withdrawMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const payload: WithdrawEncashmentRequest = { reason: 'Withdrawn by employee' }
+      return (await apiClient.patch<LeaveEncashmentResponse>(`/v1/self-service/leave/encashment/${id}/withdraw`, payload)).data
+    },
+    onSuccess: () => {
+      show({ tone: 'success', message: 'Claim withdrawn.' })
+      queryClient.invalidateQueries({ queryKey: ['leave-encashment-mine'] })
+      queryClient.invalidateQueries({ queryKey: ['leave-entitlement-balance-mine'] })
+      queryClient.invalidateQueries({ queryKey: ['leave-balances-mine'] })
+    },
+  })
+
   // ---- Admin review (HR Gate 1 / Finance Gate 2) ----
   const isHrAdmin = hasRole('HR_ADMIN', 'SUPER_ADMIN')
-  const isFinanceAdmin = hasRole('FINANCE_ADMIN', 'SUPER_ADMIN')
+  const isFinanceReviewer = hasRole('FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB', 'SUPER_ADMIN')
+  const isFinanceAdmin = hasRole('FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'SUPER_ADMIN')
   const [tab, setTab] = useState<EncashmentTab>('claims')
   const adminListQuery = useQuery({
     queryKey: ['leave-encashment-admin-list'],
     queryFn: async () => (await apiClient.get<LeaveEncashmentResponse[]>('/v1/admin/leave/encashment')).data,
-    enabled: isHrAdmin || isFinanceAdmin,
+    enabled: isHrAdmin || isFinanceReviewer,
   })
 
   const [ledgerTarget, setLedgerTarget] = useState<{ employeeId: number; label: string } | null>(null)
   const [rejectTarget, setRejectTarget] = useState<{ id: number; gate: Gate } | null>(null)
   const [memoTarget, setMemoTarget] = useState<SanctionMemoData | null>(null)
+  const [sanctionTarget, setSanctionTarget] = useState<LeaveEncashmentResponse | null>(null)
 
   function toMemoData(app: LeaveEncashmentResponse): SanctionMemoData {
     return {
@@ -391,26 +442,32 @@ export function LeaveEncashmentPage() {
   }
 
   const hrApproveMutation = useMutation({
-    mutationFn: async ({ id, approve, remarks }: { id: number; approve: boolean; remarks?: string }) => {
-      const payload: EncashmentGateDecisionRequest = { approve, remarks: remarks ?? null }
+    mutationFn: async ({ id, approve, remarks, sanctionedGrossAmount, tdsAmount, paymentRoute, payrollYear, payrollMonth }: { id: number; approve: boolean; remarks?: string; sanctionedGrossAmount?: number; tdsAmount?: number; paymentRoute?: 'PAYROLL' | 'SUPPLEMENTARY_BILL'; payrollYear?: number; payrollMonth?: number }) => {
+      const payload: EncashmentGateDecisionRequest = { approve, remarks: remarks ?? null, sanctionedGrossAmount, tdsAmount, paymentRoute, payrollYear, payrollMonth }
       return (await apiClient.patch(`/v1/admin/leave/encashment/${id}/hr-approve`, payload)).data
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leave-encashment-admin-list'] })
       queryClient.invalidateQueries({ queryKey: ['leave-encashment-mine'] })
       setRejectTarget(null)
+      setSanctionTarget(null)
     },
   })
 
   const financeApproveMutation = useMutation({
-    mutationFn: async ({ id, approve, remarks }: { id: number; approve: boolean; remarks?: string }) => {
-      const payload: EncashmentGateDecisionRequest = { approve, remarks: remarks ?? null }
+    mutationFn: async ({ id, approve, remarks, sanctionedGrossAmount, tdsAmount, paymentRoute, payrollYear, payrollMonth }: { id: number; approve: boolean; remarks?: string; sanctionedGrossAmount?: number; tdsAmount?: number; paymentRoute?: 'PAYROLL' | 'SUPPLEMENTARY_BILL'; payrollYear?: number; payrollMonth?: number }) => {
+      const payload: EncashmentGateDecisionRequest = { approve, remarks: remarks ?? null, sanctionedGrossAmount, tdsAmount, paymentRoute, payrollYear, payrollMonth }
       return (await apiClient.patch(`/v1/admin/leave/encashment/${id}/finance-approve`, payload)).data
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leave-encashment-admin-list'] })
       queryClient.invalidateQueries({ queryKey: ['leave-encashment-mine'] })
+      queryClient.invalidateQueries({ queryKey: ['leave-encashment-history'] })
+      queryClient.invalidateQueries({ queryKey: ['leave-entitlement-balance-mine'] })
+      queryClient.invalidateQueries({ queryKey: ['leave-balances-mine'] })
       setRejectTarget(null)
+      setSanctionTarget(null)
+      show({ tone: 'success', message: 'Finance concurrence recorded. The EL encashment has been routed for payment.' })
     },
   })
 
@@ -428,9 +485,9 @@ export function LeaveEncashmentPage() {
 
   return (
     <div>
-      <PageHeader title="In-Service EL Encashment" description="Encash Earned Leave against your encashable balance" />
+      <PageHeader title="In-Service EL Encashment" description="Encash Earned Leave (minimum 15 days per request) from your Earned Leave balance" />
 
-      {(isHrAdmin || isFinanceAdmin) && (
+      {(isHrAdmin || isFinanceReviewer) && (
         <div className="mb-4 flex gap-2">
           <button
             type="button"
@@ -456,12 +513,15 @@ export function LeaveEncashmentPage() {
       <Card className="mb-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs text-slate-400">Available Encashable EL</p>
+            <p className="text-xs text-slate-400">{unifiedEl ? 'Available Earned Leave (single statutory pool)' : 'Current EL Balance'}</p>
             <p className="text-2xl font-semibold text-slate-800">{entitlementQuery.isLoading ? '···' : encashableAvailable.toFixed(2)}</p>
           </div>
-          <p className="max-w-sm text-xs text-slate-500">
-            In-service encashment requires a minimum claim of {MIN_IN_SERVICE_DAYS.toFixed(1)} days against your encashable balance.
-          </p>
+          <div className="max-w-sm text-right">
+            <p className="text-xs text-slate-500">
+              Minimum {MIN_IN_SERVICE_DAYS.toFixed(0)} days, maximum 50% of your available balance per request.{unifiedEl ? ' No further reserve is held back beyond that cap: after approval your Earned Leave is your current balance minus the days encashed.' : ''}
+            </p>
+            <p className="mt-0.5 text-xs font-medium text-slate-600">Maximum encashable now: {maximumEncashable.toFixed(2)} days</p>
+          </div>
         </div>
       </Card>
 
@@ -484,12 +544,13 @@ export function LeaveEncashmentPage() {
           }}
         >
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">EL Days to Encash</label>
+            <label htmlFor="encash-el-days" className="mb-1 block text-xs font-medium text-slate-600">EL Days to Encash</label>
             <input
               type="number"
+              id="encash-el-days"
               min={MIN_IN_SERVICE_DAYS}
               step={0.5}
-              max={encashableAvailable}
+              max={Math.min(encashableAvailable, maximumEncashable)}
               value={elDays}
               onChange={(e) => setElDays(e.target.value)}
               disabled={Boolean(activeClaimThisYear)}
@@ -500,10 +561,18 @@ export function LeaveEncashmentPage() {
             Submit Claim
           </PrimaryButton>
         </form>
+        {!activeClaimThisYear && encashableAvailable >= MIN_IN_SERVICE_DAYS && maximumEncashable < MIN_IN_SERVICE_DAYS && (
+          <p className="mt-2 text-xs font-medium text-amber-600">
+            50% of your available balance ({maximumEncashable.toFixed(2)} days) is below the {MIN_IN_SERVICE_DAYS.toFixed(1)}-day minimum - submission is disabled.
+          </p>
+        )}
         {!activeClaimThisYear && encashableAvailable < MIN_IN_SERVICE_DAYS && (
           <p className="mt-2 text-xs font-medium text-amber-600">
             Your encashable balance ({encashableAvailable.toFixed(2)}) is below the {MIN_IN_SERVICE_DAYS.toFixed(1)}-day minimum - submission is disabled.
           </p>
+        )}
+        {reconciling && (
+          <p className="mt-2 text-xs font-medium text-amber-600">Your Earned Leave account is awaiting statutory reconciliation, so encashment is unavailable until HR completes it.</p>
         )}
         {applyMutation.isError && <div className="mt-2"><ErrorState message={describeApiError(applyMutation.error, 'Could not submit the claim.')} /></div>}
       </Card>
@@ -513,35 +582,49 @@ export function LeaveEncashmentPage() {
         {myApplicationsQuery.isLoading && <LoadingState />}
         {myApplicationsQuery.data && myApplicationsQuery.data.length === 0 && <EmptyState message="No encashment claims yet." />}
         <div className="space-y-4">
-          {myApplicationsQuery.data?.map((app) => (
+          {myApplicationsQuery.data?.map((app) => {
+            const withdrawable = app.withdrawnAt == null && app.hrApprovalStatus === 'PENDING' && app.financeApprovalStatus === 'PENDING'
+            return (
             <div key={app.id}>
               <div className="rounded-md border border-slate-200 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm font-medium text-slate-700">
                     #{app.id} · {app.elDaysClaimed.toFixed(2)} days · {app.encashmentType.replace(/_/g, ' ')}
                   </p>
-                  <Stepper app={app} />
+                  {app.withdrawnAt ? <Badge tone="neutral">Withdrawn</Badge> : <Stepper app={app} />}
                 </div>
+                {app.withdrawnAt && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Withdrawn on {formatDate(app.withdrawnAt, 'dd-MM-yyyy hh:mm a')}
+                    {app.withdrawalReason ? ` - ${app.withdrawalReason}` : ''}
+                  </p>
+                )}
                 <FinancialPill app={app} />
                 {app.payrollEligible && (
                   <div className="mt-1.5">
                     <PayrollStatusBadge app={app} />
                   </div>
                 )}
-                <GateRemarks app={app} />
-                {app.grossAmount != null && (
-                  <div className="mt-2">
+                {!app.withdrawnAt && <GateRemarks app={app} />}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {app.grossAmount != null && (
                     <SecondaryButton onClick={() => setMemoTarget(toMemoData(app))}>Print / Download Sanction Memo</SecondaryButton>
-                  </div>
-                )}
+                  )}
+                  {withdrawable && (
+                    <SecondaryButton onClick={() => withdrawMutation.mutate(app.id)} disabled={withdrawMutation.isPending}>
+                      Withdraw
+                    </SecondaryButton>
+                  )}
+                </div>
               </div>
               <ArrearChildCard app={app} />
             </div>
-          ))}
+            )
+          })}
         </div>
       </Card>
 
-      {(isHrAdmin || isFinanceAdmin) && (
+      {(isHrAdmin || isFinanceReviewer) && (
         <Card>
           <h2 className="mb-3 text-sm font-semibold text-slate-700">Admin Review</h2>
 
@@ -562,7 +645,7 @@ export function LeaveEncashmentPage() {
             </div>
           )}
 
-          {isFinanceAdmin && (
+          {isFinanceReviewer && (
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Finance Approval (Gate 2)</p>
               {financePending.length === 0 && <p className="text-xs text-slate-400">Nothing pending (or HR approval is still outstanding).</p>}
@@ -571,9 +654,10 @@ export function LeaveEncashmentPage() {
                   key={app.id}
                   app={app}
                   actionPending={financeApproveMutation.isPending}
+                  canDecide={isFinanceAdmin}
                   onViewLedger={() => setLedgerTarget({ employeeId: app.employeeId, label: `${app.employeeCode} · ${app.fullName}` })}
                   onReject={() => setRejectTarget({ id: app.id, gate: 'finance' })}
-                  onApprove={() => financeApproveMutation.mutate({ id: app.id, approve: true })}
+                  onApprove={() => setSanctionTarget(app)}
                 />
               ))}
             </div>
@@ -594,6 +678,7 @@ export function LeaveEncashmentPage() {
       )}
 
       {memoTarget && <EncashmentSanctionMemoModal app={memoTarget} onClose={() => setMemoTarget(null)} />}
+      {sanctionTarget && <FinanceSanctionModal app={sanctionTarget} isPending={financeApproveMutation.isPending} onClose={() => setSanctionTarget(null)} onConfirm={(gross, tds, route, year, month, remarks) => financeApproveMutation.mutate({ id: sanctionTarget.id, approve: true, sanctionedGrossAmount: gross, tdsAmount: tds, paymentRoute: route, payrollYear: year, payrollMonth: month, remarks })} />}
         </>
       )}
     </div>

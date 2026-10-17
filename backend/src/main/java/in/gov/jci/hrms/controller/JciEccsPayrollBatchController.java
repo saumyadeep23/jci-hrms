@@ -45,6 +45,7 @@ public class JciEccsPayrollBatchController {
     }
 
     @PostMapping("/snapshot")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_PREPARE')")
     public JciEccsCollectionBatchResponse snapshot(@PathVariable String payrollRunId, Authentication authentication) {
         PayrollBatch payrollBatch = resolvePayrollBatch(payrollRunId);
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);
@@ -56,6 +57,7 @@ public class JciEccsPayrollBatchController {
      * real load, occasionally losing a Postgres deadlock race - always safe to retry, since every effect
      * here is idempotent on the collection_detail's own debitStatus gate. */
     @PostMapping("/confirm-debit")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_APPROVE')")
     public JciEccsCollectionBatchResponse confirmDebit(@PathVariable String payrollRunId,
                                                          @Valid @RequestBody JciEccsDebitConfirmationRequest request, Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);
@@ -63,6 +65,7 @@ public class JciEccsPayrollBatchController {
     }
 
     @GetMapping("/reconciliation")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public JciEccsCollectionBatchResponse reconciliation(@PathVariable String payrollRunId) {
         return snapshotService.getByPayrollRunId(payrollRunId);
     }

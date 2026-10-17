@@ -1,0 +1,2 @@
+package in.gov.jci.hrms.entity;
+public enum RpPromotionOrderStatus { DRAFT, SUBMITTED, APPROVED, APPROVED_PENDING_MOVEMENT, EXECUTED, WITHDRAWN, CANCELLED, BLOCKED, EXPIRED }

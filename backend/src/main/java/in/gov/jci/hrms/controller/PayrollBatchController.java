@@ -40,8 +40,14 @@ import java.net.URI;
  */
 @RestController
 @RequestMapping("/api/v1/payroll/batches")
-@PreAuthorize("hasAnyRole('HR_ADMIN', 'BILL_SUPERVISOR', 'FINANCE_ADMIN')")
 public class PayrollBatchController {
+
+    private static final String VIEW = "hasAnyRole('HR_ADMIN', 'HR_ADMIN_BILL', 'HR_MAKER_BILL', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB') or @rbac.hasPermission(authentication, 'PAYROLL_VIEW')";
+    private static final String PREPARE = "hasAnyRole('HR_ADMIN', 'HR_ADMIN_BILL', 'HR_MAKER_BILL', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB') or @rbac.hasPermission(authentication, 'PAYROLL_PREPARE')";
+    // HR_MAKER_BILL replaces the obsolete BILL_SUPERVISOR role for maker work, but remains excluded
+    // from checker-only finalisation and disbursement actions.
+    private static final String FINALIZE = "hasAnyRole('HR_ADMIN', 'HR_ADMIN_BILL', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB') or @rbac.hasPermission(authentication, 'PAYROLL_FINALIZE')";
+    private static final String DISBURSE = "hasAnyRole('HR_ADMIN', 'HR_ADMIN_BILL', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB')";
 
     private final PayrollBatchComputationService payrollBatchComputationService;
     private final CpfLedgerSyncService cpfLedgerSyncService;
@@ -60,6 +66,7 @@ public class PayrollBatchController {
     }
 
     @PostMapping
+    @PreAuthorize(PREPARE)
     public ResponseEntity<PayrollBatchResponse> create(@Valid @RequestBody PayrollBatchCreateRequest request) {
         PayrollBatchResponse created = payrollBatchService.create(request);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -68,28 +75,33 @@ public class PayrollBatchController {
     }
 
     @GetMapping
+    @PreAuthorize(VIEW)
     public Page<PayrollBatchResponse> list(Pageable pageable) {
         return payrollBatchService.list(pageable);
     }
 
     @PostMapping("/{batchId}/calculate")
+    @PreAuthorize(PREPARE)
     public PayrollBatchResponse calculate(@PathVariable Long batchId) {
         return PayrollBatchResponse.from(payrollBatchComputationService.processBatch(batchId));
     }
 
     @PostMapping("/{batchId}/finalize")
+    @PreAuthorize(FINALIZE)
     public PayrollBatchResponse finalizeBatch(@PathVariable Long batchId,
                                                @RequestParam(required = false) Long finalizedByEmployeeId) {
         return PayrollBatchResponse.from(payrollBatchComputationService.finalizeBatch(batchId, finalizedByEmployeeId));
     }
 
     @GetMapping("/{batchId}/records")
+    @PreAuthorize(VIEW)
     public Page<PayrollMonthlyRecordResponse> records(@PathVariable Long batchId, Pageable pageable) {
         return payrollBatchComputationService.listRecords(batchId, pageable);
     }
 
     /** Batch summary plus every employee's full zero-filled head matrix - unpaginated by default (Bill Section reviews the whole batch, not a page of it); pass a smaller `size` to page it. */
     @GetMapping("/{batchId}/details")
+    @PreAuthorize(VIEW)
     public PayrollBatchDetailsResponse details(@PathVariable Long batchId,
                                                 @RequestParam(defaultValue = "0") int page,
                                                 @RequestParam(defaultValue = "2000") int size) {
@@ -100,23 +112,27 @@ public class PayrollBatchController {
 
     /** New: HR_FINALIZED/FINANCE_APPROVED -> DISBURSED, and syncs the CPF Trust ledger for every employee in the batch - see CpfLedgerSyncService's own javadoc for why this transition didn't already exist. */
     @PostMapping("/{batchId}/disburse")
+    @PreAuthorize(DISBURSE)
     public PayrollBatchResponse disburse(@PathVariable Long batchId, @RequestParam(required = false) Long disbursedByEmployeeId) {
         return PayrollBatchResponse.from(cpfLedgerSyncService.disburse(batchId, disbursedByEmployeeId));
     }
 
     @GetMapping("/{batchId}/records/{tranId}/edit-preview")
+    @PreAuthorize(PREPARE)
     public PayrollEditResponse editPreview(@PathVariable Long batchId, @PathVariable Long tranId,
                                             @RequestParam Integer headCount, @RequestParam java.math.BigDecimal newAmount) {
         return payrollBatchEditService.previewSalaryHead(batchId, tranId, new EditPayrollLineDto(headCount, newAmount, ""));
     }
 
     @PostMapping("/{batchId}/records/{tranId}/edit")
+    @PreAuthorize(PREPARE)
     public PayrollEditResponse edit(@PathVariable Long batchId, @PathVariable Long tranId,
                                      @Valid @RequestBody EditPayrollLineDto dto, @RequestParam(required = false) Long officerId) {
         return payrollBatchEditService.editSalaryHead(batchId, tranId, dto, officerId);
     }
 
     @GetMapping("/{batchId}/reports/{reportType}")
+    @PreAuthorize(VIEW)
     public ResponseEntity<?> report(@PathVariable Long batchId, @PathVariable PayrollReportService.ReportType reportType,
                                      @RequestParam(defaultValue = "JSON") PayrollReportService.ExportFormat format) {
         TabularReportResponse data = payrollReportService.generate(batchId, reportType);

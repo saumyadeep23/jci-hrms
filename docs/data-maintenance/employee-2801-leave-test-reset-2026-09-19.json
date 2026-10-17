@@ -1,0 +1,68 @@
+{
+  "capturedAt": "2026-09-19",
+  "purpose": "Pre-deletion evidence for business-confirmed development and test leave data",
+  "employee": {"employeeCode": "2801", "employeeId": 8},
+  "financialSafety": {"finalisedPayrollDependency": false, "disbursedEncashment": false, "terminalSettlement": false},
+  "scheduledForDeletion": {
+    "leaveApplications": [
+      {"id":1,"type":"COMMUTED","status":"APPROVED","from":"2026-03-10","to":"2026-03-10","days":1.0},
+      {"id":2,"type":"COMMUTED","status":"DRAFT","from":"2026-04-06","to":"2026-04-10","days":5.0},
+      {"id":3,"type":"EL","status":"APPROVED","from":"2026-06-01","to":"2026-06-03","days":3.0},
+      {"id":4,"type":"CL","status":"CANCELLED","from":"2026-08-26","to":"2026-08-28","days":3.0},
+      {"id":5,"type":"CL","status":"DRAFT","from":"2026-08-26","to":"2026-08-31","days":4.0},
+      {"id":6,"type":"CL","status":"CANCELLED","from":"2026-08-25","to":"2026-08-25","days":0.5},
+      {"id":7,"type":"EL","status":"CANCELLED","from":"2026-08-28","to":"2026-08-31","days":4.0},
+      {"id":10,"type":"EL","status":"APPROVED","from":"2026-10-05","to":"2026-10-06","days":2.0},
+      {"id":11,"type":"EL","status":"APPROVED","from":"2026-10-12","to":"2026-10-13","days":2.0},
+      {"id":26,"type":"CL","status":"CANCELLED","from":"2026-10-15","to":"2026-10-15","days":1.0},
+      {"id":27,"type":"HPL","status":"CANCELLED","from":"2026-10-19","to":"2026-10-19","days":1.0}
+    ],
+    "leaveApplicationActions": [1,2,3,4,5,6,7,8],
+    "leaveApplicationRouteSteps": [1,2,3],
+    "leaveBaselines": [
+      {"id":"322129a5-3e29-4a9c-80ca-600eac469892","type":"CCL","balance":700.00},
+      {"id":"ba2e4d7d-edbb-4010-aada-f15634784d4d","type":"CL","balance":4.00},
+      {"id":"fb6810fb-6052-45e2-8a76-0ce2a4e08568","type":"EL","balance":160.00,"encashable":80.00,"enjoyable":80.00},
+      {"id":"238ff4ca-f3d5-49a0-a25e-804ec0597fd7","type":"HPL","balance":160.00},
+      {"id":"e690a1bb-1ac2-488c-8b78-8b3cd89d2927","type":"MATERNITY","balance":0.00},
+      {"id":"a394a8dd-94a3-4437-a7d5-269adae96b64","type":"PATERNITY","balance":2.00},
+      {"id":"8790dd87-29ff-4053-8ec0-55b5d75f6dd9","type":"RH","balance":2.00}
+    ],
+    "leaveEntitlementBalanceIds": [1,2,3,4,5,6,7],
+    "leaveBalanceIds": [1,2,3],
+    "leaveLedgerEntries": [
+      {"id":1,"type":"CL","delta":-0.5,"source":"AUTO_LATE_DEDUCTION","attendanceId":2},
+      {"id":2,"type":"CL","delta":-0.5,"source":"AUTO_LATE_DEDUCTION","attendanceId":79},
+      {"id":3,"type":"CCL","delta":700.0,"source":"BASELINE_TAKEON"},
+      {"id":4,"type":"CL","delta":4.0,"source":"BASELINE_TAKEON"},
+      {"id":5,"type":"HPL","delta":160.0,"source":"BASELINE_TAKEON"},
+      {"id":6,"type":"MATERNITY","delta":0.0,"source":"BASELINE_TAKEON"},
+      {"id":7,"type":"PATERNITY","delta":2.0,"source":"BASELINE_TAKEON"},
+      {"id":8,"type":"RH","delta":2.0,"source":"BASELINE_TAKEON"},
+      {"id":9,"type":"EL","delta":160.0,"source":"BASELINE_TAKEON"},
+      {"id":10,"type":"EL","delta":-20.0,"source":"EL_ENCASHMENT_DEBIT"},
+      {"id":12,"type":"EL","delta":-15.0,"source":"EL_ENCASHMENT_DEBIT"},
+      {"id":13,"type":"EL","delta":-0.5,"source":"AUTO_LATE_DEDUCTION","attendanceId":114},
+      {"id":14,"type":"EL","delta":-0.5,"source":"AUTO_LATE_DEDUCTION","attendanceId":152}
+    ],
+    "leaveReconciliationIds": [1,2,3,4,5,6,7],
+    "encashments": [
+      {"id":1,"type":"IN_SERVICE_EL","hr":"APPROVED","finance":"APPROVED","payrollProcessed":false,"grossAmount":64148.40,"serviceBookEntryId":3},
+      {"id":3,"type":"SUPERANNUATION","hr":"APPROVED","finance":"APPROVED","payrollProcessed":false,"grossAmount":48111.30,"serviceBookEntryId":5}
+    ],
+    "leaveGeneratedServiceBookEntries": [
+      {"id":3,"eventType":"EARNED_LEAVE_ENCASHABLE","eventDate":"2026-09-06"},
+      {"id":5,"eventType":"EARNED_LEAVE_ENCASHABLE","eventDate":"2026-09-06","orderNumber":"ELE-3","daysEncashed":15.00,"grossAmount":48111.30}
+    ]
+  },
+  "preserved": {
+    "dailyAttendanceRows": 80,
+    "attendanceRowsReferencedByDeletedLedger": [2,79,114,152],
+    "employeeServiceBookUnrelatedRows": 2,
+    "employeeAndPims": true,
+    "applicationUserAndRbac": true,
+    "payroll": true,
+    "cpf": true,
+    "jcieccs": true
+  }
+}

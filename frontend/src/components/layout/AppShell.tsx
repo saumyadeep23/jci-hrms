@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import { BrandMark } from '../common/BrandMark'
+import { UserProfileMenu } from './UserProfileMenu'
 import { useAuth } from '../../auth/AuthContext'
 import { useMyEmploymentCategory } from '../../auth/useMyEmploymentCategory'
 import { isNavGroup, navEntriesForRoles, primaryNavItemsForRoles, type NavEntry, type NavGroup } from './nav-config'
+import { PIMS_GROUPS } from '../pims/pims-navigation'
 
 function isGroupActive(group: NavGroup, pathname: string): boolean {
   if (group.to && pathname === group.to) return true
@@ -87,13 +89,10 @@ function NavTree({ entries, collapsed, onNavigate }: { entries: NavEntry[]; coll
               )}
             </div>
             {!collapsed && expanded && (
-              <div className="ml-4 space-y-1 border-l border-slate-100 pl-2 pt-1">
-                {entry.children.map((child) => (
-                  <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}>
-                    <child.icon size={16} className="shrink-0" />
-                    <span className="truncate">{child.label}</span>
-                  </NavLink>
-                ))}
+              entry.label === 'PIMS Workspace' ? <div className="ml-3 space-y-1 border-l border-slate-100 pl-2 pt-1">
+                {PIMS_GROUPS.map((section) => { const children = entry.children.filter((child) => child.label.startsWith(`${section.label}: `)); if (!children.length) return null; const sectionActive = children.some((child) => location.pathname === child.to || (child.to !== '/' && location.pathname.startsWith(child.to + '/'))); return <details key={section.id} open={sectionActive || section.id === 'overview'} className="group"><summary className="cursor-pointer rounded px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100">{section.label}</summary><div className="space-y-1 pb-1">{children.map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="truncate">{child.label.replace(`${section.label}: `, '')}</span></NavLink>)}</div></details> })}
+              </div> : <div className="ml-4 space-y-1 border-l border-slate-100 pl-2 pt-1">
+                {entry.children.map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="truncate">{child.label}</span></NavLink>)}
               </div>
             )}
           </div>
@@ -104,13 +103,22 @@ function NavTree({ entries, collapsed, onNavigate }: { entries: NavEntry[]; coll
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { roles, subject, logout } = useAuth()
+  const { roles, subject, logout, me } = useAuth()
+  const greetingName = me?.name ?? subject ?? 'user'
   const employmentCategory = useMyEmploymentCategory()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  const entries = navEntriesForRoles(roles, employmentCategory)
-  const primaryItems = primaryNavItemsForRoles(roles, employmentCategory).slice(0, 5)
+  // DB-backed roles (me.roles) are merged in alongside the legacy JWT-decoded ones so a
+  // password-login session (which never populates the dev-token-derived `roles` array at all -
+  // see AuthContext) still sees nav items gated on a role code that happens to also be a real
+  // RBAC role (e.g. 'HR_ADMIN'). Cast is safe: Role.includes() on a string that isn't one of the
+  // legacy fictional values (SUPER_ADMIN, FINANCE_ADMIN, ...) just never matches - no worse than
+  // today for those, strictly better for the overlapping ones.
+  const effectiveRoles = [...roles, ...((me?.roles ?? []) as typeof roles)]
+  const permissions = me?.permissions ?? []
+  const entries = navEntriesForRoles(effectiveRoles, employmentCategory, permissions)
+  const primaryItems = primaryNavItemsForRoles(effectiveRoles, employmentCategory, permissions).slice(0, 5)
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-brand-slate">
@@ -193,8 +201,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         {/* Desktop top bar */}
-        <header className="no-print hidden items-center justify-between border-b border-slate-200 bg-white px-6 py-3 md:flex">
-          <p className="text-sm text-slate-500">Welcome back, <span className="font-medium text-slate-700">{subject ?? 'user'}</span></p>
+        <header className="no-print hidden items-center justify-end gap-4 border-b border-slate-200 bg-white px-6 py-3 md:flex">
+          <p className="text-sm text-slate-500">
+            Welcome back, <span className="font-medium text-slate-700">{greetingName}</span>
+            {me?.designation && <span className="text-slate-400">, {me.designation}</span>}
+          </p>
           <div className="flex items-center gap-2">
             {roles.map((role) => (
               <span key={role} className="rounded-full bg-brand-jute/20 px-2.5 py-1 text-xs font-medium text-brand-forest">
@@ -202,6 +213,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             ))}
           </div>
+          <button
+            type="button"
+            aria-label="Notifications"
+            className="rounded-full p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+          >
+            <Bell size={18} />
+          </button>
+          <UserProfileMenu me={me} subject={subject} onSignOut={logout} />
         </header>
 
         <main className="flex-1 overflow-y-auto pb-20 md:pb-0">

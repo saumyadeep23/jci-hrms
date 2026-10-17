@@ -1,0 +1,4 @@
+package in.gov.jci.hrms.security;
+import org.junit.jupiter.api.Test; import org.springframework.beans.factory.annotation.Autowired; import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc; import org.springframework.boot.test.context.SpringBootTest; import org.springframework.test.context.ActiveProfiles; import org.springframework.test.web.servlet.MockMvc; import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get; import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+/** HTTP fail-closed admission: JWT role claims alone cannot read planning data. */
+@SpringBootTest @AutoConfigureMockMvc @ActiveProfiles("test") class WorkforcePlanningSecurityTest { @Autowired MockMvc mvc; @Test void unauthenticatedPlanningReadIsDenied() throws Exception {mvc.perform(get("/api/v1/workforce-planning/position")).andExpect(status().isUnauthorized());} }

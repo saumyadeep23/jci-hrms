@@ -23,8 +23,14 @@ import in.gov.jci.hrms.entity.EmployeeQuarterAllotment;
 import in.gov.jci.hrms.entity.EmployeeStatus;
 import in.gov.jci.hrms.entity.EmployeeVehicleAllotment;
 import in.gov.jci.hrms.entity.GradeScaleMaster;
+import in.gov.jci.hrms.entity.ArrearBillBatchStatus;
+import in.gov.jci.hrms.entity.ArrearBillLine;
 import in.gov.jci.hrms.entity.LeaveEncashmentApplication;
+import in.gov.jci.hrms.entity.MedicalClaim;
+import in.gov.jci.hrms.entity.PaymentChannel;
 import in.gov.jci.hrms.entity.PayrollBatch;
+import in.gov.jci.hrms.entity.ReimbursementClaimStatus;
+import in.gov.jci.hrms.entity.TadaClaim;
 import in.gov.jci.hrms.entity.PayrollBatchStatus;
 import in.gov.jci.hrms.entity.PayrollHraRate;
 import in.gov.jci.hrms.entity.PayrollMonthlyHeadItem;
@@ -33,6 +39,7 @@ import in.gov.jci.hrms.entity.PayrollMonthlyStatutoryItem;
 import in.gov.jci.hrms.entity.PayrollMovementInput;
 import in.gov.jci.hrms.entity.PayrollStatutoryParameter;
 import in.gov.jci.hrms.entity.PtaxSlab;
+import in.gov.jci.hrms.entity.ProcurementAllowanceRate;
 import in.gov.jci.hrms.entity.RegionalOffice;
 import in.gov.jci.hrms.entity.RegularPayFixation;
 import in.gov.jci.hrms.entity.ScaleType;
@@ -42,7 +49,6 @@ import in.gov.jci.hrms.entity.VehicleAllotmentStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
-import in.gov.jci.hrms.repository.DailyAttendanceRepository;
 import in.gov.jci.hrms.repository.EmployeeNpsDeclarationRepository;
 import in.gov.jci.hrms.repository.EmployeeCeaClaimRepository;
 import in.gov.jci.hrms.repository.EmployeeDeputationRecordRepository;
@@ -50,8 +56,11 @@ import in.gov.jci.hrms.repository.EmployeeSuspensionNecRepository;
 import in.gov.jci.hrms.repository.EmployeeSuspensionRecordRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.EmployeeVehicleAllotmentRepository;
+import in.gov.jci.hrms.repository.ArrearBillLineRepository;
 import in.gov.jci.hrms.repository.LeaveEncashmentApplicationRepository;
+import in.gov.jci.hrms.repository.MedicalClaimRepository;
 import in.gov.jci.hrms.repository.PayrollBatchRepository;
+import in.gov.jci.hrms.repository.TadaClaimRepository;
 import in.gov.jci.hrms.repository.PayrollHraRateRepository;
 import in.gov.jci.hrms.repository.PayrollMonthlyHeadItemRepository;
 import in.gov.jci.hrms.repository.PayrollMonthlyRecordRepository;
@@ -60,6 +69,7 @@ import in.gov.jci.hrms.repository.PayrollMovementInputRepository;
 import in.gov.jci.hrms.repository.PayrollStatutoryParameterRepository;
 import in.gov.jci.hrms.repository.PayrollTaxOverrideRepository;
 import in.gov.jci.hrms.repository.PtaxSlabRepository;
+import in.gov.jci.hrms.repository.ProcurementAllowanceRateRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import in.gov.jci.hrms.repository.StateMasterRepository;
 import in.gov.jci.hrms.repository.TransportAllowanceRateRepository;
@@ -207,6 +217,10 @@ public class PayrollBatchComputationService {
     private static final int STAT_HEAD_EMPLOYER_PENSION = 4;
     private static final int STAT_HEAD_EMPLOYER_NPS = 15;
 
+    /** Generic earning head, pre-existing in payroll_salary_heads for exactly this kind of ad-hoc earning that has no dedicated head of its own - used by the SALARY_BATCH channel for TA/DA, Medical, and Arrear Bill Ledger items (see Employee Claims & Bill Workspace). */
+    private static final int HEAD_ADJ_EARN = 17;
+    private static final int HEAD_PROCUREMENT_ALLOWANCE = 16;
+
     private static final int HEAD_BASIC = 1;
     private static final int HEAD_DA_CDA = 7;
     private static final int HEAD_DA_IDA = 8;
@@ -218,6 +232,7 @@ public class PayrollBatchComputationService {
     private static final int HEAD_REMOTE_AREA = 21;
     private static final int HEAD_CPF = 27;
     private static final int HEAD_TDS = 40;
+    private static final int HEAD_RECREATION_CLUB = 42;
     private static final int HEAD_LWF = 43;
     private static final int HEAD_CAR_USE = 44;
     private static final int HEAD_GIS = 45;
@@ -243,10 +258,11 @@ public class PayrollBatchComputationService {
     private final EmployeeRepository employeeRepository;
     private final RegularPayFixationRepository regularPayFixationRepository;
     private final DaRateHistoryRepository daRateHistoryRepository;
-    private final DailyAttendanceRepository dailyAttendanceRepository;
+    private final PayrollAttendanceGateway payrollAttendanceGateway;
     private final PayrollHraRateRepository payrollHraRateRepository;
     private final TransportAllowanceRateRepository transportAllowanceRateRepository;
     private final PtaxSlabRepository ptaxSlabRepository;
+    private final ProcurementAllowanceRateRepository procurementAllowanceRateRepository;
     private final StateMasterRepository stateMasterRepository;
     private final PayrollStatutoryParameterRepository payrollStatutoryParameterRepository;
     private final EmployeeNpsDeclarationRepository npsDeclarationRepository;
@@ -263,6 +279,9 @@ public class PayrollBatchComputationService {
     private final PayrollQueryService payrollQueryService;
     private final CpfLoanPayrollRecoveryResolverService cpfLoanPayrollRecoveryResolverService;
     private final JciEccsPayrollRecoveryResolverService jciEccsPayrollRecoveryResolverService;
+    private final TadaClaimRepository tadaClaimRepository;
+    private final MedicalClaimRepository medicalClaimRepository;
+    private final ArrearBillLineRepository arrearBillLineRepository;
 
     public PayrollBatchComputationService(PayrollBatchRepository payrollBatchRepository,
                                            PayrollMonthlyRecordRepository payrollMonthlyRecordRepository,
@@ -271,10 +290,11 @@ public class PayrollBatchComputationService {
                                            EmployeeRepository employeeRepository,
                                            RegularPayFixationRepository regularPayFixationRepository,
                                            DaRateHistoryRepository daRateHistoryRepository,
-                                           DailyAttendanceRepository dailyAttendanceRepository,
+                                           PayrollAttendanceGateway payrollAttendanceGateway,
                                            PayrollHraRateRepository payrollHraRateRepository,
                                            TransportAllowanceRateRepository transportAllowanceRateRepository,
                                            PtaxSlabRepository ptaxSlabRepository,
+                                           ProcurementAllowanceRateRepository procurementAllowanceRateRepository,
                                            StateMasterRepository stateMasterRepository,
                                            PayrollStatutoryParameterRepository payrollStatutoryParameterRepository,
                                            EmployeeNpsDeclarationRepository npsDeclarationRepository,
@@ -290,7 +310,10 @@ public class PayrollBatchComputationService {
                                            EmployeeDeputationRecordRepository deputationRecordRepository,
                                            PayrollQueryService payrollQueryService,
                                            CpfLoanPayrollRecoveryResolverService cpfLoanPayrollRecoveryResolverService,
-                                           JciEccsPayrollRecoveryResolverService jciEccsPayrollRecoveryResolverService) {
+                                           JciEccsPayrollRecoveryResolverService jciEccsPayrollRecoveryResolverService,
+                                           TadaClaimRepository tadaClaimRepository,
+                                           MedicalClaimRepository medicalClaimRepository,
+                                           ArrearBillLineRepository arrearBillLineRepository) {
         this.payrollBatchRepository = payrollBatchRepository;
         this.payrollMonthlyRecordRepository = payrollMonthlyRecordRepository;
         this.payrollMonthlyHeadItemRepository = payrollMonthlyHeadItemRepository;
@@ -298,10 +321,11 @@ public class PayrollBatchComputationService {
         this.employeeRepository = employeeRepository;
         this.regularPayFixationRepository = regularPayFixationRepository;
         this.daRateHistoryRepository = daRateHistoryRepository;
-        this.dailyAttendanceRepository = dailyAttendanceRepository;
+        this.payrollAttendanceGateway = payrollAttendanceGateway;
         this.payrollHraRateRepository = payrollHraRateRepository;
         this.transportAllowanceRateRepository = transportAllowanceRateRepository;
         this.ptaxSlabRepository = ptaxSlabRepository;
+        this.procurementAllowanceRateRepository = procurementAllowanceRateRepository;
         this.stateMasterRepository = stateMasterRepository;
         this.payrollStatutoryParameterRepository = payrollStatutoryParameterRepository;
         this.npsDeclarationRepository = npsDeclarationRepository;
@@ -318,6 +342,9 @@ public class PayrollBatchComputationService {
         this.payrollQueryService = payrollQueryService;
         this.cpfLoanPayrollRecoveryResolverService = cpfLoanPayrollRecoveryResolverService;
         this.jciEccsPayrollRecoveryResolverService = jciEccsPayrollRecoveryResolverService;
+        this.tadaClaimRepository = tadaClaimRepository;
+        this.medicalClaimRepository = medicalClaimRepository;
+        this.arrearBillLineRepository = arrearBillLineRepository;
     }
 
     /** An inclusive [start, end] span of calendar dates. */
@@ -365,8 +392,10 @@ public class PayrollBatchComputationService {
             BigDecimal hraAmount,
             BigDecimal transportAmount,
             BigDecimal remoteAreaAmount,
+            BigDecimal procurementAllowanceAmount,
             BigDecimal encashmentAmount,
             BigDecimal ceaReimbursementAmount,
+            BigDecimal adjustmentEarningAmount,
             BigDecimal deputationAllowanceAmount,
             BigDecimal cpfAmount,
             BigDecimal ptaxAmount,
@@ -378,6 +407,7 @@ public class PayrollBatchComputationService {
             BigDecimal accomWaterCharges,
             BigDecimal accomElectricCharges,
             BigDecimal tdsAmount,
+            BigDecimal recreationClubDeduction,
             BigDecimal cpfLoanPrincipalRecovery,
             BigDecimal cpfLoanInterestRecovery,
             BigDecimal jciEccsThrift,
@@ -410,6 +440,9 @@ public class PayrollBatchComputationService {
         LocalDate periodStart = LocalDate.of(batch.getSalYear(), batch.getSalMonth(), 1);
         LocalDate periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth());
         int daysInMonth = periodEnd.getDayOfMonth();
+        // Attendance for salary month M is the payroll attendance period (26th of M-1 .. 25th of M), never the calendar month. Payroll consumes only its FINALISED snapshot; without
+        // one the whole batch fails closed (ATTENDANCE_PERIOD_NOT_FINALISED) before anything is computed.
+        PayrollAttendancePeriod attendancePeriod = PayrollAttendancePeriod.of(batch.getSalYear(), batch.getSalMonth());
         Instant financeApprovalCutoff = LocalDateTime.of(batch.getSalYear(), batch.getSalMonth(), 25, 23, 59, 59)
                 .atZone(IST).toInstant();
 
@@ -435,7 +468,7 @@ public class PayrollBatchComputationService {
             OfficeWindowResult officeWindowResult = buildOfficeWindows(employee, batch.getSalMonth(), batch.getSalYear(),
                     periodStart, periodEnd, daysInMonth);
 
-            List<EarningsSlice> slices = buildEarningsSlices(employee, officeWindowResult.windows(), officeWindowResult.hasMovement(), periodEnd);
+            List<EarningsSlice> slices = buildEarningsSlices(employee, officeWindowResult.windows(), officeWindowResult.hasMovement(), periodEnd, attendancePeriod);
             if (slices.isEmpty()) {
                 log.warn("Skipping employee {} from payroll batch {} - no current pay fixation", employee.getId(), batchId);
                 continue;
@@ -443,7 +476,19 @@ public class PayrollBatchComputationService {
 
             List<LeaveEncashmentApplication> encashments = encashmentsByEmployeeId.getOrDefault(employee.getId(), List.of());
             List<EmployeeCeaClaim> ceaClaims = ceaClaimRepository.findPendingPayrollDisbursement(employee.getId());
-            EmployeeComputation computation = compute(employee, batch, slices, daysInMonth, encashments, ceaClaims);
+            // Employee Claims & Bill Workspace: TA/DA, Medical, and Arrear Bill Ledger items HR Bill
+            // routed to the SALARY_BATCH channel - only ever possible for this (literally ACTIVE)
+            // employee, same as every other item in this loop. See PayrollReadinessService's "Payment
+            // Channel" decision and HEAD_ADJ_EARN's own comment for why these post to head 17 rather
+            // than a dedicated head of their own.
+            List<TadaClaim> tadaClaimsForBatch = tadaClaimRepository.findByEmployee_IdAndStatusAndPaymentChannelAndPickedUpForPaymentFalse(
+                    employee.getId(), ReimbursementClaimStatus.APPROVED_BY_FINANCE, PaymentChannel.SALARY_BATCH);
+            List<MedicalClaim> medicalClaimsForBatch = medicalClaimRepository.findByEmployee_IdAndStatusAndPaymentChannelAndPickedUpForPaymentFalse(
+                    employee.getId(), ReimbursementClaimStatus.APPROVED_BY_FINANCE, PaymentChannel.SALARY_BATCH);
+            List<ArrearBillLine> arrearLinesForBatch = arrearBillLineRepository.findByEmployee_IdAndPaymentChannelAndPayrollBatchIsNullAndBatch_Status(
+                    employee.getId(), PaymentChannel.SALARY_BATCH, ArrearBillBatchStatus.ROUTED);
+            EmployeeComputation computation = compute(employee, batch, slices, daysInMonth, encashments, ceaClaims,
+                    tadaClaimsForBatch, medicalClaimsForBatch, arrearLinesForBatch);
 
             PayrollMonthlyRecord record = persistRecord(batch, employee, periodEnd, daysInMonth, computation);
             persistEmployerContributions(record, computation.employerContributions());
@@ -454,6 +499,17 @@ public class PayrollBatchComputationService {
                 claim.setPayrollProcessed(true);
                 claim.setPayrollBatch(batch);
                 claim.setClaimStatus(CeaClaimStatus.DISBURSED);
+            }
+            for (TadaClaim claim : tadaClaimsForBatch) {
+                claim.setPickedUpForPayment(true);
+                claim.setPayrollBatch(batch);
+            }
+            for (MedicalClaim claim : medicalClaimsForBatch) {
+                claim.setPickedUpForPayment(true);
+                claim.setPayrollBatch(batch);
+            }
+            for (ArrearBillLine line : arrearLinesForBatch) {
+                line.setPayrollBatch(batch);
             }
 
             totalGross = totalGross.add(computation.grossAmount());
@@ -644,9 +700,11 @@ public class PayrollBatchComputationService {
      * promotion (no transfer) too.
      */
     private List<EarningsSlice> buildEarningsSlices(Employee employee, List<OfficeWindow> officeWindows,
-                                                      boolean hasMovement, LocalDate periodEnd) {
+                                                      boolean hasMovement, LocalDate periodEnd, PayrollAttendancePeriod attendancePeriod) {
         List<RegularPayFixation> fixations = regularPayFixationRepository.findByEmployee_IdOrderByEffectiveFromAsc(employee.getId());
-        List<EarningsSlice> slices = new ArrayList<>();
+        record RawSlice(DateRange range, RegularPayFixation fixation, RegionalOffice office, boolean transit) {
+        }
+        List<RawSlice> raw = new ArrayList<>();
         for (OfficeWindow officeWindow : officeWindows) {
             if (!officeWindow.payable()) {
                 continue;
@@ -658,12 +716,28 @@ public class PayrollBatchComputationService {
                 if (overlap.isEmpty()) {
                     continue;
                 }
-                DateRange range = overlap.get();
-                BigDecimal lop = hasMovement ? BigDecimal.ZERO : computeLopDays(employee.getId(), range.start(), range.end());
-                BigDecimal payableDays = BigDecimal.valueOf(range.days()).subtract(lop).max(BigDecimal.ZERO);
-                if (payableDays.signum() > 0) {
-                    slices.add(new EarningsSlice(range, payableDays, fixation, officeWindow.office(), officeWindow.transit()));
-                }
+                raw.add(new RawSlice(overlap.get(), fixation, officeWindow.office(), officeWindow.transit()));
+            }
+        }
+        if (raw.isEmpty()) {
+            return List.of();
+        }
+        // The FINALISED snapshot's unpaid days for the attendance period (fail-closed). A movement month's own day-split stays authoritative for the whole month, but the snapshot
+        // must still exist. The salary month is prorated by calendar slices while attendance is 26th..25th, so when a month has several slices the period's loss-of-pay days are
+        // allocated to them PRO-RATA by slice days (documented boundary gap: date-exact allocation would need per-slice snapshot dates).
+        BigDecimal periodLop = payrollAttendanceGateway.lossOfPayDays(employee.getId(), attendancePeriod.start(), attendancePeriod.end());
+        BigDecimal totalLop = hasMovement ? BigDecimal.ZERO : periodLop;
+        long totalSliceDays = raw.stream().mapToLong(s -> s.range().days()).sum();
+        List<EarningsSlice> slices = new ArrayList<>();
+        BigDecimal allocated = BigDecimal.ZERO;
+        for (int i = 0; i < raw.size(); i++) {
+            RawSlice s = raw.get(i);
+            BigDecimal lop = i == raw.size() - 1 ? totalLop.subtract(allocated)
+                    : totalLop.multiply(BigDecimal.valueOf(s.range().days())).divide(BigDecimal.valueOf(totalSliceDays), 4, RoundingMode.HALF_UP);
+            allocated = allocated.add(lop);
+            BigDecimal payableDays = BigDecimal.valueOf(s.range().days()).subtract(lop).max(BigDecimal.ZERO);
+            if (payableDays.signum() > 0) {
+                slices.add(new EarningsSlice(s.range(), payableDays, s.fixation(), s.office(), s.transit()));
             }
         }
         return slices;
@@ -671,7 +745,8 @@ public class PayrollBatchComputationService {
 
     private EmployeeComputation compute(Employee employee, PayrollBatch batch, List<EarningsSlice> slices,
                                          int daysInMonth, List<LeaveEncashmentApplication> encashments,
-                                         List<EmployeeCeaClaim> ceaClaims) {
+                                         List<EmployeeCeaClaim> ceaClaims, List<TadaClaim> tadaClaimsForBatch,
+                                         List<MedicalClaim> medicalClaimsForBatch, List<ArrearBillLine> arrearLinesForBatch) {
         BigDecimal totalDaysBd = BigDecimal.valueOf(daysInMonth);
         boolean hasOfficeCar = employee.isOfficeCarProvided();
 
@@ -749,9 +824,28 @@ public class PayrollBatchComputationService {
         // regularMonthlyGross rather than excluded from it.
         BigDecimal deputationAllowanceAmount = resolveDeputationAllowance(employee, basicPlusDa, periodEndForDa);
 
+        // Head 17 (Adjustment Earning) - Employee Claims & Bill Workspace's SALARY_BATCH channel for
+        // TA/DA, Medical, and Arrear Bill Ledger items: none of these three has a dedicated salary
+        // head of its own (unlike CEA's Head 22), so they post through the pre-existing generic
+        // earning head meant for exactly this. One-off, not stable recurring income - same TDS
+        // exclusion treatment as encashment/CEA, for the same reason (see ceaReimbursementAmount's
+        // own comment above).
+        BigDecimal adjustmentEarningAmount = BigDecimal.ZERO;
+        for (TadaClaim claim : tadaClaimsForBatch) {
+            BigDecimal amount = claim.getOutOfPocketAllowed() != null ? claim.getOutOfPocketAllowed() : claim.getOutOfPocketClaimed();
+            adjustmentEarningAmount = adjustmentEarningAmount.add(round(amount));
+        }
+        for (MedicalClaim claim : medicalClaimsForBatch) {
+            BigDecimal amount = claim.getTotalAllowedAmount() != null ? claim.getTotalAllowedAmount() : claim.getTotalClaimedAmount();
+            adjustmentEarningAmount = adjustmentEarningAmount.add(round(amount));
+        }
+        for (ArrearBillLine line : arrearLinesForBatch) {
+            adjustmentEarningAmount = adjustmentEarningAmount.add(round(line.getNetPayableAmount()));
+        }
+
         BigDecimal grossAmount = earnedBasicTotal.add(daTotal).add(hraTotal).add(transportTotal).add(remoteAreaTotal)
-                .add(encashmentAmount).add(ceaReimbursementAmount).add(deputationAllowanceAmount);
-        BigDecimal regularMonthlyGross = grossAmount.subtract(encashmentAmount).subtract(ceaReimbursementAmount);
+                .add(encashmentAmount).add(ceaReimbursementAmount).add(adjustmentEarningAmount).add(deputationAllowanceAmount);
+        BigDecimal regularMonthlyGross = grossAmount.subtract(encashmentAmount).subtract(ceaReimbursementAmount).subtract(adjustmentEarningAmount);
 
         // The employee's effective month-end station for statutory purposes (P-Tax, loc_code on the
         // record) - the LAST slice chronologically, e.g. the receiving office after a mid-month
@@ -760,6 +854,15 @@ public class PayrollBatchComputationService {
         // since the single whole-month slice's own office already IS employee.getRegionalOffice().
         EarningsSlice latestSlice = slices.stream().max(Comparator.comparing(s -> s.range().end())).orElseThrow();
         RegionalOffice effectiveOffice = latestSlice.office();
+
+        // Procurement allowance is a recurring monthly earning.  The existing master owns the
+        // designation-specific rate; the effective posting may explicitly opt its employees out.
+        BigDecimal procurementAllowanceAmount = resolveProcurementAllowance(employee, effectiveOffice, periodEndForDa);
+        // Recreation Club is a fixed monthly deduction configured on the effective posting.
+        BigDecimal recreationClubDeduction = resolveRecreationClubDeduction(effectiveOffice);
+
+        grossAmount = grossAmount.add(procurementAllowanceAmount);
+        regularMonthlyGross = regularMonthlyGross.add(procurementAllowanceAmount);
 
         BigDecimal cpfAmount = computeCpf(basicPlusDa);
         BigDecimal ptaxAmount = resolvePtax(effectiveOffice, grossAmount, batch.getSalMonth());
@@ -798,7 +901,7 @@ public class PayrollBatchComputationService {
         var jciEccsRecovery = jciEccsPayrollRecoveryResolverService.resolve(employee, batch);
 
         BigDecimal totalDeductions = cpfAmount.add(ptaxAmount).add(npsAmount).add(carUseRecovery).add(gisAmount).add(lwfAmount)
-                .add(accomLicenseFee).add(accomWaterCharges).add(accomElectricCharges).add(tdsAmount)
+                .add(accomLicenseFee).add(accomWaterCharges).add(accomElectricCharges).add(tdsAmount).add(recreationClubDeduction)
                 .add(loanRecovery.principal()).add(loanRecovery.interest())
                 .add(jciEccsRecovery.thrift()).add(jciEccsRecovery.termPrincipal()).add(jciEccsRecovery.termInterest())
                 .add(jciEccsRecovery.emergencyPrincipal()).add(jciEccsRecovery.emergencyInterest());
@@ -806,9 +909,9 @@ public class PayrollBatchComputationService {
 
         BigDecimal lopDays = BigDecimal.valueOf(daysInMonth).subtract(slices.stream().map(EarningsSlice::days).reduce(BigDecimal.ZERO, BigDecimal::add));
 
-        return new EmployeeComputation(lopDays, earnedBasicTotal, daByHead, daTotal, hraTotal, transportTotal, remoteAreaTotal,
-                encashmentAmount, ceaReimbursementAmount, deputationAllowanceAmount, cpfAmount, ptaxAmount, npsAmount, carUseRecovery, gisAmount, lwfAmount, accomLicenseFee, accomWaterCharges, accomElectricCharges,
-                tdsAmount, loanRecovery.principal(), loanRecovery.interest(),
+        return new EmployeeComputation(lopDays, earnedBasicTotal, daByHead, daTotal, hraTotal, transportTotal, remoteAreaTotal, procurementAllowanceAmount,
+                encashmentAmount, ceaReimbursementAmount, adjustmentEarningAmount, deputationAllowanceAmount, cpfAmount, ptaxAmount, npsAmount, carUseRecovery, gisAmount, lwfAmount, accomLicenseFee, accomWaterCharges, accomElectricCharges,
+                tdsAmount, recreationClubDeduction, loanRecovery.principal(), loanRecovery.interest(),
                 jciEccsRecovery.thrift(), jciEccsRecovery.termPrincipal(), jciEccsRecovery.termInterest(),
                 jciEccsRecovery.emergencyPrincipal(), jciEccsRecovery.emergencyInterest(),
                 grossAmount, totalDeductions, netAmount, effectiveOffice,
@@ -847,8 +950,10 @@ public class PayrollBatchComputationService {
         addHeadItem(record, HEAD_HRA, computation.hraAmount());
         addHeadItem(record, HEAD_TRANSPORT, computation.transportAmount());
         addHeadItem(record, HEAD_REMOTE_AREA, computation.remoteAreaAmount());
+        addHeadItem(record, HEAD_PROCUREMENT_ALLOWANCE, computation.procurementAllowanceAmount());
         addHeadItem(record, HEAD_ENCASHMENT, computation.encashmentAmount());
         addHeadItem(record, HEAD_CEA, computation.ceaReimbursementAmount());
+        addHeadItem(record, HEAD_ADJ_EARN, computation.adjustmentEarningAmount());
         addHeadItem(record, HEAD_DEP_ALLOW, computation.deputationAllowanceAmount());
         addHeadItem(record, HEAD_CPF, computation.cpfAmount());
         addHeadItem(record, HEAD_PTAX, computation.ptaxAmount());
@@ -860,6 +965,7 @@ public class PayrollBatchComputationService {
         addHeadItem(record, HEAD_ACCOM_WATER, computation.accomWaterCharges());
         addHeadItem(record, HEAD_ACCOM_ELECTRIC, computation.accomElectricCharges());
         addHeadItem(record, HEAD_TDS, computation.tdsAmount());
+        addHeadItem(record, HEAD_RECREATION_CLUB, computation.recreationClubDeduction());
         addHeadItem(record, HEAD_CPFLOAN_PRIN, computation.cpfLoanPrincipalRecovery());
         addHeadItem(record, HEAD_CPFLOAN_INT, computation.cpfLoanInterestRecovery());
         addHeadItem(record, HEAD_JCIECCS_THRIFT, computation.jciEccsThrift());
@@ -902,19 +1008,6 @@ public class PayrollBatchComputationService {
         }
         BigDecimal daysClaimed = encashment.getElDaysClaimed().add(encashment.getHplDaysClaimed());
         return round(basicPlusDa.divide(DAYS_PER_MONTH, 10, RoundingMode.HALF_UP).multiply(daysClaimed));
-    }
-
-    private BigDecimal computeLopDays(Long employeeId, LocalDate periodStart, LocalDate periodEnd) {
-        List<DailyAttendance> records = dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(employeeId, periodStart, periodEnd);
-        BigDecimal lopDays = BigDecimal.ZERO;
-        for (DailyAttendance record : records) {
-            if (record.getStatus() == AttendanceStatus.ABSENT) {
-                lopDays = lopDays.add(BigDecimal.ONE);
-            } else if (record.getStatus() == AttendanceStatus.HALF_DAY) {
-                lopDays = lopDays.add(new BigDecimal("0.5"));
-            }
-        }
-        return lopDays;
     }
 
     private BigDecimal resolveDaPercentage(ScaleType scaleType, LocalDate asOfDate) {
@@ -986,6 +1079,31 @@ public class PayrollBatchComputationService {
             }
         }
         return BigDecimal.ZERO;
+    }
+
+    /**
+     * Head 16. The amount is payable only where the employee's effective posting permits it and a
+     * designation rate is active on the payroll-month end. An absent master row is deliberately a
+     * zero amount, so incomplete optional master data never blocks an entire monthly batch.
+     */
+    private BigDecimal resolveProcurementAllowance(Employee employee, RegionalOffice effectiveOffice, LocalDate asOfDate) {
+        if (effectiveOffice == null || !effectiveOffice.isProcurementAllowanceApplicable()
+                || employee.getDesignation() == null) {
+            return BigDecimal.ZERO;
+        }
+        return procurementAllowanceRateRepository.findActiveOn(employee.getDesignation().getId(), asOfDate).stream()
+                .findFirst()
+                .map(ProcurementAllowanceRate::getMonthlyAllowance)
+                .map(this::round)
+                .orElse(BigDecimal.ZERO);
+    }
+
+    /** Head 42. The office-level configuration is a fixed monthly employee deduction. */
+    private BigDecimal resolveRecreationClubDeduction(RegionalOffice effectiveOffice) {
+        if (effectiveOffice == null || effectiveOffice.getRecreationClubDeduction() == null) {
+            return BigDecimal.ZERO;
+        }
+        return round(effectiveOffice.getRecreationClubDeduction()).max(BigDecimal.ZERO);
     }
 
     /** Shared by resolvePtax() and resolveLwf() - RegionalOffice has no direct state_code FK, only a free-text state name resolved via a case-insensitive state_master match. Null office or an unresolvable state name both mean "no state-specific deduction/tax". */
@@ -1189,6 +1307,8 @@ public class PayrollBatchComputationService {
             input.setPayrollApplied(true);
         }
 
+        // From here Payroll has CONSUMED the finalised attendance snapshot: a later attendance/leave change can only raise PAYROLL_CORRECTION_REQUIRED, never rewrite it.
+        payrollAttendanceGateway.markConsumed(batch.getSalYear(), batch.getSalMonth(), "BATCH:" + batchId);
         batch.setStatus(PayrollBatchStatus.HR_FINALIZED);
         if (finalizedByEmployeeId != null) {
             employeeRepository.findById(finalizedByEmployeeId).ifPresent(batch::setHrFinalizedBy);

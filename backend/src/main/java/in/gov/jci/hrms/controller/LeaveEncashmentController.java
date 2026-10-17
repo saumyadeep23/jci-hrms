@@ -58,21 +58,21 @@ public class LeaveEncashmentController {
     }
 
     @GetMapping("/api/v1/admin/leave/encashment")
-    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB')")
     public List<LeaveEncashmentResponse> list() {
         return leaveEncashmentService.listForAdminReview();
     }
 
     /** Every encashment application for one employee, any gate status - the EL ledger modal's "under process" hold rows. */
     @GetMapping("/api/v1/admin/leave/encashment/by-employee/{employeeId}")
-    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB')")
     public List<LeaveEncashmentResponse> byEmployee(@PathVariable Long employeeId) {
         return leaveEncashmentService.listByEmployee(employeeId);
     }
 
     /** Month/year-wise sanction history (HR/Finance audit) - month null or 0 returns the whole year. */
     @GetMapping("/api/v1/admin/leave/encashment/history")
-    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB')")
     public List<LeaveEncashmentHistoryResponse> history(@RequestParam(required = false) Integer year,
                                                           @RequestParam(required = false) Integer month) {
         int resolvedYear = year != null ? year : Year.now().getValue();
@@ -87,9 +87,30 @@ public class LeaveEncashmentController {
     }
 
     @PatchMapping("/api/v1/admin/leave/encashment/{id}/finance-approve")
-    @PreAuthorize("hasRole('FINANCE_ADMIN')")
+    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'FIN_ADMIN_DISB')")
     public LeaveEncashmentResponse financeApprove(@PathVariable Long id, @Valid @RequestBody EncashmentGateDecisionRequest decision,
                                                    Authentication authentication) {
         return leaveEncashmentService.financeApprove(id, decision, SecurityUtils.currentEmployeeId(authentication));
+    }
+
+    public record WithdrawEncashmentRequest(String reason) {}
+
+    /** Employee-initiated withdrawal (E7/E8): own application only, and only while still PENDING at both gates - ownership + gate-status enforced in the service. */
+    @PatchMapping("/api/v1/self-service/leave/encashment/{id}/withdraw")
+    @PreAuthorize("isAuthenticated()")
+    public LeaveEncashmentResponse withdraw(@PathVariable Long id,
+                                             @RequestBody(required = false) WithdrawEncashmentRequest request,
+                                             Authentication authentication) {
+        String reason = request != null ? request.reason() : null;
+        return leaveEncashmentService.withdraw(id, reason, SecurityUtils.currentEmployeeId(authentication));
+    }
+
+    public record ReverseEncashmentRequest(@jakarta.validation.constraints.NotBlank String reason) {}
+
+    /** Post-approval correction (before any payroll attachment): linked immutable EL reversal; FINANCE_ADMIN only, never applicant, no SYSTEM_ADMIN implication. */
+    @PatchMapping("/api/v1/admin/leave/encashment/{id}/reverse")
+    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'FIN_ADMIN_DISB')")
+    public LeaveEncashmentResponse reverse(@PathVariable Long id, @Valid @RequestBody ReverseEncashmentRequest request, Authentication authentication) {
+        return leaveEncashmentService.reverseApproved(id, request.reason(), SecurityUtils.currentEmployeeId(authentication));
     }
 }

@@ -1,0 +1,1 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.EsbCertificationLog; import org.springframework.data.jpa.repository.JpaRepository; public interface EsbCertificationLogRepository extends JpaRepository<EsbCertificationLog,Long>{}

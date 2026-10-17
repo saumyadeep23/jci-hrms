@@ -71,10 +71,13 @@ public class JciEccsLoan {
     @Column(name = "annual_interest_rate", nullable = false, precision = 8, scale = 4)
     private BigDecimal annualInterestRate;
 
-    /** Whole rupees, always a multiple of 10 (DB CHECK chk_jcieccs_loan_inst) - see
-     * JciEccsAmortizationService for why principal columns across this schema are INTEGER, not NUMERIC. */
+    /** Whole rupees. New loans are always a multiple of 10; a verified legacy migration can retain the
+     * historic whole-rupee EMI recorded in its source register. */
     @Column(name = "monthly_principal_inst", nullable = false)
     private int monthlyPrincipalInstallment;
+
+    @Column(name = "legacy_imported", nullable = false)
+    private boolean legacyImported;
 
     @Column(name = "outstanding_principal", nullable = false, precision = 14, scale = 2)
     private BigDecimal outstandingPrincipal;
@@ -189,6 +192,16 @@ public class JciEccsLoan {
 
     public int getMonthlyPrincipalInstallment() {
         return monthlyPrincipalInstallment;
+    }
+
+    public boolean isLegacyImported() {
+        return legacyImported;
+    }
+
+    /** Deliberately package-level business state: only the audited migration service may opt a loan out
+     * of the ordinary ₹10 installment rule. */
+    public void setLegacyImported(boolean legacyImported) {
+        this.legacyImported = legacyImported;
     }
 
     public BigDecimal getOutstandingPrincipal() {

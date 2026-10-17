@@ -55,10 +55,36 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of(HttpStatus.BAD_REQUEST.value(), "Bad Request", ex.getMessage()));
     }
 
+    @ExceptionHandler(InvalidOrExpiredTokenException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidOrExpiredToken(InvalidOrExpiredTokenException ex) {
+        return ResponseEntity.status(HttpStatus.GONE)
+                .body(ErrorResponse.of(HttpStatus.GONE.value(), "Gone", ex.getMessage()));
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidCredentials(InvalidCredentialsException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(ErrorResponse.of(HttpStatus.UNAUTHORIZED.value(), "Unauthorized", ex.getMessage()));
+    }
+
     @ExceptionHandler(BusinessRuleViolationException.class)
     public ResponseEntity<ErrorResponse> handleBusinessRuleViolation(BusinessRuleViolationException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ErrorResponse.of(HttpStatus.BAD_REQUEST.value(), "Bad Request", ex.getMessage()));
+    }
+
+    /** A refused punch: identity/trust refusals are 403, data refusals 422. The stable code leads the message. */
+    @ExceptionHandler(PunchRejectedException.class)
+    public ResponseEntity<ErrorResponse> handlePunchRejected(PunchRejectedException ex) {
+        HttpStatus status = ex.isForbidden() ? HttpStatus.FORBIDDEN : HttpStatus.UNPROCESSABLE_ENTITY;
+        return ResponseEntity.status(status).body(ErrorResponse.of(status.value(), status.getReasonPhrase(), ex.getMessage()));
+    }
+
+    /** Payroll asked for an attendance period that is not finalised (fail-closed) - or finalisation itself is blocked by unresolved items. Both are state conflicts. */
+    @ExceptionHandler({AttendancePeriodNotFinalisedException.class, AttendancePeriodBlockedException.class})
+    public ResponseEntity<ErrorResponse> handleAttendancePeriodConflict(BusinessRuleViolationException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
     }
 
     /**
@@ -100,11 +126,46 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
     }
 
+    /** More specific than BusinessRuleViolationException (its supertype) - same pattern as handleDuplicateDispute. */
+    @ExceptionHandler(DuplicatePendingChangeRequestException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicatePendingChangeRequest(DuplicatePendingChangeRequestException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
+    }
+
+    /** More specific than BusinessRuleViolationException (its supertype). The verified baseline is protected; the message names the governed route to use instead. */
+    @ExceptionHandler(VerifiedDomainLockedException.class)
+    public ResponseEntity<ErrorResponse> handleVerifiedDomainLocked(VerifiedDomainLockedException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
+    }
+
     /** More specific than BusinessRuleViolationException (its supertype) - same pattern as handlePredecessorPayrollUnfinalized. Covers both this app's own explicit expectedVersion check (CpfTransactionDisputeService) and a raw Hibernate optimistic-lock failure, should one ever surface here instead. */
     @ExceptionHandler({ConcurrencyConflictException.class, org.springframework.orm.ObjectOptimisticLockingFailureException.class})
     public ResponseEntity<ErrorResponse> handleConcurrencyConflict(RuntimeException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", "This record has been updated by another user. Please refresh."));
+    }
+
+    /** Release 11: separation lifecycle state violations (wrong status, self-approval, future effective date, etc.) → 422. */
+    @ExceptionHandler(WorkforceSeparationStateException.class)
+    public ResponseEntity<ErrorResponse> handleWorkforceSeparationState(WorkforceSeparationStateException ex) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                .body(ErrorResponse.of(HttpStatus.UNPROCESSABLE_ENTITY.value(), "Unprocessable Entity", ex.getMessage()));
+    }
+
+    /** Release 12: exception lifecycle state violations (wrong status, self-approval, invalid transitions) → 422. */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalState(IllegalStateException ex) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                .body(ErrorResponse.of(HttpStatus.UNPROCESSABLE_ENTITY.value(), "Unprocessable Entity", ex.getMessage()));
+    }
+
+    /** Same body as a Bean Validation failure (see handleValidation) for service-level field rules. */
+    @ExceptionHandler(FieldValidationException.class)
+    public ResponseEntity<ErrorResponse> handleFieldValidation(FieldValidationException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.of(HttpStatus.BAD_REQUEST.value(), "Bad Request", ex.getMessage(), ex.getFieldErrors()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

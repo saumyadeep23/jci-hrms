@@ -58,6 +58,10 @@ public class Employee implements Auditable {
     @Column(name = "cpf_ac_no", nullable = false, length = 20)
     private String cpfAcNo;
 
+    /** GENUINE, or TEST_FIXTURE for an automated-test fixture quarantined by the controlled maintenance script (V116). Read-only for the application. */
+    @Column(name = "data_classification", nullable = false, insertable = false, updatable = false)
+    private String dataClassification = "GENUINE";
+
     @Column(name = "hrms_user_id", length = 50)
     private String hrmsUserId;
 
@@ -71,7 +75,8 @@ public class Employee implements Auditable {
     @Column(name = "middle_name", length = 100)
     private String middleName;
 
-    @Column(name = "last_name", nullable = false, length = 100)
+    /** Optional since V146 (some people have no surname); a blank value is stored as NULL. */
+    @Column(name = "last_name", length = 100)
     private String lastName;
 
     @Column(name = "full_name", insertable = false, updatable = false, length = 255)
@@ -193,6 +198,57 @@ public class Employee implements Auditable {
     @Column(name = "has_office_car", nullable = false)
     private boolean officeCarProvided = false;
 
+    /**
+     * PIMS Personal Particulars enhancement (V126). National Religious
+     * Minority classification is never stored here - it is always derived
+     * from religion.getMinorityClassification() via
+     * deriveNationalMinorityClassification() below, so an inconsistent state
+     * (e.g. Religion=Muslim, Minority=No) is structurally impossible through
+     * this entity. Independent of socialCategory (EmployeeSocialProfile) -
+     * see that entity's javadoc.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "religion_id")
+    private ReligionMaster religion;
+
+    /** Feet/Inches business representation (Spec Section 8-10) - both null or both set, enforced by ck_employees_height_feet_inches_together. Null means "Not Recorded", never fabricated for legacy employees. */
+    @Column(name = "height_feet")
+    private Integer heightFeet;
+
+    /** 0-11, enforced by ck_employees_height_inches_range. */
+    @Column(name = "height_inches")
+    private Integer heightInches;
+
+    /**
+     * Physical Service Book register number - distinct from employeeCode,
+     * cpfAcNo and uanNo (Spec Section 11-14). Unique when present
+     * (uq_employees_service_book_number, partial on non-deleted rows); null
+     * is the expected state for an employee whose physical Service Book
+     * number hasn't been taken on yet. Editable only via the existing
+     * HR_ADMIN-only EmployeeController.update() - no ESS self-edit path
+     * touches this field.
+     */
+    @Column(name = "service_book_number")
+    private Integer serviceBookNumber;
+
+    /**
+     * Controlled Mother Language (the 22 Eighth Schedule languages, Spec
+     * Section 15-18) - distinct from the pre-existing free-text motherTongue
+     * above (V27). Never inferred from religion/state/address; null means
+     * "Not Recorded".
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "mother_language_id")
+    private LanguageMaster motherLanguage;
+
+    /** Restricted personnel data (Spec Section 19-22) - see EmployeeResponse's includeRestrictedParticulars gating before exposing this on any broad/list projection. */
+    @Column(name = "personal_mark_of_identification", length = 255)
+    private String personalMarkOfIdentification;
+
+    /** PIMS Core field consumed (not owned) by LTC eligibility. Null means LTC falls back to permanent address. */
+    @Column(name = "ltc_home_town", length = 255)
+    private String ltcHomeTown;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -242,6 +298,10 @@ public class Employee implements Auditable {
 
     public Long getId() {
         return id;
+    }
+
+    public String getDataClassification() {
+        return dataClassification;
     }
 
     public String getEmployeeCode() {
@@ -300,8 +360,36 @@ public class Employee implements Auditable {
         this.lastName = lastName;
     }
 
+    /**
+     * "First Last" (no middle name) exactly as reports and payroll extracts have always printed it, but without the literal
+     * "null" when the (optional) last name is absent.
+     */
+    public String firstAndLastName() {
+        String first = firstName == null ? "" : firstName.trim();
+        String last = lastName == null ? "" : lastName.trim();
+        return last.isEmpty() ? first : first + " " + last;
+    }
+
+    /**
+     * "First [Middle] [Last]" with blank parts omitted - safe to print when the (optional) middle or last name is absent,
+     * unlike {@code getFirstName() + " " + getLastName()}, which would print "null". Computed here rather than read from
+     * the DB-maintained full_name so it is also correct for an entity that has not been reloaded since it was written.
+     */
+    public String displayName() {
+        StringBuilder name = new StringBuilder();
+        for (String part : new String[] {firstName, middleName, lastName}) {
+            if (part != null && !part.isBlank()) {
+                if (name.length() > 0) name.append(' ');
+                name.append(part.trim());
+            }
+        }
+        return name.toString();
+    }
+
     public String getFullName() {
-        return fullName;
+        // full_name is retained for database/search compatibility, but older rows predate the
+        // null-safe V146 trigger.  Never expose a stale literal "null" through an API response.
+        return displayName();
     }
 
     public String getNameInRegionalLang() {
@@ -536,6 +624,62 @@ public class Employee implements Auditable {
         this.priorQualifyingServiceDays = priorQualifyingServiceDays;
     }
 
+    public ReligionMaster getReligion() {
+        return religion;
+    }
+
+    public void setReligion(ReligionMaster religion) {
+        this.religion = religion;
+    }
+
+    /** Never NON_MINORITY for an unset/OTHER/UNDISCLOSED religion - see MinorityClassification's javadoc. */
+    public MinorityClassification deriveNationalMinorityClassification() {
+        return religion != null ? religion.getMinorityClassification() : MinorityClassification.NOT_DETERMINABLE;
+    }
+
+    public Integer getHeightFeet() {
+        return heightFeet;
+    }
+
+    public void setHeightFeet(Integer heightFeet) {
+        this.heightFeet = heightFeet;
+    }
+
+    public Integer getHeightInches() {
+        return heightInches;
+    }
+
+    public void setHeightInches(Integer heightInches) {
+        this.heightInches = heightInches;
+    }
+
+    public Integer getServiceBookNumber() {
+        return serviceBookNumber;
+    }
+
+    public void setServiceBookNumber(Integer serviceBookNumber) {
+        this.serviceBookNumber = serviceBookNumber;
+    }
+
+    public LanguageMaster getMotherLanguage() {
+        return motherLanguage;
+    }
+
+    public void setMotherLanguage(LanguageMaster motherLanguage) {
+        this.motherLanguage = motherLanguage;
+    }
+
+    public String getPersonalMarkOfIdentification() {
+        return personalMarkOfIdentification;
+    }
+
+    public void setPersonalMarkOfIdentification(String personalMarkOfIdentification) {
+        this.personalMarkOfIdentification = personalMarkOfIdentification;
+    }
+
+    public String getLtcHomeTown() { return ltcHomeTown; }
+    public void setLtcHomeTown(String ltcHomeTown) { this.ltcHomeTown = ltcHomeTown; }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -585,6 +729,12 @@ public class Employee implements Auditable {
         snapshot.put("pranNumber", pranNumber);
         snapshot.put("uanNo", uanNo);
         snapshot.put("priorQualifyingServiceDays", priorQualifyingServiceDays);
+        snapshot.put("religionId", religion != null ? religion.getId() : null);
+        snapshot.put("heightFeet", heightFeet);
+        snapshot.put("heightInches", heightInches);
+        snapshot.put("serviceBookNumber", serviceBookNumber);
+        snapshot.put("motherLanguageId", motherLanguage != null ? motherLanguage.getId() : null);
+        snapshot.put("personalMarkOfIdentification", personalMarkOfIdentification);
         snapshot.put("deletedAt", deletedAt);
         return snapshot;
     }

@@ -15,6 +15,7 @@ import in.gov.jci.hrms.entity.PostMaster;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.exception.InsufficientLeaveBalanceException;
+import in.gov.jci.hrms.exception.LeaveRouteConfigurationException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.LeaveApplicationActionRepository;
@@ -60,6 +61,8 @@ class LeaveApplicationServiceTest {
     private LeaveValidationService leaveValidationService;
     @Mock
     private LeaveApplicationActionRepository leaveApplicationActionRepository;
+    @Mock
+    private StationLeaveService stationLeaveService;
 
     private LeaveApplicationService leaveApplicationService;
 
@@ -71,6 +74,12 @@ class LeaveApplicationServiceTest {
         leaveApplicationService = new LeaveApplicationService(leaveApplicationRepository, leaveTypeRepository,
                 leaveBalanceRepository, employeeRepository, supervisorResolutionService, leaveValidationService,
                 leaveApplicationActionRepository);
+        leaveApplicationService.setStationLeaveService(stationLeaveService);
+        org.mockito.Mockito.lenient().when(leaveApplicationRepository.findForUpdate(any()))
+                .thenAnswer(inv -> leaveApplicationRepository.findById(inv.getArgument(0)));
+        org.mockito.Mockito.lenient().when(leaveBalanceRepository.findForUpdate(any(), any(), any()))
+                .thenAnswer(inv -> leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(
+                        inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)));
 
         Department department = new Department("ENG", "Engineering");
         Designation designation = new Designation("Field Officer");
@@ -105,6 +114,8 @@ class LeaveApplicationServiceTest {
 
     @Test
     void create_savesAsDraftWithNoBalanceImpact() {
+        LeaveSanctionAuthorityResolver routeResolver = org.mockito.Mockito.mock(LeaveSanctionAuthorityResolver.class);
+        leaveApplicationService.setSanctionAuthorityResolver(routeResolver);
         when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
         when(leaveTypeRepository.findById(LEAVE_TYPE_ID)).thenReturn(Optional.of(leaveType));
         when(leaveValidationService.validateAndComputeDebitableDays(any(), any(), any(), any(), any()))
@@ -121,6 +132,8 @@ class LeaveApplicationServiceTest {
         assertThat(response.totalDays()).isEqualByComparingTo("3.0");
         org.mockito.Mockito.verifyNoInteractions(leaveBalanceRepository);
         org.mockito.Mockito.verifyNoInteractions(supervisorResolutionService);
+        org.mockito.Mockito.verifyNoInteractions(routeResolver);
+        org.mockito.Mockito.verifyNoInteractions(leaveApplicationActionRepository);
     }
 
     /** SEC-007 (docs/security/SEC_001_002_REMEDIATION.md pattern). */
@@ -176,6 +189,19 @@ class LeaveApplicationServiceTest {
 
         assertThatThrownBy(() -> leaveApplicationService.create(validRequest(), EMPLOYEE_ID, false))
                 .isInstanceOf(EmployeeNotFoundException.class);
+    }
+
+    @Test
+    void create_rhThroughGenericEndpoint_isRejectedBeforePersistence() {
+        LeaveType rh = new LeaveType("RH", "Restricted Holiday", new BigDecimal("2.0"), false, true);
+        ReflectionTestUtils.setField(rh, "id", LEAVE_TYPE_ID);
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        when(leaveTypeRepository.findById(LEAVE_TYPE_ID)).thenReturn(Optional.of(rh));
+
+        assertThatThrownBy(() -> leaveApplicationService.create(validRequest(), EMPLOYEE_ID, false))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("dedicated full-day RH");
+        org.mockito.Mockito.verifyNoInteractions(leaveApplicationRepository);
     }
 
     @Test
@@ -312,7 +338,7 @@ class LeaveApplicationServiceTest {
     }
 
     @Test
-    void submit_whenNoApproverResolvable_stillSubmitsWithNullApprover() {
+    void submit_whenNoApproverResolvable_failsSafely() {
         LeaveApplication application = applicationFrom(APPLICATION_ID, validRequest());
         LeaveBalance balance = balanceOf(new BigDecimal("30.0"), new BigDecimal("0.0"), new BigDecimal("0.0"));
 
@@ -321,11 +347,41 @@ class LeaveApplicationServiceTest {
                 .thenReturn(Optional.of(balance));
         when(supervisorResolutionService.resolveSupervisor(EMPLOYEE_ID)).thenReturn(Optional.empty());
 
-        LeaveApplicationResponse response = leaveApplicationService.submit(APPLICATION_ID);
+        assertThatThrownBy(() -> leaveApplicationService.submit(APPLICATION_ID))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("AUTHORITY_CONFIGURATION_MISSING");
+    }
 
-        assertThat(response.status()).isEqualTo(LeaveApplicationStatus.PENDING_APPROVAL);
-        assertThat(response.approverEmployeeId()).isNull();
-        assertThat(balance.getReservedDays()).isEqualByComparingTo("3.0");
+    @Test
+    void submit_whenApplicantHasNoSanctionedPost_propagatesControlledRouteFailure() {
+        assertControlledRouteFailure("NO_SANCTIONED_POST");
+    }
+
+    @Test
+    void submit_whenSanctionRuleIsMissing_propagatesControlledRouteFailure() {
+        assertControlledRouteFailure("LEAVE_SANCTION_RULE_NOT_FOUND");
+    }
+
+    @Test
+    void submit_whenSanctionAuthorityIsMissing_propagatesControlledRouteFailure() {
+        assertControlledRouteFailure("SANCTION_AUTHORITY_INCUMBENT_NOT_FOUND");
+    }
+
+    private void assertControlledRouteFailure(String reasonCode) {
+        LeaveApplication application = applicationFrom(APPLICATION_ID, validRequest());
+        LeaveBalance balance = balanceOf(new BigDecimal("30.0"), BigDecimal.ZERO, BigDecimal.ZERO);
+        LeaveSanctionAuthorityResolver routeResolver = org.mockito.Mockito.mock(LeaveSanctionAuthorityResolver.class);
+        leaveApplicationService.setSanctionAuthorityResolver(routeResolver);
+
+        when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, LEAVE_TYPE_ID, YEAR))
+                .thenReturn(Optional.of(balance));
+        when(routeResolver.snapshot(application)).thenThrow(new LeaveRouteConfigurationException(
+                reasonCode, "Route configuration is incomplete", "LEAVE_ROUTE"));
+
+        assertThatThrownBy(() -> leaveApplicationService.submit(APPLICATION_ID))
+                .isInstanceOf(LeaveRouteConfigurationException.class)
+                .hasMessageContaining(reasonCode);
     }
 
     @Test
@@ -377,17 +433,46 @@ class LeaveApplicationServiceTest {
     void approve_movesReservedDaysIntoUsedDays() {
         LeaveApplication application = applicationFrom(APPLICATION_ID, validRequest());
         application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
+        Employee actor = employeeWithId(20L, "EMP-020", "Ravi"); application.setCurrentAssignedTo(actor);
         LeaveBalance balance = balanceOf(new BigDecimal("30.0"), new BigDecimal("2.0"), new BigDecimal("3.0"));
 
         when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
         when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, LEAVE_TYPE_ID, YEAR))
                 .thenReturn(Optional.of(balance));
 
-        LeaveApplicationResponse response = leaveApplicationService.approve(APPLICATION_ID);
+        when(employeeRepository.findById(20L)).thenReturn(Optional.of(actor));
+        LeaveApplicationResponse response = leaveApplicationService.sanction(APPLICATION_ID, null, 20L);
 
         assertThat(response.status()).isEqualTo(LeaveApplicationStatus.APPROVED);
         assertThat(balance.getReservedDays()).isEqualByComparingTo("0.0");
         assertThat(balance.getUsedDays()).isEqualByComparingTo("5.0");
+    }
+
+    @Test
+    void approve_outstationRh_grantsExactlyOneLinkedStationLeave() {
+        LeaveType rh = new LeaveType("RH", "Restricted Holiday", new BigDecimal("2.0"), false, true);
+        ReflectionTestUtils.setField(rh, "id", LEAVE_TYPE_ID);
+        LeaveApplication application = new LeaveApplication(employee, rh, LocalDate.of(YEAR, 10, 20),
+                LocalDate.of(YEAR, 10, 20), BigDecimal.ONE, "Observance");
+        ReflectionTestUtils.setField(application, "id", APPLICATION_ID);
+        application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
+        Employee actor = employeeWithId(20L, "EMP-020", "Ravi"); application.setCurrentAssignedTo(actor);
+        application.setOutstationIntent(true);
+        application.setOutstationDepartureAt(java.time.Instant.parse("2026-10-19T12:00:00Z"));
+        application.setOutstationReturnAt(java.time.Instant.parse("2026-10-21T12:00:00Z"));
+        application.setOutstationAddress("Delhi"); application.setOutstationContact("9999999999");
+        LeaveBalance balance = new LeaveBalance(employee, rh, YEAR, new BigDecimal("2.0"));
+        balance.setReservedDays(BigDecimal.ONE);
+        when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, LEAVE_TYPE_ID, YEAR))
+                .thenReturn(Optional.of(balance));
+
+        when(employeeRepository.findById(20L)).thenReturn(Optional.of(actor));
+        leaveApplicationService.sanction(APPLICATION_ID, null, 20L);
+
+        org.mockito.Mockito.verify(stationLeaveService, org.mockito.Mockito.times(1))
+                .grantDeemedPermission(application, actor);
+        assertThat(balance.getUsedDays()).isEqualByComparingTo("1.0");
     }
 
     @Test
@@ -405,16 +490,20 @@ class LeaveApplicationServiceTest {
     void reject_releasesReservedDaysBackToZero() {
         LeaveApplication application = applicationFrom(APPLICATION_ID, validRequest());
         application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
+        Employee actor = employeeWithId(20L, "EMP-020", "Ravi"); application.setCurrentAssignedTo(actor);
         LeaveBalance balance = balanceOf(new BigDecimal("30.0"), new BigDecimal("2.0"), new BigDecimal("3.0"));
 
         when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
         when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, LEAVE_TYPE_ID, YEAR))
                 .thenReturn(Optional.of(balance));
 
-        LeaveApplicationResponse response = leaveApplicationService.reject(APPLICATION_ID);
+        when(employeeRepository.findById(20L)).thenReturn(Optional.of(actor));
+        LeaveApplicationResponse response = leaveApplicationService.rejectWithRemarks(APPLICATION_ID, "Rejected", 20L);
 
         assertThat(response.status()).isEqualTo(LeaveApplicationStatus.REJECTED);
         assertThat(balance.getReservedDays()).isEqualByComparingTo("0.0");
+        org.mockito.Mockito.verify(stationLeaveService).revokeDeemedPermission(application,
+                "Linked leave application rejected");
         assertThat(balance.getUsedDays()).isEqualByComparingTo("2.0");
     }
 
@@ -454,6 +543,8 @@ class LeaveApplicationServiceTest {
 
         assertThat(response.status()).isEqualTo(LeaveApplicationStatus.CANCELLED);
         assertThat(balance.getReservedDays()).isEqualByComparingTo("0.0");
+        org.mockito.Mockito.verify(stationLeaveService).revokeDeemedPermission(application,
+                "Linked leave application cancelled");
     }
 
     @Test
@@ -483,6 +574,12 @@ class LeaveApplicationServiceTest {
     private LeaveApplication commutedApplication(BigDecimal totalDays) {
         LeaveApplication application = new LeaveApplication(employee, commutedLeaveType(), LocalDate.of(YEAR, 3, 10),
                 LocalDate.of(YEAR, 3, 11), totalDays, "Commuted leave request");
+        application.setCommutedCategory(in.gov.jci.hrms.entity.CommutedLeaveCategory.MEDICAL);
+        in.gov.jci.hrms.entity.EmployeeDocument document = new in.gov.jci.hrms.entity.EmployeeDocument(employee,
+                in.gov.jci.hrms.entity.DocumentCategory.OTHER, "Medical certificate", "protected/test-medical.pdf");
+        application.setMedicalDocument(document);
+        application.setMedicalAuthority("Authorised Medical Officer");
+        application.setMedicalDocumentDate(LocalDate.of(YEAR, 3, 9));
         ReflectionTestUtils.setField(application, "id", APPLICATION_ID);
         return application;
     }
@@ -496,7 +593,9 @@ class LeaveApplicationServiceTest {
         when(leaveTypeRepository.findByCode("HPL")).thenReturn(Optional.of(hplLeaveType()));
         when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, HPL_LEAVE_TYPE_ID, YEAR))
                 .thenReturn(Optional.of(hplBalance));
-        when(supervisorResolutionService.resolveSupervisor(EMPLOYEE_ID)).thenReturn(Optional.empty());
+        Employee actor = employeeWithId(20L, "EMP-020", "Ravi");
+        when(supervisorResolutionService.resolveSupervisor(EMPLOYEE_ID)).thenReturn(Optional.of(
+                new SupervisorResolutionService.SupervisorResolution(actor, null)));
 
         LeaveApplicationResponse response = leaveApplicationService.submit(APPLICATION_ID);
 
@@ -509,6 +608,7 @@ class LeaveApplicationServiceTest {
     void approve_commutedLeave_movesDoubleFromHplReservedToUsed() {
         LeaveApplication application = commutedApplication(new BigDecimal("2.0"));
         application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
+        Employee actor = employeeWithId(20L, "EMP-020", "Ravi"); application.setCurrentAssignedTo(actor);
         LeaveBalance hplBalance = new LeaveBalance(employee, hplLeaveType(), YEAR, new BigDecimal("20.0"));
         hplBalance.setReservedDays(new BigDecimal("4.0"));
 
@@ -517,7 +617,8 @@ class LeaveApplicationServiceTest {
         when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, HPL_LEAVE_TYPE_ID, YEAR))
                 .thenReturn(Optional.of(hplBalance));
 
-        leaveApplicationService.approve(APPLICATION_ID);
+        when(employeeRepository.findById(20L)).thenReturn(Optional.of(actor));
+        leaveApplicationService.sanction(APPLICATION_ID, null, 20L);
 
         assertThat(hplBalance.getReservedDays()).isEqualByComparingTo("0.0");
         assertThat(hplBalance.getUsedDays()).isEqualByComparingTo("4.0");
@@ -551,6 +652,39 @@ class LeaveApplicationServiceTest {
                 .isInstanceOf(BusinessRuleViolationException.class);
     }
 
+    @Test
+    void submit_studyCommuted_179Plus1Allowed() {
+        LeaveApplication application=commutedApplication(BigDecimal.ONE);application.setCommutedCategory(in.gov.jci.hrms.entity.CommutedLeaveCategory.STUDY_PUBLIC_INTEREST);
+        LeaveBalance hpl=new LeaveBalance(employee,hplLeaveType(),YEAR,new BigDecimal("400"));hpl.setAuthorityState(in.gov.jci.hrms.entity.LeaveAuthorityState.UNIFIED_ACTIVE);
+        when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));when(leaveTypeRepository.findByCode("HPL")).thenReturn(Optional.of(hplLeaveType()));when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID,HPL_LEAVE_TYPE_ID,YEAR)).thenReturn(Optional.of(hpl));when(leaveApplicationRepository.sumSanctionedStudyCommutedDays(EMPLOYEE_ID)).thenReturn(new BigDecimal("179"));
+        Employee actor=employeeWithId(20L,"EMP-020","Ravi");when(supervisorResolutionService.resolveSupervisor(EMPLOYEE_ID)).thenReturn(Optional.of(new SupervisorResolutionService.SupervisorResolution(actor,null)));
+        assertThat(leaveApplicationService.submit(APPLICATION_ID).status()).isEqualTo(LeaveApplicationStatus.PENDING_APPROVAL);assertThat(hpl.getReservedDays()).isEqualByComparingTo("2");
+    }
+
+    @Test
+    void submit_studyCommuted_180Plus1Rejected() {
+        LeaveApplication application=commutedApplication(BigDecimal.ONE);application.setCommutedCategory(in.gov.jci.hrms.entity.CommutedLeaveCategory.STUDY_PUBLIC_INTEREST);
+        LeaveBalance hpl=new LeaveBalance(employee,hplLeaveType(),YEAR,new BigDecimal("400"));hpl.setAuthorityState(in.gov.jci.hrms.entity.LeaveAuthorityState.UNIFIED_ACTIVE);
+        when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));when(leaveTypeRepository.findByCode("HPL")).thenReturn(Optional.of(hplLeaveType()));when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID,HPL_LEAVE_TYPE_ID,YEAR)).thenReturn(Optional.of(hpl));when(leaveApplicationRepository.sumSanctionedStudyCommutedDays(EMPLOYEE_ID)).thenReturn(new BigDecimal("180"));
+        assertThatThrownBy(()->leaveApplicationService.submit(APPLICATION_ID)).hasMessageContaining("COMMUTED_STUDY_LIMIT_EXCEEDED");
+    }
+
+    @Test
+    void submit_studyCommuted_legacyHistoryRejectedAsReconciliationRequired() {
+        LeaveApplication application=commutedApplication(BigDecimal.ONE);application.setCommutedCategory(in.gov.jci.hrms.entity.CommutedLeaveCategory.STUDY_PUBLIC_INTEREST);
+        LeaveBalance hpl=new LeaveBalance(employee,hplLeaveType(),YEAR,new BigDecimal("400"));
+        when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));when(leaveTypeRepository.findByCode("HPL")).thenReturn(Optional.of(hplLeaveType()));when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID,HPL_LEAVE_TYPE_ID,YEAR)).thenReturn(Optional.of(hpl));
+        assertThatThrownBy(()->leaveApplicationService.submit(APPLICATION_ID)).hasMessageContaining("LEAVE_BALANCE_RECONCILIATION_REQUIRED");
+    }
+
+    @Test
+    void submit_maternityContinuation_over60Rejected() {
+        LeaveApplication application=commutedApplication(new BigDecimal("61"));application.setCommutedCategory(in.gov.jci.hrms.entity.CommutedLeaveCategory.MATERNITY_ADOPTION_CONTINUATION);
+        LeaveType maternity=new LeaveType("MATERNITY","Maternity",BigDecimal.ZERO,false,true);LeaveApplication parent=new LeaveApplication(employee,maternity,LocalDate.of(YEAR,1,1),LocalDate.of(YEAR,3,9),new BigDecimal("68"),"parent");parent.setStatus(LeaveApplicationStatus.APPROVED);application.setQualifyingParentLeave(parent);
+        LeaveBalance hpl=new LeaveBalance(employee,hplLeaveType(),YEAR,new BigDecimal("400"));when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));when(leaveTypeRepository.findByCode("HPL")).thenReturn(Optional.of(hplLeaveType()));when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID,HPL_LEAVE_TYPE_ID,YEAR)).thenReturn(Optional.of(hpl));
+        assertThatThrownBy(()->leaveApplicationService.submit(APPLICATION_ID)).hasMessageContaining("COMMUTED_MATERNITY_CONTINUATION_LIMIT_EXCEEDED");
+    }
+
     // ---- multi-tier routing: forward / sanction / rejectWithRemarks / getRoutingHistory / getSanctionsHistory ----
 
     private Employee employeeWithId(long id, String code, String firstName) {
@@ -561,30 +695,34 @@ class LeaveApplicationServiceTest {
     }
 
     @Test
-    void forward_whenPendingApproval_movesCurrentAssignedToAndLogsRecommendForward() {
+    void forward_whenCompetentAuthorityIsNotConfigured_failsSafely() {
         LeaveApplication application = applicationFrom(APPLICATION_ID, validRequest());
         application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
         Employee actor = employeeWithId(20L, "EMP-020", "Ravi");
-        Employee forwardedTo = employeeWithId(99L, "EMP-099", "Meera");
         application.setCurrentAssignedTo(actor);
 
         when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
-        when(employeeRepository.findById(99L)).thenReturn(Optional.of(forwardedTo));
-        when(employeeRepository.findById(20L)).thenReturn(Optional.of(actor));
+        assertThatThrownBy(() -> leaveApplicationService.forward(APPLICATION_ID, 99L, "Please review", 20L))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("AUTHORITY_CONFIGURATION_MISSING");
+    }
 
-        LeaveApplicationResponse response = leaveApplicationService.forward(APPLICATION_ID, 99L, "Please review", 20L);
+    @Test
+    void forward_andSanction_ofLeaveOverThreeDays_areGatedByTheLinkOfficerRule_withoutMovingTheApplication() {
+        LeaveApplication application = applicationFrom(APPLICATION_ID, validRequest());
+        application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
+        Employee actor = employeeWithId(20L, "EMP-020", "Ravi");
+        application.setCurrentAssignedTo(actor);
+        org.mockito.Mockito.lenient().when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        org.mockito.Mockito.lenient().when(leaveApplicationRepository.findForUpdate(APPLICATION_ID)).thenReturn(Optional.of(application));
+        LeaveLinkOfficerService linkOfficers = org.mockito.Mockito.mock(LeaveLinkOfficerService.class);
+        org.mockito.Mockito.doThrow(new BusinessRuleViolationException("LINK_OFFICER_REQUIRED")).when(linkOfficers).requireValidForLeave(application);
+        leaveApplicationService.setLeaveLinkOfficerService(linkOfficers);
 
-        assertThat(response.workflowStage()).isEqualTo(in.gov.jci.hrms.entity.LeaveWorkflowStage.RECOMMENDED);
-        assertThat(response.currentAssignedToEmployeeId()).isEqualTo(99L);
-        assertThat(response.status()).isEqualTo(LeaveApplicationStatus.PENDING_APPROVAL);
-
-        org.mockito.ArgumentCaptor<in.gov.jci.hrms.entity.LeaveApplicationAction> captor =
-                org.mockito.ArgumentCaptor.forClass(in.gov.jci.hrms.entity.LeaveApplicationAction.class);
-        org.mockito.Mockito.verify(leaveApplicationActionRepository).save(captor.capture());
-        assertThat(captor.getValue().getActionType()).isEqualTo(in.gov.jci.hrms.entity.LeaveActionType.RECOMMEND_FORWARD);
-        assertThat(captor.getValue().getActionBy().getId()).isEqualTo(20L);
-        assertThat(captor.getValue().getForwardedTo().getId()).isEqualTo(99L);
-        assertThat(captor.getValue().getRemarks()).isEqualTo("Please review");
+        assertThatThrownBy(() -> leaveApplicationService.forward(APPLICATION_ID, 99L, "Please review", 20L)).hasMessageContaining("LINK_OFFICER_REQUIRED");
+        assertThatThrownBy(() -> leaveApplicationService.sanction(APPLICATION_ID, "ok", 20L)).hasMessageContaining("LINK_OFFICER_REQUIRED");
+        assertThat(application.getStatus()).isEqualTo(LeaveApplicationStatus.PENDING_APPROVAL);
+        assertThat(application.getCurrentAssignedTo()).isSameAs(actor);
     }
 
     @Test
@@ -602,6 +740,7 @@ class LeaveApplicationServiceTest {
         application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
         LeaveBalance balance = balanceOf(new BigDecimal("30.0"), new BigDecimal("2.0"), new BigDecimal("3.0"));
         Employee actor = employeeWithId(20L, "EMP-020", "Ravi");
+        application.setCurrentAssignedTo(actor);
 
         when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
         when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, LEAVE_TYPE_ID, YEAR))
@@ -657,6 +796,7 @@ class LeaveApplicationServiceTest {
         application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
         LeaveBalance balance = balanceOf(new BigDecimal("30.0"), new BigDecimal("2.0"), new BigDecimal("3.0"));
         Employee actor = employeeWithId(20L, "EMP-020", "Ravi");
+        application.setCurrentAssignedTo(actor);
 
         when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
         when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(EMPLOYEE_ID, LEAVE_TYPE_ID, YEAR))

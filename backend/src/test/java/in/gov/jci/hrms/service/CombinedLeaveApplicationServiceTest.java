@@ -26,13 +26,15 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -48,6 +50,12 @@ class CombinedLeaveApplicationServiceTest {
     private LeaveApplicationRepository leaveApplicationRepository;
     @Mock
     private LeaveValidationService leaveValidationService;
+    @Mock
+    private HolidayService holidayService;
+    @Mock
+    private RhApplicationWindowService windowService;
+    @Mock
+    private StationLeaveService stationLeaveService;
 
     private CombinedLeaveApplicationService service;
     private Employee employee;
@@ -58,7 +66,7 @@ class CombinedLeaveApplicationServiceTest {
     @BeforeEach
     void setUp() {
         service = new CombinedLeaveApplicationService(employeeRepository, leaveTypeRepository, holidayRepository,
-                leaveApplicationRepository, leaveValidationService);
+                leaveApplicationRepository, leaveValidationService, holidayService, windowService, stationLeaveService);
 
         Department department = new Department("ENG", "Engineering");
         ReflectionTestUtils.setField(department, "id", 10L);
@@ -80,6 +88,9 @@ class CombinedLeaveApplicationServiceTest {
         lenient().when(leaveTypeRepository.findById(100L)).thenReturn(Optional.of(clType));
         lenient().when(leaveTypeRepository.findById(101L)).thenReturn(Optional.of(rhType));
         lenient().when(holidayRepository.findById(500L)).thenReturn(Optional.of(rhHoliday));
+        lenient().when(holidayService.getMyRestrictedHolidays(1L, 2026)).thenReturn(List.of(
+                new in.gov.jci.hrms.dto.HolidayResponse(500L, rhHoliday.getHolidayDate(), rhHoliday.getName(),
+                        HolidayType.RESTRICTED, null, null, null)));
         lenient().when(leaveApplicationRepository.findByEmployeeIdAndStatusAndEndDate(any(), any(), any())).thenReturn(List.of());
         lenient().when(leaveApplicationRepository.findByEmployeeIdAndStatusAndStartDate(any(), any(), any())).thenReturn(List.of());
         lenient().when(leaveApplicationRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -88,47 +99,63 @@ class CombinedLeaveApplicationServiceTest {
     }
 
     @Test
-    void create_sameDaySplitWithOppositeHalves_createsLinkedPair() {
-        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(1L, 100L,
+    void create_sameDaySplitWithHalfDayRh_isRejected() {
+        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(100L,
                 LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 10), LeaveSession.FIRST_HALF,
-                101L, LocalDate.of(2026, 3, 10), LeaveSession.SECOND_HALF, 500L, "Personal work");
+                101L, LocalDate.of(2026, 3, 10), LeaveSession.SECOND_HALF, 500L, "Personal work",
+                false, null, null, null, null);
 
-        CombinedLeaveApplicationResponse response = service.create(request);
-
-        assertThat(response.groupApplicationId()).isNotNull();
-        assertThat(response.clApplication().groupApplicationId()).isEqualTo(response.groupApplicationId());
-        assertThat(response.rhApplication().groupApplicationId()).isEqualTo(response.groupApplicationId());
+        assertThatThrownBy(() -> service.create(request, 1L))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("full day");
     }
 
     @Test
     void create_sameDaySplitWithSameHalfTwice_throws() {
-        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(1L, 100L,
+        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(100L,
                 LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 10), LeaveSession.FIRST_HALF,
-                101L, LocalDate.of(2026, 3, 10), LeaveSession.FIRST_HALF, 500L, "Personal work");
+                101L, LocalDate.of(2026, 3, 10), LeaveSession.FIRST_HALF, 500L, "Personal work",
+                false, null, null, null, null);
 
-        assertThatThrownBy(() -> service.create(request))
+        assertThatThrownBy(() -> service.create(request, 1L))
                 .isInstanceOf(BusinessRuleViolationException.class)
-                .hasMessageContaining("opposite half-day sessions");
+                .hasMessageContaining("full day");
     }
 
     @Test
     void create_contiguousRhSuffix_createsLinkedPair() {
-        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(1L, 100L,
+        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(100L,
                 LocalDate.of(2026, 3, 9), LocalDate.of(2026, 3, 9), LeaveSession.FULL_DAY,
-                101L, LocalDate.of(2026, 3, 10), LeaveSession.FULL_DAY, 500L, "Extended weekend");
+                101L, LocalDate.of(2026, 3, 10), LeaveSession.FULL_DAY, 500L, "Extended weekend",
+                false, null, null, null, null);
 
-        CombinedLeaveApplicationResponse response = service.create(request);
+        CombinedLeaveApplicationResponse response = service.create(request, 1L);
 
         assertThat(response.rhApplication().startDate()).isEqualTo(LocalDate.of(2026, 3, 10));
     }
 
     @Test
-    void create_rhNotContiguousOrSameDay_throws() {
-        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(1L, 100L,
-                LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 1), LeaveSession.FULL_DAY,
-                101L, LocalDate.of(2026, 3, 10), LeaveSession.FULL_DAY, 500L, "Not contiguous");
+    void create_contiguousRhWithOutstation_mapsOnePermissionToRhLeg() {
+        Instant departure = Instant.parse("2026-03-08T12:00:00Z");
+        Instant returning = Instant.parse("2026-03-11T12:00:00Z");
+        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(100L,
+                LocalDate.of(2026, 3, 9), LocalDate.of(2026, 3, 9), LeaveSession.FULL_DAY,
+                101L, LocalDate.of(2026, 3, 10), LeaveSession.FULL_DAY, 500L, "Travel",
+                true, departure, returning, "Delhi", "9999999999");
+        service.create(request, 1L);
+        verify(stationLeaveService).applyOutstationDetails(argThat(application ->
+                        "RH".equals(application.getLeaveType().getCode())), eq(true), eq(departure), eq(returning),
+                eq("Delhi"), eq("9999999999"));
+    }
 
-        assertThatThrownBy(() -> service.create(request)).isInstanceOf(BusinessRuleViolationException.class);
+    @Test
+    void create_rhNotContiguousOrSameDay_throws() {
+        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(100L,
+                LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 1), LeaveSession.FULL_DAY,
+                101L, LocalDate.of(2026, 3, 10), LeaveSession.FULL_DAY, 500L, "Not contiguous",
+                false, null, null, null, null);
+
+        assertThatThrownBy(() -> service.create(request, 1L)).isInstanceOf(BusinessRuleViolationException.class);
     }
 
     @Test
@@ -142,10 +169,11 @@ class CombinedLeaveApplicationServiceTest {
         when(leaveApplicationRepository.findByEmployeeIdAndStatusAndEndDate(1L, LeaveApplicationStatus.APPROVED,
                 LocalDate.of(2026, 3, 8))).thenReturn(List.of(existingEl));
 
-        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(1L, 100L,
+        CombinedLeaveApplicationRequest request = new CombinedLeaveApplicationRequest(100L,
                 LocalDate.of(2026, 3, 9), LocalDate.of(2026, 3, 9), LeaveSession.FULL_DAY,
-                101L, LocalDate.of(2026, 3, 10), LeaveSession.FULL_DAY, 500L, "Adjacent to EL");
+                101L, LocalDate.of(2026, 3, 10), LeaveSession.FULL_DAY, 500L, "Adjacent to EL",
+                false, null, null, null, null);
 
-        assertThatThrownBy(() -> service.create(request)).isInstanceOf(IncompatibleLeaveCombinationException.class);
+        assertThatThrownBy(() -> service.create(request, 1L)).isInstanceOf(IncompatibleLeaveCombinationException.class);
     }
 }

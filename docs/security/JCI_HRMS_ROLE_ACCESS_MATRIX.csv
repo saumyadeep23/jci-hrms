@@ -1,0 +1,28 @@
+role,module,page_function,route,action,allowed,permission,scope,frontend_guard,backend_guard,maker_checker,status,evidence
+USER,ESS,Self leave attendance and profile,/profile|/leaves|/attendance,SELF_SERVICE,TRUE,EMPLOYEE_SELF_VIEW|LEAVE_SELF_APPLY|ATTENDANCE_SELF_PUNCH|ATTENDANCE_REGULARIZE,SELF,ALL_STAFF,permission/self checks,none,PARTIAL,V94; LeaveApplicationController; MobilePunchController
+HR_MAKER_PERS,Personnel,Personnel change preparation,/admin/personal-particulars/change-requests,PREPARE,TRUE,PERSONNEL_CHANGE_PREPARE,ASSIGNED_SCOPE,not consistently permission navigated,@rbac.hasPermission,MAKER,PARTIAL,V129; admin change request controllers
+HR_ADMIN_PERS,Personnel,Personnel change approval,/admin/personal-particulars/change-requests,APPROVE,TRUE,PERSONNEL_CHANGE_APPROVE,ASSIGNED_SCOPE,not full PIMS,@rbac.hasPermission,CHECKER,PARTIAL,V129; QualificationChangeRequestAdminController
+HR_MAKER_PERS,ALMS,Leave policy governance,/admin/leave/policy-governance,PROPOSE,TRUE,LEAVE_POLICY_PROPOSE,ASSIGNED_SCOPE,permission gate,@rbac.hasPermission,MAKER,PARTIAL,V123; LeavePolicyGovernanceController
+HR_ADMIN_PERS,ALMS,Leave policy governance,/admin/leave/policy-governance,APPROVE,TRUE,LEAVE_POLICY_APPROVE,ASSIGNED_SCOPE,permission gate,@rbac.hasPermission,CHECKER,PARTIAL,V123; LeavePolicyGovernanceController
+HR_MAKER_PERS,ALMS,Leave reconciliation,/admin/leave/reconciliation,PREPARE,TRUE,LEAVE_RECONCILIATION_PREPARE,ASSIGNED_SCOPE,UNKNOWN,@rbac.hasPermission,MAKER,PARTIAL,V122; LeaveReconciliationAdminController
+HR_ADMIN_PERS,ALMS,Leave reconciliation,/admin/leave/reconciliation,VERIFY_ACTIVATE,TRUE,LEAVE_RECONCILIATION_VERIFY|LEAVE_RECONCILIATION_ACTIVATE,ASSIGNED_SCOPE,UNKNOWN,@rbac.hasPermission,CHECKER,PARTIAL,V122; LeaveReconciliationAdminController
+HR_MAKER_PERS,ALMS,Monthly late condonation,/leave/administration,PREPARE_SUBMIT,TRUE,LATE_CONDONATION_PREPARE|LATE_CONDONATION_SUBMIT,ASSIGNED_SCOPE,permission gate,@rbac.hasPermission,MAKER,PARTIAL,V115; LateCondonationController
+HR_ADMIN_PERS,ALMS,Monthly late condonation,/leave/administration,REVIEW_FORWARD_CLOSE,TRUE,LATE_CONDONATION_HR_REVIEW|LATE_CONDONATION_FORWARD|LATE_CONDONATION_CLOSE_CYCLE,ASSIGNED_SCOPE,permission gate,@rbac.hasPermission,CHECKER,PARTIAL,V115; LateCondonationController
+HR_MAKER_PERS,ALMS,Attendance periods,/attendance/periods,PREPARE_REOPEN_REQUEST,TRUE,ATTENDANCE_PERIOD_PREPARE|ATTENDANCE_PERIOD_REOPEN_REQUEST,ASSIGNED_SCOPE,HR_ADMIN plus permission,@rbac.hasPermission,MAKER,PARTIAL,V120; AttendancePeriodController
+HR_ADMIN_PERS,ALMS,Attendance periods,/attendance/periods,FINALISE_REOPEN_APPROVE,TRUE,ATTENDANCE_PERIOD_FINALISE|ATTENDANCE_PERIOD_REOPEN_APPROVE,ASSIGNED_SCOPE,HR_ADMIN plus permission,@rbac.hasPermission,CHECKER,PARTIAL,V120; AttendancePeriodController
+HR_MAKER_BILL,Payroll,Payroll batch,UNKNOWN,PREPARE,TRUE,PAYROLL_VIEW|PAYROLL_PREPARE,ASSIGNED_SCOPE,legacy role groups,legacy/mixed,MAKER,PARTIAL,V94; PayrollBatchController
+HR_ADMIN_BILL,Payroll,Payroll batch,UNKNOWN,FINALIZE_REVERSE,TRUE,PAYROLL_VIEW|PAYROLL_FINALIZE|PAYROLL_REVERSE,ASSIGNED_SCOPE,legacy role groups,legacy/mixed,CHECKER,PARTIAL,V94; PayrollBatchController
+HR_ADMIN,PIMS,Employee onboarding and workspace,/pims|/employees|/admin/users,ADMINISTER,PARTIAL,USER_VIEW|USER_PROVISION|USER_INVITE|EMPLOYEE_VIEW,ASSIGNED_SCOPE,HR_ADMIN,hasRole('HR_ADMIN'),ADMIN,PARTIAL,V94; App.tsx; nav-config.ts
+FIN_MAKER_CPF,CPF,CPF preparation,UNKNOWN,PREPARE,TRUE,CPF_VIEW|CPF_PREPARE,ASSIGNED_SCOPE,legacy CPF roles,legacy/mixed,MAKER,PARTIAL,V94; CPF controllers
+FIN_ADMIN_CPF,CPF,CPF checker actions,UNKNOWN,SANCTION_DISBURSE_INTEREST,TRUE,CPF_SANCTION|CPF_DISBURSE|CPF_INTEREST_*,ASSIGNED_SCOPE,legacy CPF roles,legacy/mixed,CHECKER,PARTIAL,V94; CPF controllers
+FIN_MAKER_DISB,Disbursement,Supplementary disbursement,/leave/financial-processing,VERIFY_PAYEE,TRUE,DISBURSEMENT_PREPARE,ASSIGNED_SCOPE,permission gate,@rbac.hasPermission,MAKER,VERIFIED,SupplementaryDisbursementController
+FIN_ADMIN_DISB,Disbursement,Supplementary disbursement,/leave/financial-processing,AUTHORIZE_PAY_REVERSE,TRUE,DISBURSEMENT_AUTHORIZE|DISBURSEMENT_REVERSE,ASSIGNED_SCOPE,permission gate,@rbac.hasPermission,CHECKER,VERIFIED,SupplementaryDisbursementController
+JCIECCS_MAKER,JCIECCS,Co-op lifecycle,/jcieccs,PREPARE,TRUE,JCIECCS_VIEW|JCIECCS_PREPARE,ASSIGNED_SCOPE,legacy role group,UNKNOWN,MAKER,PARTIAL,V94; nav-config.ts
+JCIECCS_ADMIN,JCIECCS,Co-op lifecycle,/jcieccs,APPROVE_REVERSE_RECONCILE_SETTLE,TRUE,JCIECCS_VIEW|JCIECCS_APPROVE|JCIECCS_REVERSE|JCIECCS_RECONCILE|JCIECCS_SETTLE,ASSIGNED_SCOPE,legacy role group,UNKNOWN,CHECKER,PARTIAL,V94; nav-config.ts
+SYSTEM_ADMIN,Administration,Users roles diagnostics audit,/admin/users,ADMINISTER,TRUE,USER_*|SECURITY_DIAGNOSTICS_VIEW|AUDIT_VIEW,ASSIGNED_SCOPE,USER_VIEW permission,@rbac.hasPermission,TECHNICAL,VERIFIED,V94; AdminUserRoleController
+SYSTEM_ADMIN,Business authority,Payroll CPF Disbursement JCIECCS,UNKNOWN,APPROVE_FINALIZE, FALSE,NONE,NOT_SCOPE_CONTROLLED,none,no matching permission,none,VERIFIED,V94 explicit exclusions
+FIN_ADMIN,Finance,Legacy finance pages,UNKNOWN,ANY,UNKNOWN,NONE,ASSIGNED_SCOPE,FINANCE_ADMIN legacy guard,hasRole('FINANCE_ADMIN'),UNKNOWN,CRITICAL,V94 vs legacy controllers
+HR_MAKER_EST,Establishment,Maker workflow,UNKNOWN,ANY,UNKNOWN,NONE,ASSIGNED_SCOPE,UNKNOWN,UNKNOWN,MAKER,NOT_IMPLEMENTED,V94
+HR_ADMIN_EST,Establishment,Checker workflow,UNKNOWN,ANY,UNKNOWN,NONE,ASSIGNED_SCOPE,UNKNOWN,UNKNOWN,CHECKER,NOT_IMPLEMENTED,V94
+IT_MAKER_STORE,Store,Maker workflow,UNKNOWN,ANY,UNKNOWN,NONE,ASSIGNED_SCOPE,UNKNOWN,UNKNOWN,MAKER,NOT_IMPLEMENTED,V94
+IT_ADMIN_STORE,Store,Checker workflow,UNKNOWN,ANY,UNKNOWN,NONE,ASSIGNED_SCOPE,UNKNOWN,UNKNOWN,CHECKER,NOT_IMPLEMENTED,V94

@@ -39,11 +39,13 @@ public class JciEccsIntegrityCheckController {
     }
 
     @GetMapping("/loans/{loanId}")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsIntegrityCheckResultResponse> checkLoan(@PathVariable Long loanId) {
         return toResponses(integrityCheckService.checkLoan(loanId));
     }
 
     @GetMapping("/recoveries/{recoveryId}")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsIntegrityCheckResultResponse> checkRecovery(@PathVariable Long recoveryId) {
         return toResponses(integrityCheckService.checkRecovery(recoveryId));
     }
@@ -53,6 +55,7 @@ public class JciEccsIntegrityCheckController {
      * lifecycle. See {@link JciEccsMigratedLoanValidationService}'s own javadoc for why this is a separate
      * check from {@link #checkLoan}, not a variant of it. */
     @GetMapping("/loans/{loanId}/migration-validate")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsIntegrityCheckResultResponse> validateMigratedLoan(@PathVariable Long loanId) {
         return toResponses(migratedLoanValidationService.validate(loanId));
     }

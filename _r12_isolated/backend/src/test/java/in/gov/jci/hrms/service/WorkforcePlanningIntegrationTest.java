@@ -1,0 +1,7 @@
+package in.gov.jci.hrms.service;
+import in.gov.jci.hrms.fixture.RpTestFixtureFactory; import in.gov.jci.hrms.repository.*; import org.junit.jupiter.api.Test; import org.springframework.beans.factory.annotation.Autowired; import org.springframework.boot.test.context.SpringBootTest; import org.springframework.test.context.ActiveProfiles; import org.springframework.transaction.annotation.Transactional; import static org.assertj.core.api.Assertions.assertThat;
+/** Disposable PostgreSQL integration admission for the Release 12 read model. */
+@SpringBootTest @ActiveProfiles("test") @Transactional class WorkforcePlanningIntegrationTest {
+ @Autowired WorkforcePlanningService planning; @Autowired RpTestFixtureFactory fixture; @Autowired PostMasterRepository posts; @Autowired PostIncumbencyRepository incumbencies; @Autowired RpPromotionTargetReservationRepository reservations;
+ @Test void persistedGroupFixtures_areReadWithoutMutatingOperationalRecords(){var f=fixture.create(2); long postCount=posts.count(), incumbentCount=incumbencies.count(), reservationCount=reservations.count(); var view=planning.position(null); assertThat(view.groups()).anyMatch(g->g.groupCode().startsWith("RPG")&&g.sanctioned()==2&&g.allocated()==2&&g.vacant()==2&&g.unallocated()==0); assertThat(posts.count()).isEqualTo(postCount);assertThat(incumbencies.count()).isEqualTo(incumbentCount);assertThat(reservations.count()).isEqualTo(reservationCount);}
+}

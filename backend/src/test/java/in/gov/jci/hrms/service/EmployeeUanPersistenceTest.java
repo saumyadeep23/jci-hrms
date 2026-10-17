@@ -57,7 +57,7 @@ class EmployeeUanPersistenceTest {
                 Salutation.MR, "Uan", null, "Tester", Gender.MALE, LocalDate.of(1990, 1, 1), MaritalStatus.SINGLE, null,
                 "Indian", null, "ABCDE1234F", null, uanNo, null, email, null, "9000000000", null,
                 LocalDate.of(2024, 1, 1), departmentId, designationId, null, null, null,
-                EmployeeStatus.ACTIVE, false, null, null, null, null, null);
+                EmployeeStatus.ACTIVE, false, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     @Test

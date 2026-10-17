@@ -7,7 +7,9 @@ import { useToast } from '../common/ToastProvider'
 import { describeApiErrorList } from '../../lib/apiError'
 import { Modal } from '../common/Modal'
 import { Badge, PrimaryButton, SecondaryButton } from '../common/ui'
+import { useAuth } from '../../auth/AuthContext'
 import type {
+  TerminalLeaveCertificateView,
   BeneficiaryType,
   SeparationType,
   TerminalSettlementBeneficiaryRequest,
@@ -165,6 +167,37 @@ export function TerminalSettlementModal({
       queryClient.invalidateQueries({ queryKey: ['settlement', settlementId] })
     },
     onError: (error) => show({ tone: 'error', message: describeApiErrorList(error, 'Failed to approve settlement.').join('; ') }),
+  })
+
+  // ---- Leave Account verification certificate, disbursement and correction (accepted P4 backend) ----
+  const { hasPermission } = useAuth()
+  const certificates = useQuery({
+    queryKey: ['settlement-leave-verification', settlementId],
+    enabled: settlementId !== null,
+    retry: false,
+    queryFn: async () => (await apiClient.get<TerminalLeaveCertificateView[]>(`/v1/settlements/${settlementId}/leave-verification`)).data,
+  })
+  const liveCertificate = (certificates.data ?? []).find((c) => c.status === 'VERIFIED' || c.status === 'CONSUMED')
+  const [paymentReference, setPaymentReference] = useState('')
+  const [reversalReason, setReversalReason] = useState('')
+  const refreshSettlement = () => {
+    queryClient.invalidateQueries({ queryKey: ['settlement', settlementId] })
+    queryClient.invalidateQueries({ queryKey: ['settlement-leave-verification', settlementId] })
+  }
+  const verifyMutation = useMutation({
+    mutationFn: async () => (await apiClient.post(`/v1/settlements/${settlementId}/leave-verification`, {})).data,
+    onSuccess: () => { show({ tone: 'success', message: 'Leave Account verified.' }); refreshSettlement() },
+    onError: (error) => show({ tone: 'error', message: describeApiErrorList(error, 'Could not verify the Leave Account.').join('; ') }),
+  })
+  const disburseMutation = useMutation({
+    mutationFn: async () => (await apiClient.post<TerminalSettlementResponse>(`/v1/settlements/${settlementId}/disburse`, { paymentReference: paymentReference.trim() })).data,
+    onSuccess: () => { show({ tone: 'success', message: 'Settlement disbursed.' }); refreshSettlement() },
+    onError: (error) => show({ tone: 'error', message: describeApiErrorList(error, 'Could not disburse the settlement.').join('; ') }),
+  })
+  const reverseMutation = useMutation({
+    mutationFn: async () => (await apiClient.post<TerminalSettlementResponse>(`/v1/settlements/${settlementId}/reverse`, { reason: reversalReason.trim() })).data,
+    onSuccess: () => { show({ tone: 'success', message: 'Settlement reversed; leave restored by a linked reversal.' }); refreshSettlement() },
+    onError: (error) => show({ tone: 'error', message: describeApiErrorList(error, 'Could not reverse the settlement.').join('; ') }),
   })
 
   const shareSum = useMemo(() => beneficiaries.reduce((sum, b) => sum + (Number(b.sharePercentage) || 0), 0), [beneficiaries])
@@ -347,6 +380,42 @@ export function TerminalSettlementModal({
             )}
           </SettlementCard>
 
+          {settlementId !== null && (
+            <SettlementCard title="Leave Account verification & payment">
+              <p className="mb-2 text-xs text-slate-500">
+                Terminal EL/HPL cannot be approved without a Leave Account verification certificate over the leave balances frozen in this candidate (EL first, HPL fills the shortfall, EL + HPL at most 300 days).
+                If leave balances change after verification, the certificate is revoked and a refreshed settlement must be generated and re-verified. The preparer, verifier and approver must be different people.
+              </p>
+              {(certificates.data ?? []).length === 0 && <p className="text-xs text-slate-500">No certificate yet.</p>}
+              <ul className="mb-2 space-y-1 text-xs">
+                {(certificates.data ?? []).map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center gap-2">
+                    <Badge tone={c.status === 'REVOKED' ? 'danger' : 'success'}>{c.status}</Badge>
+                    <span>Verified by employee {c.verifierEmployeeId}{c.verifierDesignation ? ` (${c.verifierDesignation})` : ''} · EL {c.verifiedElDays} / HPL {c.verifiedHplDays} days · ledger boundary {c.boundaryLedgerEntryId}</span>
+                    {c.competentVerifierRule === 'REQUIRES_BUSINESS_CONFIRMATION' && <span className="text-amber-700">(competent-verifier rule not yet configured)</span>}
+                  </li>
+                ))}
+              </ul>
+              {(data.status === 'DRAFT' || data.status === 'AUDITED') && !liveCertificate && (
+                <SecondaryButton onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending}>Verify Leave Account</SecondaryButton>
+              )}
+              {data.status === 'APPROVED' && (
+                <div className="space-y-2 text-xs">
+                  <p className="text-slate-600">The leave-encashment amount is paid through <b>Supplementary Disbursement</b> (Leave Management → Financial Processing). Once that payment is recorded you can disburse the settlement here.</p>
+                  {hasPermission('DISBURSEMENT_AUTHORIZE') && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} placeholder="Payment reference" className="rounded border border-slate-300 px-2 py-1.5" />
+                      <PrimaryButton onClick={() => disburseMutation.mutate()} disabled={!paymentReference.trim() || disburseMutation.isPending}>Disburse</PrimaryButton>
+                      <input value={reversalReason} onChange={(e) => setReversalReason(e.target.value)} placeholder="Reason (to reverse before payment)" className="rounded border border-slate-300 px-2 py-1.5" />
+                      <SecondaryButton onClick={() => reverseMutation.mutate()} disabled={!reversalReason.trim() || reverseMutation.isPending}>Reverse</SecondaryButton>
+                    </div>
+                  )}
+                </div>
+              )}
+              {data.status === 'REVERSED' && <p className="text-xs text-slate-600">This settlement was reversed. Leave was restored by linked reversal entries; the original entries remain in the ledger.</p>}
+            </SettlementCard>
+          )}
+
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
             <SecondaryButton onClick={() => window.print()}>
               <Printer size={14} /> Generate Sanction Order (Printable View)
@@ -358,7 +427,7 @@ export function TerminalSettlementModal({
             ) : (
               <PrimaryButton
                 onClick={() => approveMutation.mutate()}
-                disabled={approveMutation.isPending || data.status === 'APPROVED' || data.status === 'DISBURSED' || (isDeceased && !splitValid)}
+                disabled={approveMutation.isPending || data.status === 'APPROVED' || data.status === 'DISBURSED' || data.status === 'REVERSED' || !liveCertificate || (isDeceased && !splitValid)}
               >
                 {approveMutation.isPending ? 'Approving...' : data.status === 'APPROVED' || data.status === 'DISBURSED' ? 'Approved' : 'Approve Settlement'}
               </PrimaryButton>

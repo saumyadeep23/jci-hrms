@@ -25,7 +25,6 @@ import in.gov.jci.hrms.entity.RegularPayFixation;
 import in.gov.jci.hrms.entity.ScaleType;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
-import in.gov.jci.hrms.repository.DailyAttendanceRepository;
 import in.gov.jci.hrms.repository.EmployeeNpsDeclarationRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.EmployeeVehicleAllotmentRepository;
@@ -39,6 +38,7 @@ import in.gov.jci.hrms.repository.PayrollMovementInputRepository;
 import in.gov.jci.hrms.repository.PayrollStatutoryParameterRepository;
 import in.gov.jci.hrms.repository.EmployeeCeaClaimRepository;
 import in.gov.jci.hrms.repository.PayrollTaxOverrideRepository;
+import in.gov.jci.hrms.repository.ProcurementAllowanceRateRepository;
 import in.gov.jci.hrms.repository.PtaxSlabRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import in.gov.jci.hrms.repository.StateMasterRepository;
@@ -98,10 +98,11 @@ class PayrollBatchComputationServiceTest {
     @Mock private EmployeeRepository employeeRepository;
     @Mock private RegularPayFixationRepository regularPayFixationRepository;
     @Mock private DaRateHistoryRepository daRateHistoryRepository;
-    @Mock private DailyAttendanceRepository dailyAttendanceRepository;
+    @Mock private PayrollAttendanceGateway payrollAttendanceGateway;
     @Mock private PayrollHraRateRepository payrollHraRateRepository;
     @Mock private TransportAllowanceRateRepository transportAllowanceRateRepository;
     @Mock private PtaxSlabRepository ptaxSlabRepository;
+    @Mock private ProcurementAllowanceRateRepository procurementAllowanceRateRepository;
     @Mock private StateMasterRepository stateMasterRepository;
     @Mock private PayrollStatutoryParameterRepository payrollStatutoryParameterRepository;
     @Mock private EmployeeNpsDeclarationRepository npsDeclarationRepository;
@@ -118,6 +119,9 @@ class PayrollBatchComputationServiceTest {
     @Mock private PayrollQueryService payrollQueryService;
     @Mock private CpfLoanPayrollRecoveryResolverService cpfLoanPayrollRecoveryResolverService;
     @Mock private JciEccsPayrollRecoveryResolverService jciEccsPayrollRecoveryResolverService;
+    @Mock private in.gov.jci.hrms.repository.TadaClaimRepository tadaClaimRepository;
+    @Mock private in.gov.jci.hrms.repository.MedicalClaimRepository medicalClaimRepository;
+    @Mock private in.gov.jci.hrms.repository.ArrearBillLineRepository arrearBillLineRepository;
 
     private PayrollBatchComputationService service;
 
@@ -130,13 +134,15 @@ class PayrollBatchComputationServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(payrollAttendanceGateway.lossOfPayDays(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(java.math.BigDecimal.ZERO);
         service = new PayrollBatchComputationService(payrollBatchRepository, payrollMonthlyRecordRepository,
                 payrollMonthlyHeadItemRepository, payrollMonthlyStatutoryItemRepository, employeeRepository, regularPayFixationRepository, daRateHistoryRepository,
-                dailyAttendanceRepository, payrollHraRateRepository, transportAllowanceRateRepository, ptaxSlabRepository,
-                stateMasterRepository, payrollStatutoryParameterRepository, npsDeclarationRepository, vehicleAllotmentRepository,
+                payrollAttendanceGateway, payrollHraRateRepository, transportAllowanceRateRepository, ptaxSlabRepository,
+                procurementAllowanceRateRepository, stateMasterRepository, payrollStatutoryParameterRepository, npsDeclarationRepository, vehicleAllotmentRepository,
                 quarterAllotmentService, encashmentRepository, payrollMovementInputRepository, payrollTdsEngine, payrollTaxOverrideRepository, ceaClaimRepository,
                 suspensionRecordRepository, suspensionNecRepository, deputationRecordRepository, payrollQueryService,
-                cpfLoanPayrollRecoveryResolverService, jciEccsPayrollRecoveryResolverService);
+                cpfLoanPayrollRecoveryResolverService, jciEccsPayrollRecoveryResolverService,
+                tadaClaimRepository, medicalClaimRepository, arrearBillLineRepository);
 
         batch = new PayrollBatch("BATCH-2026-08", 8, 2026, "2026-2027");
         ReflectionTestUtils.setField(batch, "id", 100L);
@@ -167,7 +173,7 @@ class PayrollBatchComputationServiceTest {
         when(regularPayFixationRepository.findByEmployee_IdOrderByEffectiveFromAsc(1L)).thenReturn(List.of(fixation));
         when(daRateHistoryRepository.findTopByScaleTypeAndActiveTrueAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
                 ScaleType.IDA, periodEnd)).thenReturn(Optional.of(new DaRateHistory(ScaleType.IDA, LocalDate.of(2026, 4, 1), new BigDecimal("17.00"), true)));
-        when(dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(1L, periodStart, periodEnd)).thenReturn(List.of());
+        when(payrollAttendanceGateway.lossOfPayDays(eq(1L), any(), any())).thenReturn(BigDecimal.ZERO);
         when(quarterAllotmentService.isHraSuppressed(1L, periodStart, periodEnd)).thenReturn(false);
         when(quarterAllotmentService.findActiveOccupancy(1L, periodStart, periodEnd)).thenReturn(Optional.empty());
         when(payrollHraRateRepository.findActiveOn(periodEnd)).thenReturn(List.of(hraRate(CityClass.Z, "10.00")));
@@ -576,7 +582,7 @@ class PayrollBatchComputationServiceTest {
 
         when(employeeRepository.findByStatus(EmployeeStatus.ACTIVE)).thenReturn(List.of(employee, secondEmployee));
         when(regularPayFixationRepository.findByEmployee_IdOrderByEffectiveFromAsc(2L)).thenReturn(List.of(secondFixation));
-        when(dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(2L, periodStart, periodEnd)).thenReturn(List.of());
+        when(payrollAttendanceGateway.lossOfPayDays(eq(2L), any(), any())).thenReturn(BigDecimal.ZERO);
         when(quarterAllotmentService.isHraSuppressed(2L, periodStart, periodEnd)).thenReturn(false);
         when(quarterAllotmentService.findActiveOccupancy(2L, periodStart, periodEnd)).thenReturn(Optional.empty());
 
@@ -651,5 +657,27 @@ class PayrollBatchComputationServiceTest {
 
         assertThat(page.getContent()).hasSize(1);
         assertThat(page.getContent().get(0).tdsOverridden()).isTrue();
+    }
+
+    // ---- Attendance boundary: Payroll consumes ONLY the finalised snapshot of the 26th..25th period, and fails closed without one ----
+
+    @Test
+    void processBatch_asksForTheAttendancePeriodOfTheSalaryMonth_neverTheCalendarMonth() {
+        service.processBatch(100L);
+
+        PayrollAttendancePeriod cycle = PayrollAttendancePeriod.of(periodStart.getYear(), periodStart.getMonthValue());
+        verify(payrollAttendanceGateway).lossOfPayDays(1L, cycle.start(), cycle.end());
+        assertThat(cycle.start()).isNotEqualTo(periodStart);
+        assertThat(cycle.end().getDayOfMonth()).isEqualTo(25);
+    }
+
+    @Test
+    void processBatch_failsClosedWhenTheAttendancePeriodIsNotFinalised_andComputesNothing() {
+        when(payrollAttendanceGateway.lossOfPayDays(eq(1L), any(), any()))
+                .thenThrow(new in.gov.jci.hrms.exception.AttendancePeriodNotFinalisedException("payroll attendance period has no finalised attendance snapshot"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.processBatch(100L)).hasMessageContaining("ATTENDANCE_PERIOD_NOT_FINALISED");
+
+        verify(payrollMonthlyRecordRepository, org.mockito.Mockito.never()).saveAndFlush(any(PayrollMonthlyRecord.class));
     }
 }

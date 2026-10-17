@@ -17,6 +17,7 @@ import in.gov.jci.hrms.entity.Salutation;
 import in.gov.jci.hrms.repository.EmployeeEmploymentCategoryRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.EmployeeServiceBookRepository;
+import in.gov.jci.hrms.repository.GradeScaleMasterRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,10 +63,14 @@ class IncrementProcessingServiceTest {
     private EmployeeServiceBookRepository serviceBookRepository;
     @Mock
     private RegularPayFixationRepository regularPayFixationRepository;
+    @Mock
+    private GradeScaleMasterRepository gradeScaleMasterRepository;
+    @Mock
+    private IncrementBatchRunLogService batchRunLogService;
 
     @Spy
     private IncrementProcessingService service = new IncrementProcessingService(
-            null, null, null, null, null);
+            null, null, null, null, null, null, null);
 
     private Employee employee;
     private EmployeeEmploymentCategory category;
@@ -79,6 +84,8 @@ class IncrementProcessingServiceTest {
         ReflectionTestUtils.setField(service, "employmentCategoryRepository", employmentCategoryRepository);
         ReflectionTestUtils.setField(service, "serviceBookRepository", serviceBookRepository);
         ReflectionTestUtils.setField(service, "regularPayFixationRepository", regularPayFixationRepository);
+        ReflectionTestUtils.setField(service, "gradeScaleMasterRepository", gradeScaleMasterRepository);
+        ReflectionTestUtils.setField(service, "batchRunLogService", batchRunLogService);
 
         Department department = new Department("ENG", "Engineering");
         Designation designation = new Designation("Officer");
@@ -123,6 +130,7 @@ class IncrementProcessingServiceTest {
         when(employeeRepository.findById(100L)).thenReturn(Optional.of(employee));
         when(employmentCategoryRepository.findByEmployeeId(100L)).thenReturn(Optional.of(category));
         when(regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(100L)).thenReturn(Optional.of(currentFixation));
+        when(gradeScaleMasterRepository.findByScaleCode("E3")).thenReturn(Optional.of(scale));
 
         IncrementBatchProcessRequest request = new IncrementBatchProcessRequest(
                 List.of(100L), "HR/INC/2026/001", LocalDate.of(2026, 4, 1), "Annual increment");
@@ -132,8 +140,7 @@ class IncrementProcessingServiceTest {
         assertThat(response.skippedCount()).isZero();
         assertThat(category.getRegularBasicPay()).isEqualByComparingTo("63650.00");
 
-        assertThat(currentFixation.isCurrent()).isFalse();
-        assertThat(currentFixation.getEffectiveTo()).isEqualTo(LocalDate.of(2026, 3, 31));
+        verify(regularPayFixationRepository).closeCurrentFixation(100L, LocalDate.of(2026, 3, 31));
 
         ArgumentCaptor<RegularPayFixation> captor = ArgumentCaptor.forClass(RegularPayFixation.class);
         verify(regularPayFixationRepository).save(captor.capture());

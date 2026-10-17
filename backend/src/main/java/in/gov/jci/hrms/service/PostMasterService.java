@@ -20,6 +20,7 @@ import in.gov.jci.hrms.repository.DepartmentalPurchaseCentreRepository;
 import in.gov.jci.hrms.repository.DesignationRepository;
 import in.gov.jci.hrms.repository.PostIncumbencyRepository;
 import in.gov.jci.hrms.repository.PostMasterRepository;
+import in.gov.jci.hrms.repository.PostMasterVersionRepository;
 import in.gov.jci.hrms.repository.RegionalOfficeRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -27,6 +28,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -45,19 +47,22 @@ public class PostMasterService {
     private final DesignationRepository designationRepository;
     private final RegionalOfficeRepository regionalOfficeRepository;
     private final DepartmentalPurchaseCentreRepository dpcRepository;
+    private final PostMasterVersionRepository postMasterVersionRepository;
 
     public PostMasterService(PostMasterRepository postMasterRepository,
                               PostIncumbencyRepository postIncumbencyRepository,
                               DepartmentRepository departmentRepository,
                               DesignationRepository designationRepository,
                               RegionalOfficeRepository regionalOfficeRepository,
-                              DepartmentalPurchaseCentreRepository dpcRepository) {
+                              DepartmentalPurchaseCentreRepository dpcRepository,
+                              PostMasterVersionRepository postMasterVersionRepository) {
         this.postMasterRepository = postMasterRepository;
         this.postIncumbencyRepository = postIncumbencyRepository;
         this.departmentRepository = departmentRepository;
         this.designationRepository = designationRepository;
         this.regionalOfficeRepository = regionalOfficeRepository;
         this.dpcRepository = dpcRepository;
+        this.postMasterVersionRepository = postMasterVersionRepository;
     }
 
     @Transactional
@@ -120,6 +125,27 @@ public class PostMasterService {
                 postMasterRepository.countByVacancyStatus(VacancyStatus.VACANT),
                 postMasterRepository.countByVacancyStatus(VacancyStatus.FROZEN),
                 postMasterRepository.countByVacancyStatus(VacancyStatus.ABOLISHED));
+    }
+
+    /** GET /api/v1/posts/by-number - POST-02 identifier lookup. */
+    public PostMasterResponse getByPostNumber(String postNumber) {
+        return PostMasterResponse.from(
+                postMasterRepository.findByPostNumber(postNumber)
+                        .orElseThrow(() -> new MasterDataNotFoundException(ENTITY_NAME + " with post_number", postNumber)));
+    }
+
+    /** GET /api/v1/posts/by-business-code - POST-02 identifier lookup. */
+    public PostMasterResponse getByBusinessPostCode(String businessPostCode) {
+        return PostMasterResponse.from(
+                postMasterRepository.findByBusinessPostCode(businessPostCode)
+                        .orElseThrow(() -> new MasterDataNotFoundException(ENTITY_NAME + " with business_post_code", businessPostCode)));
+    }
+
+    /** GET /api/v1/posts/by-legacy-code - POST-02 identifier lookup. */
+    public PostMasterResponse getByLegacyPostCode(String legacyPostCode) {
+        return PostMasterResponse.from(
+                postMasterRepository.findByLegacyPostCode(legacyPostCode)
+                        .orElseThrow(() -> new MasterDataNotFoundException(ENTITY_NAME + " with legacy_post_code", legacyPostCode)));
     }
 
     /** GET /api/v1/posts/:id/incumbency-history - PIMS_SPEC.md Section 2.C. */
@@ -277,5 +303,108 @@ public class PostMasterService {
         } catch (DataIntegrityViolationException ex) {
             throw new MasterDataConflictException(ENTITY_NAME + " code already in use: " + post.getPostCode());
         }
+    }
+
+    // ── Report exports ───────────────────────────────────────────────────────
+
+    public byte[] generateVacancyReportCsv() {
+        List<PostMaster> posts = postMasterRepository.findAll().stream()
+                .filter(p -> p.getVacancyStatus() == VacancyStatus.VACANT
+                          || p.getVacancyStatus() == VacancyStatus.FROZEN)
+                .toList();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Post Code,Post Number,Business Post Code,Title,Department,Designation,Office,Budgeted,Status\n");
+        for (PostMaster p : posts) {
+            sb.append(csv(p.getPostCode())).append(',')
+              .append(csv(p.getPostNumber())).append(',')
+              .append(csv(p.getBusinessPostCode())).append(',')
+              .append(csv(p.getTitle())).append(',')
+              .append(csv(p.getDepartment().getName())).append(',')
+              .append(csv(p.getDesignation().getTitle())).append(',')
+              .append(csv(p.getDepartmentalPurchaseCentre() != null
+                      ? p.getDepartmentalPurchaseCentre().getName()
+                      : p.getRegionalOffice() != null ? p.getRegionalOffice().getName() : "Head Office")).append(',')
+              .append(p.isBudgeted() ? "Yes" : "No").append(',')
+              .append(p.getVacancyStatus()).append('\n');
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public byte[] generateFrozenSeatReportCsv() {
+        List<PostMaster> posts = postMasterRepository.findAll().stream()
+                .filter(p -> p.getVacancyStatus() == VacancyStatus.FROZEN)
+                .toList();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Post Code,Post Number,Business Post Code,Title,Department,Designation,Office,Budgeted\n");
+        for (PostMaster p : posts) {
+            sb.append(csv(p.getPostCode())).append(',')
+              .append(csv(p.getPostNumber())).append(',')
+              .append(csv(p.getBusinessPostCode())).append(',')
+              .append(csv(p.getTitle())).append(',')
+              .append(csv(p.getDepartment().getName())).append(',')
+              .append(csv(p.getDesignation().getTitle())).append(',')
+              .append(csv(p.getDepartmentalPurchaseCentre() != null
+                      ? p.getDepartmentalPurchaseCentre().getName()
+                      : p.getRegionalOffice() != null ? p.getRegionalOffice().getName() : "Head Office")).append(',')
+              .append(p.isBudgeted() ? "Yes" : "No").append('\n');
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public byte[] generateRegisterReportCsv() {
+        List<PostMaster> posts = postMasterRepository.findAll().stream()
+                .filter(PostMaster::isActive)
+                .toList();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Post Code,Post Number,Business Post Code,Legacy Post Code,Title,Department,Designation,Office,Budgeted,Status,Active\n");
+        for (PostMaster p : posts) {
+            sb.append(csv(p.getPostCode())).append(',')
+              .append(csv(p.getPostNumber())).append(',')
+              .append(csv(p.getBusinessPostCode())).append(',')
+              .append(csv(p.getLegacyPostCode())).append(',')
+              .append(csv(p.getTitle())).append(',')
+              .append(csv(p.getDepartment().getName())).append(',')
+              .append(csv(p.getDesignation().getTitle())).append(',')
+              .append(csv(p.getDepartmentalPurchaseCentre() != null
+                      ? p.getDepartmentalPurchaseCentre().getName()
+                      : p.getRegionalOffice() != null ? p.getRegionalOffice().getName() : "Head Office")).append(',')
+              .append(p.isBudgeted() ? "Yes" : "No").append(',')
+              .append(p.getVacancyStatus()).append(',')
+              .append(p.isActive() ? "Yes" : "No").append('\n');
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public byte[] generateCodeHistoryReportCsv() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Post ID,Post Code,Post Number,Business Post Code,Legacy Post Code,Version,Effective From,Effective To,Changed By,Changed At,Request Ref\n");
+        postMasterVersionRepository.findAll().stream()
+                .sorted((a, b) -> {
+                    int postCmp = Long.compare(a.getPost().getId(), b.getPost().getId());
+                    return postCmp != 0 ? postCmp : Integer.compare(a.getVersionNumber(), b.getVersionNumber());
+                })
+                .forEach(v -> {
+                    PostMaster p = v.getPost();
+                    sb.append(p.getId()).append(',')
+                      .append(csv(p.getPostCode())).append(',')
+                      .append(csv(p.getPostNumber())).append(',')
+                      .append(csv(p.getBusinessPostCode())).append(',')
+                      .append(csv(p.getLegacyPostCode())).append(',')
+                      .append(v.getVersionNumber()).append(',')
+                      .append(v.getEffectiveFrom()).append(',')
+                      .append(v.getEffectiveTo() != null ? v.getEffectiveTo() : "current").append(',')
+                      .append(csv(v.getChangedBy())).append(',')
+                      .append(v.getChangedAt()).append(',')
+                      .append(csv(v.getRequestRef())).append('\n');
+                });
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String csv(String value) {
+        if (value == null) return "";
+        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+            return "\"" + value.replace("\"", "\"\"") + "\"";
+        }
+        return value;
     }
 }

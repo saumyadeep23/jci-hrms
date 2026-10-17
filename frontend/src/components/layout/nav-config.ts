@@ -21,6 +21,7 @@ import {
   ListChecks,
   MoveRight,
   PiggyBank,
+  Plane,
   ReceiptText,
   Scale,
   ScrollText,
@@ -28,23 +29,29 @@ import {
   ShieldCheck,
   TrendingUp,
   UploadCloud,
-  User,
+  UserCheck,
   Users,
-  Wallet,
   Wrench,
 } from 'lucide-react'
 import type { Role } from '../../types/auth'
 import type { EmploymentCategory } from '../../types/api'
+import { PIMS_FUNCTIONS, PIMS_GROUPS } from '../pims/pims-navigation'
 
 export interface NavItem {
   to: string
   label: string
   icon: LucideIcon
   roles: Role[]
+  /** DB-backed (GET /api/auth/me) any-of match, evaluated alongside `roles` (visible if either matches) - for items gated by real RBAC permissions rather than the legacy JWT-claim role vocabulary. See navEntriesForRoles. */
+  permissions?: string[]
   /** Shown in the mobile bottom nav (kept short - max ~5 items fit comfortably). */
   primary?: boolean
   /** Baseline ESS item shown even when a token's roles couldn't be parsed at all (see navEntriesForRoles). */
   essDefault?: boolean
+  /** Available from the dashboard's Employee Workspace actions, but deliberately omitted from the side menu. */
+  dashboardOnly?: boolean
+  /** Plain-language explanation shown when a dashboard action is hovered. */
+  description?: string
   /** Shown only when the signed-in user's own EmploymentCategory (useMyEmploymentCategory) strictly equals this - e.g. e-Service Book, REGULAR only. Unset means no gating. */
   requiresEmploymentCategory?: EmploymentCategory
 }
@@ -60,6 +67,8 @@ export interface NavGroup {
   label: string
   icon: LucideIcon
   roles: Role[]
+  /** Permission-based group visibility for DB-backed RBAC routes. */
+  permissions?: string[]
   to?: string
   children: NavItem[]
 }
@@ -71,23 +80,43 @@ export function isNavGroup(entry: NavEntry): entry is NavGroup {
 }
 
 const ALL_STAFF: Role[] = ['EMPLOYEE', 'HR_ADMIN', 'FINANCE_ADMIN', 'CPF_ADMIN', 'COOP_ADMIN', 'SUPER_ADMIN']
-const HR_ADMIN: Role[] = ['HR_ADMIN', 'SUPER_ADMIN']
+// Every provisioned employee also has the baseline USER role. Leave routing is post-based, so a
+// forwarding/sanctioning workbench must not be hidden merely because the incumbent has no HR role.
+const LEAVE_WORKBENCH_ROLES: Role[] = [...ALL_STAFF, 'USER']
+const HR_ADMIN: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST', 'SUPER_ADMIN']
+const BAS_LOG_IMPORT_ROLES: Role[] = ['HR_ADMIN', 'SYSTEM_ADMIN']
+const HR_MASTER_DATA_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS']
+const HR_DIRECTORY_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_MAKER_PERS', 'HR_ADMIN_BILL', 'HR_MAKER_BILL', 'HR_ADMIN_EST', 'HR_MAKER_EST', 'SUPER_ADMIN']
 const FINANCE_ADMIN: Role[] = ['FINANCE_ADMIN', 'SUPER_ADMIN']
-const ALMS_REPORT_ROLES: Role[] = ['HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN']
+// Payroll Batch disbursement is also available to the designated HR Bill administrator and
+// Finance Disbursement administrator; this list is intentionally narrower than FINANCE_ADMIN.
+const PAYROLL_BATCH_ROLES: Role[] = ['FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'HR_ADMIN_BILL', 'SUPER_ADMIN']
+const ALMS_REPORT_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST', 'FINANCE_ADMIN', 'SUPER_ADMIN']
 const SUPER_ADMIN: Role[] = ['SUPER_ADMIN']
-/** Matches PayrollMasterController's own @PreAuthorize exactly - no SUPER_ADMIN bypass there, so none here either. */
-const PAYROLL_MASTER_ROLES: Role[] = ['HR_ADMIN', 'BILL_SUPERVISOR', 'FINANCE_ADMIN']
+/** Matches PayrollMasterController's own @PreAuthorize (HR_ADMIN_BILL added via its PAYROLL_MASTER_APPROVE permission grant - see V97/V203). */
+const PAYROLL_MASTER_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_BILL', 'BILL_SUPERVISOR', 'FINANCE_ADMIN']
+/** Employee Claims & Bill Workspace - CLAIMS_BILL_VIEW/PREPARE/REVIEW/FINALIZE and ARREAR_BILL_* are granted only to HR_ADMIN and HR_ADMIN_BILL (V203). Deliberately excludes FINANCE_ADMIN/BILL_SUPERVISOR: financial approval and disbursement stay on Finance's own screens, never this workspace's. */
+const CLAIMS_BILL_WORKSPACE_PERMISSIONS = ['CLAIMS_BILL_VIEW', 'CLAIMS_BILL_PREPARE', 'ARREAR_BILL_PREPARE']
+/** TA4 HR Bill Receipt and Verification workspace - granted to HR_MAKER_BILL/HR_ADMIN_BILL/HR_ADMIN (V217). */
+const TRAVEL_CLAIM_PHYSICAL_RECEIPT_PERMISSIONS = ['TRAVEL_CLAIM_PHYSICAL_RECEIPT_VIEW']
+/** TA5 Finance Bill Examination, Approval, and Payment Recording workspace - granted to FIN_MAKER_DISB/FIN_ADMIN_DISB/FIN_ADMIN and (read-only) HR_ADMIN_BILL/HR_ADMIN (V219). */
+const TRAVEL_CLAIM_FINANCE_PERMISSIONS = ['TRAVEL_CLAIM_FINANCE_VIEW']
 /** Matches CpfTrustController/CpfLoanController's own @PreAuthorize exactly. */
-const CPF_TRUST_ROLES: Role[] = ['FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN']
+const CPF_TRUST_ROLES: Role[] = ['FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN', 'FIN_ADMIN_CPF', 'FIN_MAKER_CPF']
 /** Matches JciEccsLoanController/JciEccsMemberController/JciEccsPayrollBatchController's own @PreAuthorize exactly. */
-const JCIECCS_ROLES: Role[] = ['COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN']
+const JCIECCS_ROLES: Role[] = ['COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN', 'JCIECCS_ADMIN', 'JCIECCS_MAKER']
 /** Matches JciEccsMigrationController's own @PreAuthorize exactly (narrower than JCIECCS_ROLES - no FINANCE_ADMIN). */
-const JCIECCS_MIGRATION_ROLES: Role[] = ['COOP_ADMIN', 'SUPER_ADMIN']
+const JCIECCS_MIGRATION_ROLES: Role[] = ['COOP_ADMIN', 'SUPER_ADMIN', 'JCIECCS_ADMIN']
 /** Separation/no-dues clearance is an HR-owned process as much as a co-op one - widened beyond JCIECCS_ROLES. Backed by JciEccsSettlementController, which itself only accepts JCIECCS_ROLES - HR_ADMIN can view/reach the page but the underlying API calls still enforce the narrower set. */
 const JCIECCS_SETTLEMENT_ROLES: Role[] = ['HR_ADMIN', 'COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN']
+/** Keep the PIMS Workspace parent aligned with its child routes: any permission that exposes a child also exposes its parent. */
+const PIMS_WORKSPACE_PERMISSIONS = [...new Set(PIMS_FUNCTIONS.flatMap((functionDefinition) => functionDefinition.permissions ?? []))]
 
 /**
- * The full sidebar, top to bottom: flat ESS self-service items first
+ * The full sidebar, top to bottom: Dashboard followed by the regrouped
+ * HR/PIMS/ALMS admin section, then Finance and Super Admin. Employee
+ * self-service functions are available as dashboard actions instead of
+ * competing for working space in the side menu.
  * (unaffected by the regrouping below - primary/essDefault only ever apply
  * here, so the mobile bottom nav and the no-roles-parsed fallback are both
  * untouched), then the regrouped HR/PIMS/ALMS admin section, then Finance
@@ -110,61 +139,69 @@ const JCIECCS_SETTLEMENT_ROLES: Role[] = ['HR_ADMIN', 'COOP_ADMIN', 'FINANCE_ADM
  */
 export const NAV_ENTRIES: NavEntry[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ALL_STAFF, primary: true, essDefault: true },
-  { to: '/attendance', label: 'Attendance & Facial Punch', icon: Camera, roles: ALL_STAFF, primary: true, essDefault: true },
-  { to: '/leaves', label: 'Leave Management', icon: CalendarCheck, roles: ALL_STAFF, primary: true, essDefault: true },
-  { to: '/payslips', label: 'My Payslips', icon: Wallet, roles: ALL_STAFF, primary: true, essDefault: true },
-  { to: '/ess/salary-slips', label: 'Salary Slip History', icon: ScrollText, roles: ALL_STAFF, essDefault: true },
-  { to: '/service-book', label: 'e-Service Book & Career Timeline', icon: History, roles: ALL_STAFF, essDefault: true, requiresEmploymentCategory: 'REGULAR' },
-  { to: '/my-transfers', label: 'My Transfers & Promotions', icon: MoveRight, roles: ALL_STAFF, essDefault: true },
-  { to: '/apar', label: 'APAR Evaluation', icon: ClipboardCheck, roles: ALL_STAFF, essDefault: true },
-  { to: '/loans', label: 'Loans & Advances', icon: FileText, roles: ALL_STAFF, essDefault: true },
-  { to: '/self-service/leave/encashment', label: 'EL Encashment', icon: CircleDollarSign, roles: ALL_STAFF, essDefault: true },
-  { to: '/self-service/cea-claims', label: 'CEA / Hostel Subsidy', icon: GraduationCap, roles: ALL_STAFF, essDefault: true },
-
-  { to: '/profile', label: 'Profile', icon: User, roles: ALL_STAFF, primary: true, essDefault: true },
-  { to: '/pf-statement', label: 'CPF Passbook', icon: Coins, roles: ALL_STAFF },
+  { to: '/attendance', label: 'Attendance & Facial Punch', icon: Camera, roles: ALL_STAFF, primary: true, essDefault: true, dashboardOnly: true, description: 'Record your attendance or check your daily punch details.' },
+  { to: '/ess/salary-slips', label: 'Salary Slips', icon: ScrollText, roles: ALL_STAFF, primary: true, essDefault: true, dashboardOnly: true, description: 'View your latest salary summary, download its PDF, or find archived slips.' },
+  { to: '/service-book', label: 'e-Service Book & Career Timeline', icon: History, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Review your official service and career records.', requiresEmploymentCategory: 'REGULAR' },
+  { to: '/my-transfers', label: 'My Transfers & Promotions', icon: MoveRight, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Track your transfer and promotion history.' },
+  { to: '/apar', label: 'APAR Evaluation', icon: ClipboardCheck, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'View your performance appraisal information.' },
+  { to: '/loans', label: 'Loans & Advances', icon: FileText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Check your loan or advance applications and balances.' },
+  { to: '/self-service/cea-claims', label: 'CEA / Hostel Subsidy', icon: GraduationCap, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Apply for or follow up on child education and hostel support.' },
+  { to: '/self-service/nps-declaration', label: 'NPS Declaration', icon: FileSignature, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Declare your NPS contribution percentage for the current financial year.' },
+  { to: '/self-service/tada-entitlement', label: 'My TA/DA Entitlement', icon: Plane, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'View the TA/DA rate ceiling and journey entitlement that apply to your Pay Scale and posting office.' },
+  { to: '/self-service/travel-claims', label: 'TA/DA Travel Claims', icon: Plane, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Submit and track your TA/DA tour claims, journey legs, and overnight stays.' },
+  {
+    label: 'My Change Requests',
+    icon: UserCheck,
+    roles: LEAVE_WORKBENCH_ROLES,
+    children: [
+      { to: '/ess/personal-particulars', label: 'Personal Particulars', icon: UserCheck, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Request an update to your personal details.' },
+      { to: '/ess/qualifications', label: 'Qualifications', icon: GraduationCap, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Add or update your education and qualifications.' },
+      { to: '/ess/family-nominees', label: 'Family & Nominees', icon: Users, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Maintain your family details and nominations.' },
+      { to: '/ess/data-governance', label: 'Data Changes & Discrepancies', icon: ShieldAlert, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Report a correction needed in your employee records.' },
+    ],
+  },
+  { to: '/ess/personal-file', label: 'My e-Personal File', icon: FileText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'View the documents kept in your personnel file.' },
+  { to: '/pf-statement', label: 'CPF Passbook', icon: Coins, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Check your CPF contributions and balance.' },
   // Task 4 - member-facing, read-only eligibility/ceiling/repayment simulator plus the "Apply for this
   // Loan" handoff into ApplyCpfLoanModal (lockedEmployee = self). Deliberately a flat ALL_STAFF entry here
   // rather than nested under the "CPF Trust" admin group below (whose roles gate every sibling item to
   // CPF_TRUST_ROLES) - CPF_TRUST_ROLES admins can still reach it directly by URL, same as any ALL_STAFF page.
-  { to: '/ess/cpf/loan-simulator', label: 'CPF Loans & Advances Simulator', icon: HandCoins, roles: ALL_STAFF },
-  { to: '/form16', label: 'Form-16', icon: ReceiptText, roles: ALL_STAFF },
+  { to: '/ess/cpf/loan-simulator', label: 'CPF Loans & Advances Simulator', icon: HandCoins, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Check loan eligibility and estimate repayments before applying.' },
+  { to: '/form16', label: 'Form-16', icon: ReceiptText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Download your annual tax certificate.' },
 
-  {
-    label: 'PIMS Workspace',
-    icon: LayoutGrid,
-    roles: HR_ADMIN,
-    to: '/pims',
-    children: [
-      { to: '/admin/posts', label: 'Sanctioned Post Master', icon: ClipboardCheck, roles: HR_ADMIN },
-      { to: '/admin/master/functional-roles', label: 'Functional & Statutory Roles', icon: ShieldCheck, roles: HR_ADMIN },
-      { to: '/admin/pims/movements', label: 'Transfers, Promotions & Joining Reports', icon: MoveRight, roles: HR_ADMIN },
-      { to: '/employees', label: 'Employee Directory & Onboarding', icon: Users, roles: HR_ADMIN },
-      { to: '/onboarding/drafts', label: 'Onboarding Drafts', icon: UploadCloud, roles: HR_ADMIN },
-      { to: '/apar-cycles', label: 'APAR Cycles', icon: ClipboardCheck, roles: HR_ADMIN },
-      { to: '/reports/pims', label: 'PIMS Reporting Hub', icon: BarChart3, roles: HR_ADMIN },
-    ],
-  },
+  { label: 'PIMS Workspace', icon: LayoutGrid, roles: HR_DIRECTORY_ROLES, permissions: PIMS_WORKSPACE_PERMISSIONS, to: '/pims', children: PIMS_FUNCTIONS.map((f) => ({ to: f.route, label: `${PIMS_GROUPS.find((g) => g.id === f.group)?.label}: ${f.shortLabel}`, icon: f.icon, roles: [...f.roles, 'HR_ADMIN_PERS'], permissions: f.permissions, description: f.description, dashboardOnly: f.id === 'ltc-my' })) },
+  { to: '/pims/post-management/rp-cases', label: 'R&P Case Management', icon: Scale, roles: [], permissions: ['POST_RP_CASE_VIEW', 'POST_RP_CASE_CREATE', 'POST_RP_CASE_RECORD', 'POST_RP_CASE_APPROVE'] },
   {
     label: 'Attendance & Shifts',
     icon: Camera,
-    roles: HR_ADMIN,
+    // Regularization approval is routed to the designated HoD, who may have only the
+    // baseline USER/EMPLOYEE role. Other attendance administration remains HR-only below.
+    roles: LEAVE_WORKBENCH_ROLES,
     children: [
-      { to: '/attendance', label: 'Facial & Web Punch', icon: Camera, roles: HR_ADMIN },
-      { to: '/attendance/regularization-approvals', label: 'Regularization Approvals', icon: Wrench, roles: HR_ADMIN },
-      { to: '/admin/attendance/devices', label: 'Device Management & Approvals', icon: Wrench, roles: HR_ADMIN },
+      { to: '/attendance', label: 'Biometric Attendance', icon: Camera, roles: HR_ADMIN },
+      { to: '/attendance/regularization-approvals', label: 'Regularization Approvals', icon: Wrench, roles: LEAVE_WORKBENCH_ROLES },
+      { to: '/attendance/periods', label: 'Payroll Period Finalisation', icon: CalendarClock, roles: HR_ADMIN, permissions: ['ATTENDANCE_PERIOD_VIEW'] },
+      { to: '/attendance/bas-log-import', label: 'BAS Log Import', icon: UploadCloud, roles: BAS_LOG_IMPORT_ROLES },
       { to: '/admin/attendance/rosters', label: 'Duty Rosters & Shifts', icon: CalendarClock, roles: HR_ADMIN },
     ],
   },
   {
+    // ONE Leave Management group for every leave screen. The workbench is visible to every employee;
+    // its backend exposes only applications currently assigned to the signed-in employee's route.
     label: 'Leave Management',
     icon: CalendarCheck,
-    roles: HR_ADMIN,
+    roles: ALL_STAFF,
     children: [
-      { to: '/leaves', label: 'Apply & My Leaves', icon: CalendarCheck, roles: HR_ADMIN },
-      { to: '/leave-approvals', label: 'Leave Sanctions', icon: CalendarCheck, roles: HR_ADMIN },
-      { to: '/self-service/leave/encashment', label: 'In-Service EL Encashment', icon: CircleDollarSign, roles: HR_ADMIN },
-      { to: '/admin/leave/baseline-takeon', label: 'Leave Baseline Take-On', icon: History, roles: HR_ADMIN },
+      { to: '/leaves', label: 'Apply & My Leaves', icon: CalendarCheck, roles: ALL_STAFF, primary: true, essDefault: true, dashboardOnly: true, description: 'Apply for leave and follow the status of your requests.' },
+      { to: '/self-service/leave/encashment', label: 'EL Encashment', icon: CircleDollarSign, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Apply to receive payment for eligible earned leave.' },
+      { to: '/self-service/leave/encashment', label: 'EL Encashment Finance Queue', icon: CircleDollarSign, roles: ['FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB'], description: 'Review HR-cleared in-service EL encashment applications.' },
+      { to: '/leave-approvals', label: 'Sanction / Forwarding Workbench', icon: ClipboardCheck, roles: LEAVE_WORKBENCH_ROLES },
+      { to: '/leave/administration', label: 'Leave Administration (Late Attendance / CL Penalties)', icon: ShieldCheck, roles: [], permissions: ['ATTENDANCE_LATE_CONDONATION_VIEW', 'ATTENDANCE_LATE_CONDONATION_APPROVE', 'ATTENDANCE_CL_PENALTY_REVERSE', 'LATE_CONDONATION_VIEW', 'LATE_CONDONATION_PREPARE', 'LATE_CONDONATION_SUBMIT', 'LATE_CONDONATION_HR_REVIEW', 'LATE_CONDONATION_RETURN_TO_MAKER', 'LATE_CONDONATION_FORWARD', 'LATE_CONDONATION_COMPILE', 'LATE_CONDONATION_POST_REVERSAL', 'LATE_CONDONATION_CLOSE_CYCLE', 'LATE_CONDONATION_REPORT'] },
+      { to: '/leave/financial-processing', label: 'Financial Processing & Supplementary Disbursement', icon: Banknote, roles: ['FINANCE_ADMIN'], permissions: ['DISBURSEMENT_PREPARE', 'DISBURSEMENT_AUTHORIZE', 'DISBURSEMENT_REVERSE'] },
+      { to: '/admin/leave/baseline-takeon', label: 'Leave Baseline Take-On', icon: History, roles: ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_MAKER_PERS'] },
+      { to: '/admin/master/leave-types', label: 'Leave Types & Eligibility', icon: ClipboardCheck, roles: HR_ADMIN },
+      { to: '/admin/leave/sanction-authority', label: 'Sanction Authority & Routing', icon: ShieldCheck, roles: [], permissions: ['LEAVE_AUTHORITY_RULE_VIEW'] },
+      { to: '/admin/leave/policy-governance', label: 'Leave Rules & Configuration', icon: ShieldCheck, roles: [], permissions: ['LEAVE_POLICY_VIEW'] },
     ],
   },
   { to: '/admin/reports/alms', label: 'ALMS Reports & Muster', icon: BarChart3, roles: ALMS_REPORT_ROLES },
@@ -174,25 +211,46 @@ export const NAV_ENTRIES: NavEntry[] = [
   // route guard was stricter than the backend and would have made the Leave Types/
   // Holiday/Functional Roles tiles below unreachable for HR_ADMIN once their old
   // standalone links were removed.
-  { to: '/admin/masters', label: 'Master Data Console', icon: Building2, roles: HR_ADMIN },
+  { to: '/admin/masters', label: 'Master Data Console', icon: Building2, roles: HR_MASTER_DATA_ROLES },
 
   { to: '/migration', label: 'Legacy Migration Workbench', icon: UploadCloud, roles: HR_ADMIN },
   { to: '/disciplinary', label: 'Disciplinary Cases', icon: Gavel, roles: HR_ADMIN },
 
-  { to: '/payroll', label: 'Payroll & Remittance Processing', icon: ScrollText, roles: FINANCE_ADMIN },
+  // TA4 HR Bill Receipt and Verification (V217): a flat top-level item, not nested inside the
+  // "Employee Claims & Bill Workspace" group below - that group's own gate excludes HR_MAKER_BILL
+  // (CLAIMS_BILL_* is HR_ADMIN/HR_ADMIN_BILL only), but HR_MAKER_BILL is this page's maker role and
+  // must still see it.
+  { to: '/hr/travel-claims/physical-bill-receipts', label: 'HR Bill Receipt & Verification (TA/DA)', icon: ReceiptText, roles: [], permissions: TRAVEL_CLAIM_PHYSICAL_RECEIPT_PERMISSIONS },
+
+  // TA5 Finance Bill Examination, Approval, and Payment Recording (V219): a flat top-level item,
+  // same reasoning as TA4's own entry above - gated purely by TRAVEL_CLAIM_FINANCE_VIEW, held by
+  // FIN_MAKER_DISB/FIN_ADMIN_DISB/FIN_ADMIN and (read-only, for the re-forward action) HR_ADMIN_BILL/HR_ADMIN.
+  { to: '/finance/travel-claims', label: 'Finance Bill Examination & Approval (TA/DA)', icon: Banknote, roles: [], permissions: TRAVEL_CLAIM_FINANCE_PERMISSIONS },
+
+  { to: '/payroll', label: 'Payroll & Remittance Processing', icon: ScrollText, roles: PAYROLL_BATCH_ROLES },
+  // Employee Claims & Bill Workspace: the Bill Section's execution surface (payment-ready items,
+  // payroll batch initiation/readiness, the Arrear Bill Ledger) plus Payroll Masters & Compliance
+  // (formerly its own top-level "Payroll Masters" group, moved in here - see PayrollMasterController/
+  // DaRateHistoryController/NpsDeclarationController, all additionally granted to HR_ADMIN_BILL in
+  // V203). Gated by the CLAIMS_BILL_* permissions (HR_ADMIN/HR_ADMIN_BILL only) union'd with the
+  // Payroll Masters roles, so the group stays visible to whichever side a user holds.
   {
-    label: 'Payroll Masters',
+    label: 'Employee Claims & Bill Workspace',
     icon: Banknote,
     roles: PAYROLL_MASTER_ROLES,
-    to: '/admin/payroll/masters',
+    permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS,
+    to: '/claims-bill-workspace',
     children: [
-      { to: '/admin/payroll/masters', label: 'Master Console', icon: Banknote, roles: PAYROLL_MASTER_ROLES },
-      // Same role set as the pre-existing flat /da-rates link this replaces - DaRateHistoryController's
-      // own @PreAuthorize doesn't grant BILL_SUPERVISOR, so this stays FINANCE_ADMIN-only rather than
-      // the wider PAYROLL_MASTER_ROLES used by its Payroll Masters siblings.
-      { to: '/admin/payroll/masters/da-rates', label: 'DA Rate Manager', icon: TrendingUp, roles: FINANCE_ADMIN },
-      { to: '/hr/nps-declarations', label: 'NPS Declaration Desk', icon: FileSignature, roles: PAYROLL_MASTER_ROLES },
-      { to: '/admin/payroll/nps-declarations', label: 'NPS Compliance Dashboard', icon: ClipboardCheck, roles: PAYROLL_MASTER_ROLES },
+      { to: '/claims-bill-workspace', label: 'Overview', icon: Banknote, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/payroll-batches', label: 'Payroll Batch Initiation', icon: ScrollText, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/payroll-readiness', label: 'Payroll Readiness', icon: ClipboardCheck, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/payment-ready', label: 'Payment-Ready Inbox', icon: FileSignature, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/arrears', label: 'Arrear Bill Ledger', icon: TrendingUp, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
+      { to: '/admin/payroll/masters', label: 'Payroll Masters: Master Console', icon: Banknote, roles: PAYROLL_MASTER_ROLES },
+      { to: '/admin/payroll/masters/da-rates', label: 'Payroll Masters: DA Rate Manager', icon: TrendingUp, roles: PAYROLL_MASTER_ROLES },
+      { to: '/admin/payroll/masters/tada-policy', label: 'Payroll Masters: TA/DA Policy & Entitlement', icon: Plane, roles: [], permissions: ['TADA_MASTER_VIEW'] },
+      { to: '/hr/nps-declarations', label: 'Payroll Masters: NPS Declaration Desk', icon: FileSignature, roles: PAYROLL_MASTER_ROLES },
+      { to: '/admin/payroll/nps-declarations', label: 'Payroll Masters: NPS Compliance Dashboard', icon: ClipboardCheck, roles: PAYROLL_MASTER_ROLES },
     ],
   },
   {
@@ -206,60 +264,63 @@ export const NAV_ENTRIES: NavEntry[] = [
       { to: '/payroll/trust/interest-management', label: 'CPF Interest Management', icon: Landmark, roles: CPF_TRUST_ROLES },
       { to: '/payroll/trust/withdrawal-rules', label: 'CPF Withdrawal Rule Engine', icon: Landmark, roles: CPF_TRUST_ROLES },
       { to: '/payroll/trust/incoming-transfers', label: 'Incoming Fund Transfers', icon: Landmark, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/loans', label: 'CPF Loans & Advances', icon: HandCoins, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/loans', label: 'CPF Loan & Recovery Desk', icon: HandCoins, roles: CPF_TRUST_ROLES },
       { to: '/admin/cpf/disputes', label: 'CPF Transaction Disputes', icon: Gavel, roles: CPF_TRUST_ROLES },
     ],
   },
-
-  // Co-operative (JCIECCS) - four sibling groups rather than one 3-level "Co-operative" parent with
-  // nested sub-categories, since NavGroup only supports one level of children (group -> flat items,
-  // same constraint CPF Trust/Payroll Masters/PIMS Workspace are all built around above) - splitting by
-  // function (Members & Thrift / Loan Servicing / Payroll & Recovery / Settlement & Clearance) mirrors
-  // how e.g. "Attendance & Shifts" and "Leave Management" stay separate groups rather than nesting under
-  // one artificial "HR Admin" parent.
-  { to: '/jcieccs', label: 'Co-op: Overview', icon: LayoutDashboard, roles: JCIECCS_ROLES },
   {
-    label: 'Co-op: Members & Thrift',
+    label: 'CPF Reports & Registers',
+    icon: BarChart3,
+    roles: CPF_TRUST_ROLES,
+    // Four children deep-link into CpfReportsRegistersPage's own tabs via ?tab= (one page, not four
+    // routes - see that page's own header comment); the other two point at pages that already cover that
+    // register (CpfInterestManagementPage, CpfPassbookView) rather than duplicating them here.
+    children: [
+      { to: '/payroll/trust/reports?tab=loan-register', label: 'Loan Register', icon: FileText, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/reports?tab=recovery-register', label: 'Monthly Recovery Register', icon: FileText, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/reports?tab=overdue-register', label: 'Overdue / Arrears Register', icon: FileText, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/reports?tab=settlement-register', label: 'Settlement Register', icon: FileText, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/interest-management', label: 'Interest Posting Register', icon: FileText, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/passbook', label: 'CPF Member Statement / Passbook Export', icon: FileText, roles: CPF_TRUST_ROLES },
+    ],
+  },
+
+  // One enterprise workspace keeps the entire co-operative function together. NavGroup is intentionally
+  // two-level, so its flat, task-oriented child list is clearer and faster than several sibling menus.
+  {
+    label: 'JCIECCS Workspace',
     icon: Landmark,
     roles: JCIECCS_ROLES,
     children: [
+      { to: '/jcieccs', label: 'Overview', icon: LayoutDashboard, roles: JCIECCS_ROLES },
       { to: '/jcieccs/members/directory', label: 'Member Directory', icon: Users, roles: JCIECCS_ROLES },
       { to: '/jcieccs/members/thrift-ledger', label: 'Thrift Fund Ledger', icon: PiggyBank, roles: JCIECCS_ROLES },
       { to: '/jcieccs/members/staging', label: 'Migration / Staging', icon: UploadCloud, roles: JCIECCS_MIGRATION_ROLES },
-    ],
-  },
-  {
-    label: 'Co-op: Loan Servicing',
-    icon: HandCoins,
-    roles: JCIECCS_ROLES,
-    children: [
+      { to: '/jcieccs/admin/loan-masters', label: 'Loan Products & Interest Rates', icon: Wrench, roles: ['JCIECCS_ADMIN'] },
       { to: '/jcieccs/loans/active', label: 'Active Loans', icon: ListChecks, roles: JCIECCS_ROLES },
       { to: '/jcieccs/loans/apply', label: 'New Loan Application & Disbursal', icon: FileSignature, roles: JCIECCS_ROLES },
       { to: '/jcieccs/loans/restructure', label: 'Restructure & Top-up', icon: TrendingUp, roles: JCIECCS_ROLES },
       { to: '/jcieccs/loans/cash-repayment', label: 'Cash Repayments', icon: Banknote, roles: JCIECCS_ROLES },
-    ],
-  },
-  {
-    label: 'Co-op: Payroll & Recovery',
-    icon: ScrollText,
-    roles: JCIECCS_ROLES,
-    children: [
       { to: '/jcieccs/payroll-recovery/demands', label: 'Monthly Demand Schedules', icon: ClipboardCheck, roles: JCIECCS_ROLES },
       { to: '/jcieccs/payroll-recovery/reconciliation', label: 'Deduction Reconciliation', icon: BarChart3, roles: JCIECCS_ROLES },
       { to: '/jcieccs/payroll-recovery/audit-trail', label: 'Priority Cascade Audit Trail', icon: History, roles: JCIECCS_ROLES },
       { to: '/jcieccs/payroll-recovery/integrity-check', label: 'Integrity Checker', icon: ShieldAlert, roles: JCIECCS_ROLES },
-    ],
-  },
-  {
-    label: 'Co-op: Settlement & Clearance',
-    icon: Scale,
-    roles: JCIECCS_SETTLEMENT_ROLES,
-    children: [
       { to: '/jcieccs/settlement/no-dues', label: 'Separation Clearance', icon: Scale, roles: JCIECCS_SETTLEMENT_ROLES },
     ],
   },
 
   { to: '/audit-logs', label: 'Audit Trail Logs', icon: ShieldCheck, roles: SUPER_ADMIN },
+  {
+    label: 'System Administration',
+    icon: ShieldCheck,
+    roles: [],
+    permissions: ['USER_VIEW', 'PERSONAL_FILE_CONFIG_VIEW', 'DEVICE_REVIEW_VIEW'],
+    children: [
+      { to: '/admin/users', label: 'User Onboarding and Biometric Registration', icon: UserCheck, roles: [], permissions: ['USER_VIEW'] },
+      { to: '/admin/personal-file/configuration', label: 'e-Personal File Configuration', icon: FileText, roles: [], permissions: ['PERSONAL_FILE_CONFIG_VIEW'] },
+      { to: '/admin/attendance/devices', label: 'Device Management & Approvals', icon: Wrench, roles: [], permissions: ['DEVICE_REVIEW_VIEW'] },
+    ],
+  },
 ]
 
 function flattenLeaves(entries: NavEntry[]): NavItem[] {
@@ -270,36 +331,59 @@ function passesEmploymentCategoryGate(item: NavItem, employmentCategory: Employm
   return item.requiresEmploymentCategory === undefined || item.requiresEmploymentCategory === employmentCategory
 }
 
+function itemMatchesAccess(item: NavItem, roles: string[], employmentCategory: EmploymentCategory | null, permissions: string[]): boolean {
+  return (item.roles.some((r) => roles.includes(r))
+    || (item.essDefault && roles.includes('USER'))
+    || (item.permissions?.some((p) => permissions.includes(p)) ?? false))
+    && passesEmploymentCategoryGate(item, employmentCategory)
+}
+
 /**
  * Role-filtered, group-aware sidebar tree - a group with zero visible children after filtering is
- * dropped entirely. `employmentCategory` (from useMyEmploymentCategory - defaults null, i.e. "not
- * yet known/not REGULAR") additionally strictly gates any item carrying requiresEmploymentCategory
- * (currently just e-Service Book & Career Timeline).
+ * dropped entirely. Every provisioned HRMS account receives the DB-backed USER role; that baseline
+ * role makes the flat ESS links visible even when the account also has a technical role such as
+ * SYSTEM_ADMIN (which is intentionally not part of the old browser-role vocabulary). `employmentCategory`
+ * (from useMyEmploymentCategory - defaults null, i.e. "not yet known/not REGULAR") additionally
+ * strictly gates any item carrying requiresEmploymentCategory (currently just e-Service Book & Career
+ * Timeline).
  */
-export function navEntriesForRoles(roles: Role[], employmentCategory: EmploymentCategory | null = null): NavEntry[] {
-  if (roles.length === 0) {
+export function navEntriesForRoles(roles: string[], employmentCategory: EmploymentCategory | null = null, permissions: string[] = []): NavEntry[] {
+  const matchesItem = (item: NavItem) => !item.dashboardOnly && itemMatchesAccess(item, roles, employmentCategory, permissions)
+
+  if (roles.length === 0 && permissions.length === 0) {
     // Authenticated but the token's roles couldn't be resolved to anything
     // known (see lib/jwt.ts) - fall back to the baseline ESS set instead of
     // rendering an empty sidebar. None of the grouped admin entries carry
     // essDefault, so this is always just the flat ESS items.
-    return flattenLeaves(NAV_ENTRIES).filter((item) => item.essDefault && passesEmploymentCategoryGate(item, employmentCategory))
+    return flattenLeaves(NAV_ENTRIES).filter((item) => item.essDefault && !item.dashboardOnly && passesEmploymentCategoryGate(item, employmentCategory))
   }
   return NAV_ENTRIES.map((entry) => {
     if (isNavGroup(entry)) {
-      if (!entry.roles.some((r) => roles.includes(r))) return null
-      const children = entry.children.filter((child) => child.roles.some((r) => roles.includes(r)) && passesEmploymentCategoryGate(child, employmentCategory))
+      const baselineEss = roles.includes('USER') && entry.children.some((child) => child.essDefault)
+      if (!entry.roles.some((r) => roles.includes(r))
+        && !(entry.permissions?.some((p) => permissions.includes(p)) ?? false)
+        && !baselineEss) return null
+      const children = entry.children.filter((child) => matchesItem(child))
       return children.length > 0 ? { ...entry, children } : null
     }
-    return entry.roles.some((r) => roles.includes(r)) && passesEmploymentCategoryGate(entry, employmentCategory) ? entry : null
+    return matchesItem(entry) ? entry : null
   }).filter((entry): entry is NavEntry => entry !== null)
 }
 
 /** Mobile bottom nav's fixed 5-item set - flattened so a primary item would still surface even if it ever lived inside a group (none currently do). */
-export function primaryNavItemsForRoles(roles: Role[], employmentCategory: EmploymentCategory | null = null): NavItem[] {
-  return flatNavItemsForRoles(roles, employmentCategory).filter((item) => item.primary)
+export function primaryNavItemsForRoles(roles: string[], employmentCategory: EmploymentCategory | null = null, permissions: string[] = []): NavItem[] {
+  return flatNavItemsForRoles(roles, employmentCategory, permissions).filter((item) => item.primary)
 }
 
-/** Every leaf link visible to `roles`, groups flattened - for consumers (e.g. DashboardPage's quick-action tiles) that just want a flat clickable list, not the sidebar's grouped presentation. */
-export function flatNavItemsForRoles(roles: Role[], employmentCategory: EmploymentCategory | null = null): NavItem[] {
-  return flattenLeaves(navEntriesForRoles(roles, employmentCategory))
+/** Every leaf link visible to `roles`/`permissions`, groups flattened - for consumers (e.g. DashboardPage's quick-action tiles) that just want a flat clickable list, not the sidebar's grouped presentation. */
+export function flatNavItemsForRoles(roles: string[], employmentCategory: EmploymentCategory | null = null, permissions: string[] = []): NavItem[] {
+  return flattenLeaves(navEntriesForRoles(roles, employmentCategory, permissions))
+}
+
+/** Every permitted leaf action for the dashboard. This intentionally includes Employee Workspace actions that are hidden from the side menu. */
+export function dashboardNavItemsForRoles(roles: string[], employmentCategory: EmploymentCategory | null = null, permissions: string[] = []): NavItem[] {
+  if (roles.length === 0 && permissions.length === 0) {
+    return flattenLeaves(NAV_ENTRIES).filter((item) => item.essDefault && passesEmploymentCategoryGate(item, employmentCategory))
+  }
+  return flattenLeaves(NAV_ENTRIES).filter((item) => itemMatchesAccess(item, roles, employmentCategory, permissions))
 }

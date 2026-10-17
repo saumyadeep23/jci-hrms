@@ -1,5 +1,13 @@
 import { CheckCircle2, XCircle } from 'lucide-react'
 import { formatDate } from '../../../../lib/date'
+import { formatEmployeeName } from '../../../../lib/employeeName'
+import {
+  GENDER_OPTIONS,
+  MARITAL_STATUS_OPTIONS,
+  bloodGroupLabel,
+  qualificationLevelLabel,
+  recruitmentModeLabel,
+} from '../../../../lib/employeeOptions'
 import type { OnboardingPersonalDetailsRequest } from '../../../../types/api'
 import {
   type LocalAddress,
@@ -74,13 +82,14 @@ export function Step8Review({
       <ChecklistRow label="Signature uploaded" ok={Boolean(signature)} />
 
       <div className="divide-y divide-slate-200 rounded-md border border-slate-200">
-        <AccordionSection title="Personal & Bio-Data">
+        <AccordionSection title="Personal Details">
           <SummaryGrid
             rows={[
-              ['Name', `${personal.salutation} ${personal.firstName} ${personal.middleName ?? ''} ${personal.lastName}`.replace(/\s+/g, ' ')],
-              ['Gender', personal.gender],
+              ['Name', `${personal.salutation} ${formatEmployeeName(personal.firstName, personal.middleName, personal.lastName)}`.trim()],
+              ['Gender', GENDER_OPTIONS.find((o) => o.value === personal.gender)?.label ?? personal.gender],
               ['DOB', formatDate(personal.dateOfBirth)],
-              ['Marital Status', personal.maritalStatus],
+              ['Marital Status', MARITAL_STATUS_OPTIONS.find((o) => o.value === personal.maritalStatus)?.label ?? personal.maritalStatus],
+              ['Blood Group', bloodGroupLabel(personal.bloodGroup)],
               ['PAN', personal.panNumber],
               ['CPF A/C No.', personal.cpfAcNo],
               ['UAN', personal.uanNo || '-'],
@@ -128,7 +137,7 @@ export function Step8Review({
           {qualifications.length === 0 && <p className="text-sm text-slate-400">None added.</p>}
           {qualifications.map((q) => (
             <p key={q.key} className="text-sm text-slate-600">
-              {q.degreeTitle} - {q.qualificationLevel.replace(/_/g, ' ')} ({q.passingYear}) {q.highestQualification && '★'}
+              {q.degreeTitle} - {qualificationLevelLabel(q.qualificationLevel)} ({q.passingYear}) {q.highestQualification && '★'}
             </p>
           ))}
         </AccordionSection>
@@ -147,7 +156,7 @@ export function Step8Review({
             rows={[
               ['Category', employment.employmentCategory],
               ['Date of Joining', formatDate(employment.dateOfJoiningPsu)],
-              ['Recruitment Mode', employment.recruitmentMode],
+              ['Recruitment Mode', recruitmentModeLabel(employment.recruitmentMode)],
               ['Appointment Letter No.', employment.appointmentLetterNo],
             ]}
           />

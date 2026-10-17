@@ -2,7 +2,9 @@ package in.gov.jci.hrms.controller;
 
 import in.gov.jci.hrms.dto.FamilyDetailsRequest;
 import in.gov.jci.hrms.dto.FamilyDetailsResponse;
+import in.gov.jci.hrms.entity.PimsVerificationDomain;
 import in.gov.jci.hrms.service.EmployeeFamilyDetailsService;
+import in.gov.jci.hrms.service.PimsDomainLockGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,9 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class EmployeeFamilyController {
 
     private final EmployeeFamilyDetailsService familyDetailsService;
+    private final PimsDomainLockGuard lockGuard;
 
-    public EmployeeFamilyController(EmployeeFamilyDetailsService familyDetailsService) {
+    public EmployeeFamilyController(EmployeeFamilyDetailsService familyDetailsService, PimsDomainLockGuard lockGuard) {
         this.familyDetailsService = familyDetailsService;
+        this.lockGuard = lockGuard;
     }
 
     @GetMapping
@@ -33,6 +37,7 @@ public class EmployeeFamilyController {
     @PutMapping
     @PreAuthorize("hasRole('HR_ADMIN')")
     public FamilyDetailsResponse upsert(@PathVariable Long employeeId, @Valid @RequestBody FamilyDetailsRequest request) {
+        lockGuard.assertGenericEditAllowed(employeeId, PimsVerificationDomain.FAMILY_NOMINEE);
         return familyDetailsService.upsert(employeeId, request);
     }
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Printer } from 'lucide-react'
 import { apiClient } from '../../api/client'
+import { useAuth } from '../../auth/AuthContext'
 import { formatDate } from '../../lib/date'
 import { Badge, Card, EmptyState, ErrorState, LoadingState, SecondaryButton } from '../common/ui'
 import { ElLedgerModal } from './ElLedgerModal'
@@ -21,6 +22,8 @@ function toMemoData(r: LeaveEncashmentHistoryResponse): SanctionMemoData {
     arrearAmount: r.arrearAmount,
     arrearSettled: r.arrearSettled,
     sanctionDate: r.financeApprovedAt ?? new Date().toISOString(),
+    hrApprovedByName: r.hrApprovedByName, hrApprovedByDesignation: r.hrApprovedByDesignation,
+    financeApprovedByName: r.financeApprovedByName, financeApprovedByDesignation: r.financeApprovedByDesignation,
   }
 }
 
@@ -64,11 +67,14 @@ function exportToCsv(rows: LeaveEncashmentHistoryResponse[], year: number, month
 
 /** ALMS EL Encashment - HR/Finance audit view of past (finalized) sanctions, filterable by month/year. */
 export function EncashmentApprovalHistoryTab() {
+  const { employeeId } = useAuth()
   const currentYear = new Date().getFullYear()
   const [year, setYear] = useState(currentYear)
   const [month, setMonth] = useState(0) // 0 = All Months
   const [ledgerTarget, setLedgerTarget] = useState<{ employeeId: number; label: string } | null>(null)
   const [memoTarget, setMemoTarget] = useState<SanctionMemoData | null>(null)
+  const queryClient = useQueryClient()
+  const recall = useMutation({ mutationFn: async (id: number) => apiClient.patch(`/v1/admin/leave/encashment/${id}/reverse`, { reason: 'Finance sanction recalled before payment' }), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['leave-encashment-history'] }); queryClient.invalidateQueries({ queryKey: ['leave-encashment-admin-list'] }) } })
 
   const historyQuery = useQuery({
     queryKey: ['leave-encashment-history', year, month],
@@ -124,7 +130,7 @@ export function EncashmentApprovalHistoryTab() {
 
       {rows.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1100px] border-collapse text-xs">
+          <table className="w-full min-w-[1400px] border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-300 text-left text-slate-500">
                 <th className="py-2 pr-3">Sanction Ref / App #</th>
@@ -134,6 +140,8 @@ export function EncashmentApprovalHistoryTab() {
                 <th className="py-2 pr-3 text-right">Basic Pay</th>
                 <th className="py-2 pr-3 text-right">DA %</th>
                 <th className="py-2 pr-3 text-right">Total Disbursal</th>
+                <th className="py-2 pr-3 text-right">TDS / Net</th>
+                <th className="py-2 pr-3">Payment route</th>
                 <th className="py-2 pr-3">HR Clearance</th>
                 <th className="py-2 pr-3">Finance Sanction</th>
                 <th className="py-2 pr-3">Status</th>
@@ -159,8 +167,10 @@ export function EncashmentApprovalHistoryTab() {
                   <td className="py-1.5 pr-3 text-right tabular-nums">{formatInr(r.basicPay)}</td>
                   <td className="py-1.5 pr-3 text-right tabular-nums">{r.daRateApplied != null ? `${r.daRateApplied.toFixed(1)}%` : '—'}</td>
                   <td className="py-1.5 pr-3 text-right tabular-nums font-medium">
-                    {formatInr(r.grossAmount != null ? r.grossAmount + r.arrearAmount : null)}
+                    {formatInr(r.netAmount ?? r.sanctionedGrossAmount ?? r.grossAmount)}
                   </td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{formatInr(r.tdsAmount)} / {formatInr(r.netAmount)}</td>
+                  <td className="py-1.5 pr-3">{r.paymentRoute === 'SUPPLEMENTARY_BILL' ? 'Supplementary bill' : r.paymentRoute === 'PAYROLL' ? `Payroll ${r.scheduledPayrollYear}-${String(r.scheduledPayrollMonth).padStart(2, '0')}` : 'Legacy route'}</td>
                   <td className="py-1.5 pr-3">{r.hrApprovedAt ? formatDate(r.hrApprovedAt) : '—'}</td>
                   <td className="py-1.5 pr-3">
                     {r.financeApprovedAt ? formatDate(r.financeApprovedAt) : '—'}
@@ -176,6 +186,9 @@ export function EncashmentApprovalHistoryTab() {
                       </SecondaryButton>
                       {r.status === 'SANCTIONED' && r.grossAmount != null && (
                         <SecondaryButton onClick={() => setMemoTarget(toMemoData(r))}>Sanction Memo</SecondaryButton>
+                      )}
+                      {r.status === 'SANCTIONED' && !r.financeRecalledAt && r.financeApprovedByEmployeeId === employeeId && (
+                        <SecondaryButton onClick={() => recall.mutate(r.id)} disabled={recall.isPending}>Recall</SecondaryButton>
                       )}
                     </div>
                   </td>

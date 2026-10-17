@@ -12,6 +12,8 @@ public interface AttendanceRegularizationApplicationRepository extends JpaReposi
 
     List<AttendanceRegularizationApplication> findByEmployeeId(Long employeeId);
 
+    List<AttendanceRegularizationApplication> findByEmployeeIdAndAttendanceDate(Long employeeId, LocalDate attendanceDate);
+
     /** Duplicate-submission guard (AttendanceRegularizationService.submit()) - at most one PENDING request per employee/date, backed by uq_pending_attendance_regularization (V73). */
     boolean existsByEmployeeIdAndAttendanceDateAndApprovalStatus(Long employeeId, LocalDate attendanceDate, ApprovalStatus approvalStatus);
 

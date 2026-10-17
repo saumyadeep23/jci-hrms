@@ -46,12 +46,14 @@ public class JciEccsReconciliationController {
 
     /** Every unresolved, non-MATCHED exception across every payroll run - the default operational view. */
     @GetMapping
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsReconciliationResponse> unresolvedExceptions() {
         return reconciliationRepository.findByStatusNotAndResolvedFalseOrderByDetectedAtDesc(JciEccsReconciliationStatus.MATCHED).stream()
                 .map(JciEccsReconciliationResponse::from).toList();
     }
 
     @GetMapping("/payroll-runs/{payrollRunId}")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsReconciliationResponse> forPayrollRun(@PathVariable String payrollRunId) {
         var batch = batchRepository.findByPayrollRunId(payrollRunId)
                 .orElseThrow(() -> new in.gov.jci.hrms.exception.MasterDataNotFoundException("JCIECCS Collection Batch", payrollRunId));
@@ -60,17 +62,20 @@ public class JciEccsReconciliationController {
     }
 
     @PostMapping("/payroll-runs/{payrollRunId}/run")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_RECONCILE')")
     public JciEccsReconciliationSummaryResponse run(@PathVariable String payrollRunId, Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);
         return JciEccsReconciliationSummaryResponse.from(reconciliationService.reconcilePayrollRun(payrollRunId, performedByEmployeeId));
     }
 
     @GetMapping("/members/{memberId}")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsReconciliationResponse> forMember(@PathVariable Long memberId) {
         return reconciliationService.reconcileMember(memberId).rows().stream().map(JciEccsReconciliationResponse::from).toList();
     }
 
     @GetMapping("/loans/{loanId}")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public JciEccsLoanReconciliationResponse forLoan(@PathVariable Long loanId) {
         return JciEccsLoanReconciliationResponse.from(reconciliationService.reconcileLoan(loanId));
     }
@@ -79,7 +84,7 @@ public class JciEccsReconciliationController {
     // financial-approval action - narrowed off the class-level SUPER_ADMIN grant, keeping only the two
     // functional domain roles the class-level already lists.
     @PostMapping("/{id}/resolve")
-    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN')")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_RECONCILE')")
     public JciEccsReconciliationResponse resolve(@PathVariable Long id, @Valid @RequestBody JciEccsResolveReconciliationRequest request,
                                                    Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);

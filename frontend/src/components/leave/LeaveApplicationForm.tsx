@@ -4,7 +4,11 @@ import { apiClient } from '../../api/client'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { DateField } from '../common/DateField'
 import { Badge, Card, ErrorState, PrimaryButton, SecondaryButton } from '../common/ui'
+import { LeavePolicyFields, LeavePolicyInfo } from './LeavePolicyFields'
+import { buildCategoryDetails, friendlyReason, isNonDebit, missingRequired, splitReason } from '../../lib/leavePolicy'
+import { describeApiError } from '../../lib/apiError'
 import type {
+  LeavePolicyCategory,
   LeaveApplicationPreviewRequest,
   LeaveApplicationPreviewResponse,
   LeaveApplicationRequest,
@@ -17,6 +21,15 @@ import type {
 } from '../../types/api'
 
 const EL_CODE = 'EL'
+const COMMUTED_LEAVE_CODE = 'COMMUTED'
+
+const COMMUTED_LEAVE_CATEGORIES = [
+  { value: 'MEDICAL', label: 'Medical' },
+  { value: 'STUDY_PUBLIC_INTEREST', label: 'Study in public interest' },
+  { value: 'MATERNITY_ADOPTION_CONTINUATION', label: 'Continuation of maternity/adoption leave' },
+] as const
+
+type CommutedLeaveCategory = (typeof COMMUTED_LEAVE_CATEGORIES)[number]['value']
 
 const HALF_DAY_SESSIONS: { value: LeaveSession; label: string }[] = [
   { value: 'FULL_DAY', label: 'Full Day' },
@@ -27,9 +40,17 @@ const HALF_DAY_SESSIONS: { value: LeaveSession; label: string }[] = [
 /** EL/HPL only need a supporting document past this many debitable days (medical-grounds threshold). */
 const MEDICAL_ATTACHMENT_THRESHOLD_DAYS = 3
 
-function attachmentRequiredFor(leaveType: LeaveTypeResponse | undefined, debitableDays: number | null): boolean {
+function leaveSaveError(error: unknown): string {
+  const message = describeApiError(error, 'Could not save the leave application.')
+  const parsed = splitReason(message)
+  const code = parsed.code ?? (/^[A-Z][A-Z0-9_]+$/.test(message) ? message : null)
+  return friendlyReason(code, parsed.text || message)
+}
+
+function attachmentRequiredFor(leaveType: LeaveTypeResponse | undefined, debitableDays: number | null, commutedCategory: CommutedLeaveCategory): boolean {
   if (!leaveType) return false
-  if (leaveType.code === 'COMMUTED' || leaveType.code === 'MATERNITY' || leaveType.code === 'PATERNITY') return true
+  if (leaveType.code === COMMUTED_LEAVE_CODE) return commutedCategory === 'MEDICAL' && (debitableDays ?? 0) > MEDICAL_ATTACHMENT_THRESHOLD_DAYS
+  if (leaveType.code === 'MATERNITY' || leaveType.code === 'PATERNITY') return true
   if (leaveType.code === 'EL' || leaveType.code === 'HPL') {
     return (debitableDays ?? 0) > MEDICAL_ATTACHMENT_THRESHOLD_DAYS
   }
@@ -68,7 +89,13 @@ export function LeaveApplicationForm({
     queryKey: ['leave-types'],
     queryFn: async () => (await apiClient.get<Page<LeaveTypeResponse>>('/leave-types', { params: { size: 50 } })).data.content,
   })
-  const activeLeaveTypes = leaveTypesQuery.data?.filter((lt) => lt.active) ?? []
+  // Eligibility is decided by the backend from PIMS facts (gender, employment category, service, age); the browser only displays it.
+  const policyQuery = useQuery({
+    queryKey: ['leave-policy-eligibility'],
+    queryFn: async () => (await apiClient.get<LeavePolicyCategory[]>('/leave-applications/policy/eligibility')).data,
+  })
+  const categoryByTypeId = new Map((policyQuery.data ?? []).map((c) => [c.leaveTypeId, c]))
+  const activeLeaveTypes = (leaveTypesQuery.data?.filter((lt) => lt.active) ?? []).filter((lt) => categoryByTypeId.get(lt.id)?.applicable !== false)
 
   const [leaveTypeId, setLeaveTypeId] = useState(application ? String(application.leaveTypeId) : '')
   const [startDate, setStartDate] = useState(application?.startDate ?? '')
@@ -76,10 +103,25 @@ export function LeaveApplicationForm({
   const [leaveSession, setLeaveSession] = useState<LeaveSession>(application?.leaveSession ?? 'FULL_DAY')
   const [reason, setReason] = useState(application?.reason ?? '')
   const [attachment, setAttachment] = useState<File | null>(null)
+  const [outstationIntent, setOutstationIntent] = useState(application?.outstationIntent ?? false)
+  const [outstationDepartureAt, setOutstationDepartureAt] = useState(application?.outstationDepartureAt?.slice(0, 16) ?? '')
+  const [outstationReturnAt, setOutstationReturnAt] = useState(application?.outstationReturnAt?.slice(0, 16) ?? '')
+  const [outstationAddress, setOutstationAddress] = useState(application?.outstationAddress ?? '')
+  const [outstationContact, setOutstationContact] = useState(application?.outstationContact ?? '')
+  const [commutedCategory, setCommutedCategory] = useState<CommutedLeaveCategory>(
+    (application?.commutedCategory as CommutedLeaveCategory | null | undefined) ?? 'MEDICAL',
+  )
+  const [categoryValues, setCategoryValues] = useState<Record<string, unknown>>((application?.categoryDetails as Record<string, unknown> | null | undefined) ?? {})
 
   const selectedLeaveType = activeLeaveTypes.find((lt) => String(lt.id) === leaveTypeId)
+  const category = selectedLeaveType ? categoryByTypeId.get(selectedLeaveType.id) : undefined
+  const categoryFields = category?.fields ?? []
+  const categoryDetails = buildCategoryDetails(categoryFields, categoryValues)
+  const missingFields = missingRequired(categoryFields, categoryValues)
+  const nonDebit = isNonDebit(category)
   const isCl = selectedLeaveType?.code === 'CL'
   const isEl = selectedLeaveType?.code === EL_CODE
+  const isCommutedLeave = selectedLeaveType?.code === COMMUTED_LEAVE_CODE
   const effectiveLeaveSession: LeaveSession = isCl ? leaveSession : 'FULL_DAY'
   const effectiveEndDate = effectiveLeaveSession === 'FULL_DAY' ? endDate : startDate
 
@@ -113,16 +155,18 @@ export function LeaveApplicationForm({
   const balanceLoading = isEl ? elEntitlementQuery.isLoading : balancesQuery.isLoading
   const effectiveAvailableDays = isEl ? selectedElBalance?.enjoyableAvailable : selectedBalance?.availableDays
 
-  const debounced = useDebouncedValue({ leaveTypeId, startDate, endDate: effectiveEndDate, leaveSession: effectiveLeaveSession }, 400)
+  const detailsKey = JSON.stringify(categoryDetails)
+  const debounced = useDebouncedValue({ leaveTypeId, startDate, endDate: effectiveEndDate, leaveSession: effectiveLeaveSession, detailsKey }, 400)
   const previewReady = Boolean(debounced.leaveTypeId && debounced.startDate && debounced.endDate)
   const isStale =
     debounced.leaveTypeId !== leaveTypeId ||
     debounced.startDate !== startDate ||
     debounced.endDate !== effectiveEndDate ||
-    debounced.leaveSession !== effectiveLeaveSession
+    debounced.leaveSession !== effectiveLeaveSession ||
+    debounced.detailsKey !== detailsKey
 
   const previewQuery = useQuery({
-    queryKey: ['leave-application-preview', employeeId, debounced.leaveTypeId, debounced.startDate, debounced.endDate, debounced.leaveSession],
+    queryKey: ['leave-application-preview', employeeId, debounced.leaveTypeId, debounced.startDate, debounced.endDate, debounced.leaveSession, debounced.detailsKey],
     queryFn: async () => {
       const payload: LeaveApplicationPreviewRequest = {
         employeeId,
@@ -130,6 +174,7 @@ export function LeaveApplicationForm({
         startDate: debounced.startDate,
         endDate: debounced.endDate,
         leaveSession: debounced.leaveSession,
+        categoryDetails: JSON.parse(debounced.detailsKey) as Record<string, unknown> | null,
       }
       return (await apiClient.post<LeaveApplicationPreviewResponse>('/leave-applications/preview', payload)).data
     },
@@ -137,10 +182,11 @@ export function LeaveApplicationForm({
   })
 
   const debitableDays = previewQuery.data?.debitableDays ?? null
-  const attachmentRequired = attachmentRequiredFor(selectedLeaveType, debitableDays)
+  const attachmentRequired = attachmentRequiredFor(selectedLeaveType, debitableDays, commutedCategory)
+  const medicalCertificatePresent = Boolean(application?.medicalDocumentId || attachment)
   const previewValid = previewReady && !previewQuery.isFetching && !isStale && previewQuery.data?.valid === true
   const overBalance =
-    previewValid && debitableDays !== null && effectiveAvailableDays !== undefined && debitableDays > effectiveAvailableDays
+    !nonDebit && previewValid && debitableDays !== null && effectiveAvailableDays !== undefined && debitableDays > effectiveAvailableDays
 
   function buildPayload(): LeaveApplicationRequest {
     return {
@@ -152,6 +198,13 @@ export function LeaveApplicationForm({
       totalDays: previewQuery.data!.debitableDays!,
       reason,
       leaveSession: effectiveLeaveSession,
+      outstationIntent,
+      outstationDepartureAt: outstationIntent && outstationDepartureAt ? new Date(outstationDepartureAt).toISOString() : null,
+      outstationReturnAt: outstationIntent && outstationReturnAt ? new Date(outstationReturnAt).toISOString() : null,
+      outstationAddress: outstationIntent ? outstationAddress : null,
+      outstationContact: outstationIntent ? outstationContact : null,
+      commutedCategory: isCommutedLeave ? commutedCategory : null,
+      categoryDetails,
     }
   }
 
@@ -162,6 +215,13 @@ export function LeaveApplicationForm({
     setLeaveSession('FULL_DAY')
     setReason('')
     setAttachment(null)
+    setOutstationIntent(false)
+    setOutstationDepartureAt('')
+    setOutstationReturnAt('')
+    setOutstationAddress('')
+    setOutstationContact('')
+    setCommutedCategory('MEDICAL')
+    setCategoryValues({})
   }
 
   function afterSave(saved: LeaveApplicationResponse) {
@@ -188,6 +248,11 @@ export function LeaveApplicationForm({
         mode === 'edit' && application
           ? (await apiClient.put<LeaveApplicationResponse>(`/leave-applications/${application.id}`, payload)).data.id
           : (await apiClient.post<LeaveApplicationResponse>('/leave-applications', payload)).data.id
+      if (attachmentRequired && attachment) {
+        const form = new FormData()
+        form.append('file', attachment)
+        await apiClient.post(`/leave-applications/${id}/medical-certificate`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+      }
       return (await apiClient.post<LeaveApplicationResponse>(`/leave-applications/${id}/submit`)).data
     },
     onSuccess: afterSave,
@@ -198,8 +263,11 @@ export function LeaveApplicationForm({
     onSuccess: afterSave,
   })
 
-  const canSave = previewReady && !isStale && !previewQuery.isFetching && previewQuery.data?.valid === true && reason.trim().length > 0
-  const canSubmit = canSave && !overBalance && !submitMutation.isPending
+  const outstationComplete = !outstationIntent || Boolean(
+    outstationDepartureAt && outstationReturnAt && outstationAddress.trim() && outstationContact.trim(),
+  )
+  const canSave = previewReady && !isStale && !previewQuery.isFetching && previewQuery.data?.valid === true && reason.trim().length > 0 && outstationComplete && missingFields.length === 0
+  const canSubmit = canSave && !overBalance && !submitMutation.isPending && category?.authorityConfirmed !== false && (!attachmentRequired || medicalCertificatePresent)
 
   return (
     <Card>
@@ -218,12 +286,20 @@ export function LeaveApplicationForm({
           <select
             required
             value={leaveTypeId}
-            onChange={(e) => setLeaveTypeId(e.target.value)}
+            onChange={(e) => {
+              const nextLeaveTypeId = e.target.value
+              const nextLeaveType = activeLeaveTypes.find((lt) => String(lt.id) === nextLeaveTypeId)
+              setLeaveTypeId(nextLeaveTypeId)
+              setCategoryValues({})
+              if (nextLeaveType?.code === COMMUTED_LEAVE_CODE) setCommutedCategory('MEDICAL')
+            }}
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           >
             <option value="">Select leave type...</option>
             {activeLeaveTypes
-              .filter((lt) => lt.code !== 'LWP') // LWP is a system-generated marker, not something an employee applies for
+              // LWP is system-generated. RH must use its dedicated calendar-backed path so
+              // a generic date request cannot bypass the notified-holiday and annual-cap rules.
+              .filter((lt) => lt.code !== 'LWP' && lt.code !== 'RH')
               .map((lt) => (
                 <option key={lt.id} value={lt.id}>
                   {lt.code} - {lt.name}
@@ -238,16 +314,43 @@ export function LeaveApplicationForm({
                 <Badge tone={selectedElBalance.enjoyableAvailable > 0 ? 'success' : 'danger'}>
                   Current Balance: {selectedElBalance.enjoyableAvailable} Days (Enjoyable) / {selectedElTotalAvailable} Days (Total)
                 </Badge>
+              ) : nonDebit ? (
+                <Badge tone="neutral">Special leave - no balance is debited</Badge>
               ) : !isEl && selectedBalance ? (
                 <Badge tone={selectedBalance.availableDays > 0 ? 'success' : 'danger'}>
                   Current Balance: {selectedBalance.availableDays} Days
                 </Badge>
+              ) : category?.entitlement ? (
+                <Badge tone="neutral">Entitlement: {category.entitlement}</Badge>
               ) : (
                 <Badge tone="neutral">No balance on record for {balanceYear}</Badge>
               )}
             </div>
           )}
+          {category && <div className="mt-2"><LeavePolicyInfo category={category} /></div>}
         </div>
+
+        {isCommutedLeave && (
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="commuted-category">
+              Commuted Leave category <span className="text-red-600">*</span>
+            </label>
+            <select
+              id="commuted-category"
+              value={commutedCategory}
+              onChange={(e) => setCommutedCategory(e.target.value as CommutedLeaveCategory)}
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            >
+              {COMMUTED_LEAVE_CATEGORIES.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {category && categoryFields.length > 0 && (
+          <LeavePolicyFields fields={categoryFields} values={categoryValues} employeeId={employeeId} onChange={(k, v) => setCategoryValues((prev) => ({ ...prev, [k]: v }))} />
+        )}
 
         {isCl && (
           <div>
@@ -298,7 +401,7 @@ export function LeaveApplicationForm({
                   Total Calendar Days: <span className="font-medium text-slate-700">{previewQuery.data.calendarDays}</span>
                 </span>
                 <span className="text-slate-500">
-                  Total Debitable Days: <span className="font-medium text-slate-700">{previewQuery.data.debitableDays ?? '—'}</span>
+                  {nonDebit ? 'Days of leave' : 'Total Debitable Days'}: <span className="font-medium text-slate-700">{previewQuery.data.debitableDays ?? '—'}</span>
                 </span>
               </div>
             ) : null}
@@ -306,8 +409,18 @@ export function LeaveApplicationForm({
         )}
 
         {previewReady && !previewQuery.isFetching && !isStale && previewQuery.data?.valid === false && (
-          <ErrorState message={previewQuery.data.message ?? 'This application violates a CCS leave rule.'} />
+          <ErrorState message={friendlyReason(previewQuery.data.reasonCode ?? splitReason(previewQuery.data.message).code, splitReason(previewQuery.data.message).text || 'This application violates a leave rule.')} />
         )}
+
+        {previewValid && previewQuery.data?.facts && Object.keys(previewQuery.data.facts).length > 0 && (
+          <div className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600" data-testid="policy-facts">
+            {Object.entries(previewQuery.data.facts).map(([k, v]) => <span key={k} className="mr-3 inline-block">{k.replace(/([A-Z])/g, ' $1').toLowerCase()}: <b>{String(v)}</b></span>)}
+          </div>
+        )}
+
+        {previewValid && (previewQuery.data?.warnings ?? []).map((w) => (
+          <div key={w} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{w}</div>
+        ))}
 
         {overBalance && effectiveAvailableDays !== undefined && debitableDays !== null && (
           <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
@@ -326,6 +439,34 @@ export function LeaveApplicationForm({
           />
         </div>
 
+        <div className="rounded-md border border-slate-200 p-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input type="checkbox" checked={outstationIntent} onChange={(event) => setOutstationIntent(event.target.checked)} />
+            I intend to leave headquarters / station during this leave
+          </label>
+          {outstationIntent && (
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Departure date and time</label>
+                <input required type="datetime-local" value={outstationDepartureAt} onChange={(event) => setOutstationDepartureAt(event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Return date and time</label>
+                <input required type="datetime-local" value={outstationReturnAt} onChange={(event) => setOutstationReturnAt(event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Outstation address</label>
+                <input required value={outstationAddress} onChange={(event) => setOutstationAddress(event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Contact details</label>
+                <input required value={outstationContact} onChange={(event) => setOutstationContact(event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <p className="text-xs text-slate-500 sm:col-span-2">When this leave is sanctioned, Station Leave permission is deemed granted. It does not debit a separate balance.</p>
+            </div>
+          )}
+        </div>
+
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-600">
             Supporting Attachment {attachmentRequired && <span className="text-red-600">*</span>}
@@ -337,9 +478,11 @@ export function LeaveApplicationForm({
           />
           <p className="mt-1 text-[11px] text-slate-400">
             {attachment && `Selected: ${attachment.name} · `}
-            {attachmentRequired
-              ? 'Required for this leave type/duration, but there is no document-storage endpoint in the backend yet - the selected file is not actually uploaded anywhere.'
-              : 'Optional.'}
+            {category && category.documents.length > 0
+              ? 'This leave has policy-prescribed documents: save the draft, then upload each one under "Leave policy" below the application.'
+              : attachmentRequired
+                ? 'Required before submission. The selected file is uploaded securely with the application.'
+                : 'Optional.'}
           </p>
         </div>
 
@@ -357,7 +500,7 @@ export function LeaveApplicationForm({
           )}
         </div>
         {(saveDraftMutation.isError || submitMutation.isError) && (
-          <ErrorState message="Could not save the leave application." />
+          <ErrorState message={leaveSaveError(saveDraftMutation.error ?? submitMutation.error)} />
         )}
       </form>
     </Card>

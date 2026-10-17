@@ -73,19 +73,19 @@ public class MovementLifecycleController {
     // ---- Tab 1: Movement Orders ----
 
     @PostMapping("/orders")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public ResponseEntity<EmployeeMovementRecordResponse> createOrder(@Valid @RequestBody MovementOrderCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(movementOrderService.create(request));
     }
 
     @GetMapping("/records")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public Page<EmployeeMovementRecordResponse> list(Pageable pageable) {
         return movementOrderService.list(pageable);
     }
 
     @GetMapping("/records/{id}")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public EmployeeMovementRecordResponse getById(@PathVariable Long id) {
         return movementOrderService.getById(id);
     }
@@ -102,7 +102,7 @@ public class MovementLifecycleController {
 
     /** Transfer or Promotion Order PDF (dispatched by order type) - Tab 1's "Download Order PDF" button. */
     @GetMapping("/orders/{orderId}/pdf")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public ResponseEntity<byte[]> orderPdf(@PathVariable Long orderId) {
         return pdfResponse(movementOrderService.generateOrderPdf(orderId), "Movement_Order_" + orderId + ".pdf");
     }
@@ -118,20 +118,20 @@ public class MovementLifecycleController {
     // ---- Tab 2: Pending Releases ----
 
     @GetMapping("/records/pending-release")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public List<EmployeeMovementRecordResponse> pendingReleases() {
         return joiningReportService.pendingReleases();
     }
 
     @PatchMapping("/records/{id}/release")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public EmployeeMovementRecordResponse release(@PathVariable Long id, @Valid @RequestBody MovementReleaseRequest request) {
         return joiningReportService.release(id, request);
     }
 
     /** Release Order PDF - Tab 2's "Download Release Order PDF" button. */
     @GetMapping("/records/{id}/release/pdf")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public ResponseEntity<byte[]> releasePdf(@PathVariable Long id) {
         return pdfResponse(joiningReportService.generateReleasePdf(id), "Release_Order_" + id + ".pdf");
     }
@@ -147,7 +147,7 @@ public class MovementLifecycleController {
     // ---- Tab 3: Joining Verifications ----
 
     @GetMapping("/records/pending-joining")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public List<EmployeeMovementRecordResponse> pendingJoiningVerifications() {
         return joiningReportService.pendingJoiningVerifications();
     }
@@ -161,7 +161,7 @@ public class MovementLifecycleController {
     }
 
     @PostMapping("/records/{id}/joining-report/decision")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public EmployeeMovementRecordResponse decide(@PathVariable Long id, @Valid @RequestBody JoiningDecisionRequest decision,
                                                    Authentication authentication) {
         Long approverEmployeeId = SecurityUtils.currentEmployeeId(authentication);
@@ -170,7 +170,7 @@ public class MovementLifecycleController {
 
     /** "Seek Clarification" - sends a PENDING_VERIFICATION joining report back to the employee for amendment. */
     @PostMapping("/records/{id}/joining-report/request-clarification")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
     public EmployeeMovementRecordResponse requestClarification(@PathVariable Long id, @Valid @RequestBody ClarificationRequest request,
                                                                   Authentication authentication) {
         Long supervisorEmployeeId = SecurityUtils.currentEmployeeId(authentication);

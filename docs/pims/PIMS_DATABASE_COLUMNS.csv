@@ -1,0 +1,1719 @@
+"table_name","column_name","ordinal_position","data_type","udt_name","character_maximum_length","numeric_precision","numeric_scale","is_nullable","column_default"
+"application_users","id","1","bigint","int8","","64","0","NO","nextval('application_users_id_seq'::regclass)"
+"application_users","employee_id","2","bigint","int8","","64","0","NO",
+"application_users","username","3","character varying","varchar","255","","","NO",
+"application_users","status","4","character varying","varchar","30","","","NO","'PENDING_INVITATION'::character varying"
+"application_users","identity_provider","5","character varying","varchar","60","","","YES",
+"application_users","identity_subject","6","character varying","varchar","255","","","YES",
+"application_users","created_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"application_users","updated_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"document_types","id","1","bigint","int8","","64","0","NO","nextval('document_types_id_seq'::regclass)"
+"document_types","code","2","character varying","varchar","60","","","NO",
+"document_types","display_name","3","character varying","varchar","150","","","NO",
+"document_types","category","4","character varying","varchar","50","","","YES",
+"document_types","description","5","text","text","","","","YES",
+"document_types","active","6","boolean","bool","","","","NO","true"
+"document_types","allowed_mime_types","7","text","text","","","","YES",
+"document_types","max_file_size_bytes","8","bigint","int8","","64","0","YES",
+"document_types","verification_required","9","boolean","bool","","","","NO","false"
+"document_types","document_date_required","10","boolean","bool","","","","NO","false"
+"document_types","effective_date_required","11","boolean","bool","","","","NO","false"
+"document_types","expiry_date_applicable","12","boolean","bool","","","","NO","false"
+"document_types","reference_number_applicable","13","boolean","bool","","","","NO","false"
+"document_types","issuing_authority_applicable","14","boolean","bool","","","","NO","false"
+"document_types","versioning_allowed","15","boolean","bool","","","","NO","false"
+"document_types","default_confidentiality","16","character varying","varchar","30","","","NO","'NORMAL_HR'::character varying"
+"document_types","retention_policy_id","17","bigint","int8","","64","0","YES",
+"document_types","sort_order","18","integer","int4","","32","0","NO","0"
+"document_types","version","19","bigint","int8","","64","0","NO","0"
+"document_types","created_at","20","timestamp with time zone","timestamptz","","","","NO","now()"
+"document_types","updated_at","21","timestamp with time zone","timestamptz","","","","NO","now()"
+"document_types","employee_upload_allowed","22","boolean","bool","","","","NO","false"
+"document_types","hr_upload_allowed","23","boolean","bool","","","","NO","true"
+"document_types","system_generated","24","boolean","bool","","","","NO","false"
+"document_types","source_module","25","character varying","varchar","50","","","YES",
+"document_visibility_rules","id","1","bigint","int8","","64","0","NO","nextval('document_visibility_rules_id_seq'::regclass)"
+"document_visibility_rules","document_type_id","2","bigint","int8","","64","0","NO",
+"document_visibility_rules","actor_class","3","character varying","varchar","40","","","NO",
+"document_visibility_rules","metadata_view","4","boolean","bool","","","","NO","false"
+"document_visibility_rules","preview","5","boolean","bool","","","","NO","false"
+"document_visibility_rules","download","6","boolean","bool","","","","NO","false"
+"document_visibility_rules","version","7","bigint","int8","","64","0","NO","0"
+"document_visibility_rules","created_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"document_visibility_rules","updated_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_addresses","id","1","bigint","int8","","64","0","NO","nextval('employee_addresses_id_seq'::regclass)"
+"employee_addresses","employee_id","2","bigint","int8","","64","0","NO",
+"employee_addresses","address_type","3","character varying","varchar","20","","","NO",
+"employee_addresses","address_line1","4","character varying","varchar","255","","","NO",
+"employee_addresses","address_line2","5","character varying","varchar","255","","","YES",
+"employee_addresses","post_office","6","character varying","varchar","150","","","YES",
+"employee_addresses","police_station","7","character varying","varchar","150","","","YES",
+"employee_addresses","city","8","character varying","varchar","100","","","NO",
+"employee_addresses","district","9","character varying","varchar","100","","","NO",
+"employee_addresses","state","10","character varying","varchar","100","","","NO",
+"employee_addresses","pin_code","11","character varying","varchar","10","","","NO",
+"employee_addresses","is_active","12","boolean","bool","","","","NO","true"
+"employee_addresses","created_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_addresses","updated_at","14","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_addresses","deleted_at","15","timestamp with time zone","timestamptz","","","","YES",
+"employee_apars","id","1","bigint","int8","","64","0","NO","nextval('employee_apars_id_seq'::regclass)"
+"employee_apars","apar_cycle_id","2","bigint","int8","","64","0","NO",
+"employee_apars","employee_id","3","bigint","int8","","64","0","NO",
+"employee_apars","reporting_officer_id","4","bigint","int8","","64","0","NO",
+"employee_apars","reviewing_officer_id","5","bigint","int8","","64","0","NO",
+"employee_apars","accepting_authority_id","6","bigint","int8","","64","0","NO",
+"employee_apars","status","7","character varying","varchar","30","","","NO","'DRAFT'::character varying"
+"employee_apars","self_appraisal_text","8","text","text","","","","YES",
+"employee_apars","reporting_score","9","numeric","numeric","","4","2","YES",
+"employee_apars","reporting_remarks","10","text","text","","","","YES",
+"employee_apars","reviewing_score","11","numeric","numeric","","4","2","YES",
+"employee_apars","reviewing_remarks","12","text","text","","","","YES",
+"employee_apars","final_score","13","numeric","numeric","","4","2","YES",
+"employee_apars","final_grading","14","character varying","varchar","20","","","YES",
+"employee_apars","representation_text","15","text","text","","","","YES",
+"employee_apars","created_at","16","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_apars","updated_at","17","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_apars","deleted_at","18","timestamp with time zone","timestamptz","","","","YES",
+"employee_audit_logs","id","1","bigint","int8","","64","0","NO","nextval('employee_audit_logs_id_seq'::regclass)"
+"employee_audit_logs","employee_id","2","bigint","int8","","64","0","NO",
+"employee_audit_logs","action","3","character varying","varchar","10","","","NO",
+"employee_audit_logs","changed_fields","4","jsonb","jsonb","","","","YES",
+"employee_audit_logs","old_data","5","jsonb","jsonb","","","","YES",
+"employee_audit_logs","new_data","6","jsonb","jsonb","","","","YES",
+"employee_audit_logs","changed_by","7","character varying","varchar","100","","","YES","COALESCE(current_setting('app.current_user_id'::text, true), (SESSION_USER)::text)"
+"employee_audit_logs","client_ip","8","inet","inet","","","","YES","inet_client_addr()"
+"employee_audit_logs","created_at","9","timestamp with time zone","timestamptz","","","","NO","clock_timestamp()"
+"employee_bank_accounts","id","1","bigint","int8","","64","0","NO","nextval('employee_bank_accounts_id_seq'::regclass)"
+"employee_bank_accounts","employee_id","2","bigint","int8","","64","0","NO",
+"employee_bank_accounts","bank_name","3","character varying","varchar","150","","","NO",
+"employee_bank_accounts","bank_branch","4","character varying","varchar","150","","","NO",
+"employee_bank_accounts","bank_account_number","5","character varying","varchar","35","","","NO",
+"employee_bank_accounts","bank_ifsc","6","character varying","varchar","11","","","NO",
+"employee_bank_accounts","account_type","7","character varying","varchar","20","","","NO","'SALARY'::character varying"
+"employee_bank_accounts","is_primary_disbursal","8","boolean","bool","","","","NO","true"
+"employee_bank_accounts","status","9","character varying","varchar","25","","","NO","'ACTIVE'::character varying"
+"employee_bank_accounts","effective_from","10","date","date","","","","NO","CURRENT_DATE"
+"employee_bank_accounts","effective_to","11","date","date","","","","YES",
+"employee_bank_accounts","change_reason","12","text","text","","","","YES",
+"employee_bank_accounts","cancelled_cheque_s3_key","13","character varying","varchar","500","","","YES",
+"employee_bank_accounts","verified_by","14","character varying","varchar","150","","","YES",
+"employee_bank_accounts","verified_at","15","timestamp with time zone","timestamptz","","","","YES",
+"employee_bank_accounts","created_at","16","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_bank_accounts","updated_at","17","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_bank_accounts","deleted_at","18","timestamp with time zone","timestamptz","","","","YES",
+"employee_bank_accounts","version","19","bigint","int8","","64","0","NO","0"
+"employee_bank_accounts","reason","20","text","text","","","","YES",
+"employee_bank_accounts","requested_by","21","bigint","int8","","64","0","YES",
+"employee_bank_accounts","scrutinized_by","22","bigint","int8","","64","0","YES",
+"employee_bank_accounts","scrutinized_at","23","timestamp with time zone","timestamptz","","","","YES",
+"employee_bank_accounts","scrutiny_remarks","24","text","text","","","","YES",
+"employee_bank_accounts","rejection_remarks","25","text","text","","","","YES",
+"employee_cea_claims","id","1","bigint","int8","","64","0","NO","nextval('employee_cea_claims_id_seq'::regclass)"
+"employee_cea_claims","claim_no","2","character varying","varchar","50","","","NO",
+"employee_cea_claims","employee_id","3","bigint","int8","","64","0","NO",
+"employee_cea_claims","dependent_id","4","bigint","int8","","64","0","NO",
+"employee_cea_claims","academic_year","5","character varying","varchar","9","","","NO",
+"employee_cea_claims","claim_type","6","character varying","varchar","30","","","NO","'CEA'::character varying"
+"employee_cea_claims","school_name","7","character varying","varchar","200","","","NO",
+"employee_cea_claims","school_reg_no","8","character varying","varchar","100","","","YES",
+"employee_cea_claims","standard_class","9","character varying","varchar","20","","","NO",
+"employee_cea_claims","period_from","10","date","date","","","","NO",
+"employee_cea_claims","period_to","11","date","date","","","","NO",
+"employee_cea_claims","claimed_amount","12","numeric","numeric","","12","2","NO",
+"employee_cea_claims","admissible_amount","13","numeric","numeric","","12","2","NO",
+"employee_cea_claims","passed_amount","14","numeric","numeric","","12","2","YES",
+"employee_cea_claims","claim_status","15","character varying","varchar","30","","","NO","'SUBMITTED'::character varying"
+"employee_cea_claims","verified_by_officer","16","bigint","int8","","64","0","YES",
+"employee_cea_claims","verified_at","17","timestamp with time zone","timestamptz","","","","YES",
+"employee_cea_claims","sanction_order_no","18","character varying","varchar","100","","","YES",
+"employee_cea_claims","sanction_date","19","date","date","","","","YES",
+"employee_cea_claims","sanctioned_by_officer","20","bigint","int8","","64","0","YES",
+"employee_cea_claims","bill_no","21","character varying","varchar","100","","","YES",
+"employee_cea_claims","bill_date","22","date","date","","","","YES",
+"employee_cea_claims","passed_by_officer","23","bigint","int8","","64","0","YES",
+"employee_cea_claims","passed_at","24","timestamp with time zone","timestamptz","","","","YES",
+"employee_cea_claims","is_payroll_processed","25","boolean","bool","","","","NO","false"
+"employee_cea_claims","payroll_run_id","26","bigint","int8","","64","0","YES",
+"employee_cea_claims","supporting_doc_ref","27","character varying","varchar","100","","","YES",
+"employee_cea_claims","rejection_reason","28","text","text","","","","YES",
+"employee_cea_claims","created_at","29","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_cea_claims","updated_at","30","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_dependents","id","1","bigint","int8","","64","0","NO","nextval('employee_dependents_id_seq'::regclass)"
+"employee_dependents","employee_id","2","bigint","int8","","64","0","NO",
+"employee_dependents","name","3","character varying","varchar","150","","","NO",
+"employee_dependents","relationship","4","character varying","varchar","50","","","NO",
+"employee_dependents","date_of_birth","5","date","date","","","","YES",
+"employee_dependents","is_dependent","6","boolean","bool","","","","NO","true"
+"employee_dependents","is_covered_medical","7","boolean","bool","","","","NO","false"
+"employee_dependents","created_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_dependents","updated_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_dependents","deleted_at","10","timestamp with time zone","timestamptz","","","","YES",
+"employee_dependents","is_divyang","11","boolean","bool","","","","NO","false"
+"employee_dependents","disability_percentage","12","numeric","numeric","","5","2","YES",
+"employee_dependents","is_multiple_birth_second_delivery","13","boolean","bool","","","","NO","false"
+"employee_dependents","gender","14","character varying","varchar","30","","","YES",
+"employee_deputation_records","id","1","bigint","int8","","64","0","NO","nextval('employee_deputation_records_id_seq'::regclass)"
+"employee_deputation_records","employee_id","2","bigint","int8","","64","0","NO",
+"employee_deputation_records","deputation_direction","3","character varying","varchar","20","","","NO",
+"employee_deputation_records","organization_name","4","character varying","varchar","200","","","NO",
+"employee_deputation_records","organization_type","5","character varying","varchar","50","","","NO",
+"employee_deputation_records","posting_station","6","character varying","varchar","100","","","NO",
+"employee_deputation_records","is_same_station","7","boolean","bool","","","","NO","false"
+"employee_deputation_records","period_from","8","date","date","","","","NO",
+"employee_deputation_records","period_to","9","date","date","","","","NO",
+"employee_deputation_records","extension_valid_up_to","10","date","date","","","","YES",
+"employee_deputation_records","pay_option","11","character varying","varchar","40","","","NO",
+"employee_deputation_records","deputation_allowance_rate","12","numeric","numeric","","5","2","NO","0.00"
+"employee_deputation_records","deputation_allowance_cap","13","numeric","numeric","","10","2","NO","0.00"
+"employee_deputation_records","lspc_applicable","14","boolean","bool","","","","NO","true"
+"employee_deputation_records","lspc_borne_by","15","character varying","varchar","30","","","NO","'BORROWING_ORG'::character varying"
+"employee_deputation_records","lspc_monthly_rate","16","numeric","numeric","","12","2","NO","0.00"
+"employee_deputation_records","status","17","character varying","varchar","30","","","NO","'ACTIVE'::character varying"
+"employee_deputation_records","repatriation_order_no","18","character varying","varchar","100","","","YES",
+"employee_deputation_records","repatriation_date","19","date","date","","","","YES",
+"employee_deputation_records","remarks","20","text","text","","","","YES",
+"employee_deputation_records","created_by","21","bigint","int8","","64","0","YES",
+"employee_deputation_records","created_at","22","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_deputation_records","updated_at","23","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_document_dispositions","id","1","bigint","int8","","64","0","NO","nextval('employee_document_dispositions_id_seq'::regclass)"
+"employee_document_dispositions","document_id","2","bigint","int8","","64","0","NO",
+"employee_document_dispositions","retention_application_id","3","bigint","int8","","64","0","NO",
+"employee_document_dispositions","status","4","character varying","varchar","40","","","NO",
+"employee_document_dispositions","requested_by_employee_id","5","bigint","int8","","64","0","NO",
+"employee_document_dispositions","requested_at","6","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_document_dispositions","approved_by_employee_id","7","bigint","int8","","64","0","YES",
+"employee_document_dispositions","approved_at","8","timestamp with time zone","timestamptz","","","","YES",
+"employee_document_dispositions","rejection_reason","9","text","text","","","","YES",
+"employee_document_dispositions","version","10","bigint","int8","","64","0","NO","0"
+"employee_document_holds","id","1","bigint","int8","","64","0","NO","nextval('employee_document_holds_id_seq'::regclass)"
+"employee_document_holds","target_kind","2","character varying","varchar","20","","","NO",
+"employee_document_holds","target_document_id","3","bigint","int8","","64","0","YES",
+"employee_document_holds","target_employee_id","4","bigint","int8","","64","0","YES",
+"employee_document_holds","target_document_type_id","5","bigint","int8","","64","0","YES",
+"employee_document_holds","case_reference","6","character varying","varchar","150","","","YES",
+"employee_document_holds","basis","7","character varying","varchar","100","","","NO",
+"employee_document_holds","reason","8","text","text","","","","NO",
+"employee_document_holds","authority","9","character varying","varchar","150","","","YES",
+"employee_document_holds","owner","10","character varying","varchar","150","","","YES",
+"employee_document_holds","status","11","character varying","varchar","20","","","NO",
+"employee_document_holds","placed_by_employee_id","12","bigint","int8","","64","0","NO",
+"employee_document_holds","placed_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_document_holds","review_at","14","timestamp with time zone","timestamptz","","","","YES",
+"employee_document_holds","expires_at","15","timestamp with time zone","timestamptz","","","","YES",
+"employee_document_holds","released_by_employee_id","16","bigint","int8","","64","0","YES",
+"employee_document_holds","released_at","17","timestamp with time zone","timestamptz","","","","YES",
+"employee_document_holds","release_reason","18","text","text","","","","YES",
+"employee_document_holds","version","19","bigint","int8","","64","0","NO","0"
+"employee_document_holds","created_at","20","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_document_holds","updated_at","21","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_document_purge_attempts","id","1","bigint","int8","","64","0","NO","nextval('employee_document_purge_attempts_id_seq'::regclass)"
+"employee_document_purge_attempts","disposition_id","2","bigint","int8","","64","0","NO",
+"employee_document_purge_attempts","operation_id","3","uuid","uuid","","","","NO",
+"employee_document_purge_attempts","attempt_number","4","integer","int4","","32","0","NO",
+"employee_document_purge_attempts","executor_employee_id","5","bigint","int8","","64","0","YES",
+"employee_document_purge_attempts","storage_outcome","6","character varying","varchar","30","","","NO",
+"employee_document_purge_attempts","safe_error_code","7","character varying","varchar","80","","","YES",
+"employee_document_purge_attempts","executed_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_document_purge_attempts","evidence_hash","9","character varying","varchar","64","","","YES",
+"employee_document_retention_applications","id","1","bigint","int8","","64","0","NO","nextval('employee_document_retention_applications_id_seq'::regclass)"
+"employee_document_retention_applications","document_id","2","bigint","int8","","64","0","NO",
+"employee_document_retention_applications","policy_revision_id","3","bigint","int8","","64","0","NO",
+"employee_document_retention_applications","basis_date","4","date","date","","","","YES",
+"employee_document_retention_applications","retention_due_date","5","date","date","","","","YES",
+"employee_document_retention_applications","eligibility_status","6","character varying","varchar","32","","","NO",
+"employee_document_retention_applications","calculated_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_documents","id","1","bigint","int8","","64","0","NO","nextval('employee_documents_id_seq'::regclass)"
+"employee_documents","employee_id","2","bigint","int8","","64","0","NO",
+"employee_documents","document_category","3","character varying","varchar","50","","","NO",
+"employee_documents","document_title","4","character varying","varchar","200","","","NO",
+"employee_documents","file_s3_key","5","character varying","varchar","500","","","NO",
+"employee_documents","mime_type","6","character varying","varchar","50","","","NO","'application/pdf'::character varying"
+"employee_documents","file_size_bytes","7","bigint","int8","","64","0","YES",
+"employee_documents","is_verified","8","boolean","bool","","","","NO","false"
+"employee_documents","verified_by","9","character varying","varchar","150","","","YES",
+"employee_documents","verified_at","10","timestamp with time zone","timestamptz","","","","YES",
+"employee_documents","uploaded_at","11","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_documents","document_type_id","12","bigint","int8","","64","0","YES",
+"employee_documents","original_filename","13","character varying","varchar","255","","","YES",
+"employee_documents","canonical_filename","14","character varying","varchar","255","","","YES",
+"employee_documents","sha256","15","character varying","varchar","64","","","YES",
+"employee_documents","source_context","16","character varying","varchar","100","","","YES",
+"employee_documents","provenance","17","character varying","varchar","40","","","NO","'LEGACY'::character varying"
+"employee_documents","confidentiality","18","character varying","varchar","30","","","NO","'RESTRICTED_HR'::character varying"
+"employee_documents","document_date","19","date","date","","","","YES",
+"employee_documents","effective_date","20","date","date","","","","YES",
+"employee_documents","expiry_date","21","date","date","","","","YES",
+"employee_documents","reference_number","22","character varying","varchar","150","","","YES",
+"employee_documents","issuing_authority","23","character varying","varchar","200","","","YES",
+"employee_documents","supersedes_document_id","24","bigint","int8","","64","0","YES",
+"employee_documents","retention_policy_id","25","bigint","int8","","64","0","YES",
+"employee_documents","retention_policy_version","26","bigint","int8","","64","0","YES",
+"employee_documents","legal_hold","27","boolean","bool","","","","NO","false"
+"employee_documents","legal_hold_reason","28","text","text","","","","YES",
+"employee_documents","legal_hold_placed_at","29","timestamp with time zone","timestamptz","","","","YES",
+"employee_documents","legal_hold_released_at","30","timestamp with time zone","timestamptz","","","","YES",
+"employee_documents","version","31","bigint","int8","","64","0","NO","0"
+"employee_documents","verification_status","32","character varying","varchar","30","","","NO","'PENDING'::character varying"
+"employee_documents","verification_remarks","33","text","text","","","","YES",
+"employee_documents","verification_actor_employee_id","34","bigint","int8","","64","0","YES",
+"employee_documents","verification_decided_at","35","timestamp with time zone","timestamptz","","","","YES",
+"employee_documents","logical_document_id","36","uuid","uuid","","","","YES",
+"employee_documents","version_number","37","integer","int4","","32","0","YES",
+"employee_documents","superseded_at","38","timestamp with time zone","timestamptz","","","","YES",
+"employee_documents","current_version","39","boolean","bool","","","","NO","false"
+"employee_documents","uploaded_by_employee_id","40","bigint","int8","","64","0","YES",
+"employee_employment_categories","id","1","bigint","int8","","64","0","NO","nextval('employee_employment_categories_id_seq'::regclass)"
+"employee_employment_categories","employee_id","2","bigint","int8","","64","0","NO",
+"employee_employment_categories","employment_category","3","character varying","varchar","30","","","NO",
+"employee_employment_categories","regular_basic_pay","5","numeric","numeric","","12","2","YES",
+"employee_employment_categories","regular_grade_pay","6","numeric","numeric","","10","2","YES","0.00"
+"employee_employment_categories","daily_wage_rate","7","numeric","numeric","","10","2","YES",
+"employee_employment_categories","wage_revision_order_no","8","character varying","varchar","100","","","YES",
+"employee_employment_categories","fixed_lump_sum_monthly","9","numeric","numeric","","12","2","YES",
+"employee_employment_categories","contract_start_date","10","date","date","","","","YES",
+"employee_employment_categories","contract_end_date","11","date","date","","","","YES",
+"employee_employment_categories","contract_ref_order","12","character varying","varchar","100","","","YES",
+"employee_employment_categories","vendor_id","13","bigint","int8","","64","0","YES",
+"employee_employment_categories","monthly_ctc","14","numeric","numeric","","12","2","YES",
+"employee_employment_categories","billing_rate_monthly","15","numeric","numeric","","12","2","YES",
+"employee_employment_categories","agency_employee_id","16","character varying","varchar","50","","","YES",
+"employee_employment_categories","is_active","17","boolean","bool","","","","NO","true"
+"employee_employment_categories","created_at","18","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_employment_categories","updated_at","19","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_employment_categories","deleted_at","20","timestamp with time zone","timestamptz","","","","YES",
+"employee_employment_categories","scale_code","21","character varying","varchar","10","","","YES",
+"employee_face_templates","id","1","bigint","int8","","64","0","NO","nextval('employee_face_templates_id_seq'::regclass)"
+"employee_face_templates","employee_id","2","bigint","int8","","64","0","NO",
+"employee_face_templates","template","3","bytea","bytea","","","","NO",
+"employee_face_templates","template_dimension","4","integer","int4","","32","0","NO",
+"employee_face_templates","template_version","5","integer","int4","","32","0","NO",
+"employee_face_templates","model_id","6","character varying","varchar","60","","","NO",
+"employee_face_templates","status","7","character varying","varchar","10","","","NO","'ACTIVE'::character varying"
+"employee_face_templates","enrolled_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_face_templates","enrolled_by_employee_id","9","bigint","int8","","64","0","YES",
+"employee_face_templates","revoked_at","10","timestamp with time zone","timestamptz","","","","YES",
+"employee_face_templates","revoked_by_employee_id","11","bigint","int8","","64","0","YES",
+"employee_face_templates","revoke_reason","12","character varying","varchar","300","","","YES",
+"employee_family_details","id","1","bigint","int8","","64","0","NO","nextval('employee_family_details_id_seq'::regclass)"
+"employee_family_details","employee_id","2","bigint","int8","","64","0","NO",
+"employee_family_details","father_name","3","character varying","varchar","150","","","NO",
+"employee_family_details","mother_name","4","character varying","varchar","150","","","YES",
+"employee_family_details","spouse_name","5","character varying","varchar","150","","","YES",
+"employee_family_details","spouse_dob","6","date","date","","","","YES",
+"employee_family_details","dependent_count","7","integer","int4","","32","0","NO","0"
+"employee_family_details","created_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_family_details","updated_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_functional_role_assignment","assignment_id","1","uuid","uuid","","","","NO","gen_random_uuid()"
+"employee_functional_role_assignment","role_id","2","uuid","uuid","","","","NO",
+"employee_functional_role_assignment","employee_id","3","bigint","int8","","64","0","NO",
+"employee_functional_role_assignment","department_id","4","bigint","int8","","64","0","YES",
+"employee_functional_role_assignment","office_id","5","bigint","int8","","64","0","YES",
+"employee_functional_role_assignment","zone_code","6","character varying","varchar","50","","","YES",
+"employee_functional_role_assignment","office_order_ref","7","character varying","varchar","100","","","NO",
+"employee_functional_role_assignment","order_date","8","date","date","","","","NO",
+"employee_functional_role_assignment","valid_from","9","date","date","","","","NO",
+"employee_functional_role_assignment","valid_to","10","date","date","","","","YES",
+"employee_functional_role_assignment","is_primary_role","11","boolean","bool","","","","NO","false"
+"employee_functional_role_assignment","is_active","12","boolean","bool","","","","NO","true"
+"employee_functional_role_assignment","created_at","13","timestamp with time zone","timestamptz","","","","NO","CURRENT_TIMESTAMP"
+"employee_ida_arrear_breakups","id","1","bigint","int8","","64","0","NO","nextval('employee_ida_arrear_breakups_id_seq'::regclass)"
+"employee_ida_arrear_breakups","employee_id","2","bigint","int8","","64","0","NO",
+"employee_ida_arrear_breakups","da_rate_history_id","3","bigint","int8","","64","0","NO",
+"employee_ida_arrear_breakups","payroll_run_id","4","bigint","int8","","64","0","NO",
+"employee_ida_arrear_breakups","retro_month","5","integer","int4","","32","0","NO",
+"employee_ida_arrear_breakups","retro_year","6","integer","int4","","32","0","NO",
+"employee_ida_arrear_breakups","historical_basic","7","numeric","numeric","","12","2","NO",
+"employee_ida_arrear_breakups","total_calendar_days","8","integer","int4","","32","0","NO",
+"employee_ida_arrear_breakups","paid_days","9","numeric","numeric","","4","1","NO",
+"employee_ida_arrear_breakups","old_ida_rate","10","numeric","numeric","","6","3","NO",
+"employee_ida_arrear_breakups","new_ida_rate","11","numeric","numeric","","6","3","NO",
+"employee_ida_arrear_breakups","delta_ida_rate","12","numeric","numeric","","6","3","NO",
+"employee_ida_arrear_breakups","gross_ida_arrear","13","numeric","numeric","","12","2","NO",
+"employee_ida_arrear_breakups","employee_cpf_arrear","14","numeric","numeric","","12","2","NO","0.00"
+"employee_ida_arrear_breakups","employer_jcpf_arrear","15","numeric","numeric","","12","2","NO","0.00"
+"employee_ida_arrear_breakups","employee_nps_arrear","16","numeric","numeric","","12","2","NO","0.00"
+"employee_ida_arrear_breakups","employer_nps_arrear","17","numeric","numeric","","12","2","NO","0.00"
+"employee_ida_arrear_breakups","net_ida_arrear","18","numeric","numeric","","12","2","NO",
+"employee_ida_arrear_breakups","created_at","19","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_incoming_fund_transfers","id","1","bigint","int8","","64","0","NO","nextval('employee_incoming_fund_transfers_id_seq'::regclass)"
+"employee_incoming_fund_transfers","transfer_reference_no","2","character varying","varchar","50","","","NO",
+"employee_incoming_fund_transfers","employee_id","3","bigint","int8","","64","0","NO",
+"employee_incoming_fund_transfers","past_service_record_id","4","bigint","int8","","64","0","YES",
+"employee_incoming_fund_transfers","source_organization_name","5","character varying","varchar","200","","","NO",
+"employee_incoming_fund_transfers","source_organization_type","6","character varying","varchar","50","","","NO",
+"employee_incoming_fund_transfers","transfer_type","7","character varying","varchar","30","","","NO",
+"employee_incoming_fund_transfers","relieving_date","8","date","date","","","","NO",
+"employee_incoming_fund_transfers","jci_joining_date","9","date","date","","","","NO",
+"employee_incoming_fund_transfers","payment_mode","10","character varying","varchar","20","","","NO",
+"employee_incoming_fund_transfers","instrument_or_utr_no","11","character varying","varchar","100","","","NO",
+"employee_incoming_fund_transfers","instrument_date","12","date","date","","","","NO",
+"employee_incoming_fund_transfers","bank_realization_date","13","date","date","","","","NO",
+"employee_incoming_fund_transfers","bank_account_code","14","character varying","varchar","30","","","NO",
+"employee_incoming_fund_transfers","ee_cpf_principal","15","numeric","numeric","","12","2","NO","0.00"
+"employee_incoming_fund_transfers","ee_cpf_interest","16","numeric","numeric","","12","2","NO","0.00"
+"employee_incoming_fund_transfers","er_jcpf_principal","17","numeric","numeric","","12","2","NO","0.00"
+"employee_incoming_fund_transfers","er_jcpf_interest","18","numeric","numeric","","12","2","NO","0.00"
+"employee_incoming_fund_transfers","vpf_principal","19","numeric","numeric","","12","2","NO","0.00"
+"employee_incoming_fund_transfers","vpf_interest","20","numeric","numeric","","12","2","NO","0.00"
+"employee_incoming_fund_transfers","total_cpf_transferred","21","numeric","numeric","","14","2","NO",
+"employee_incoming_fund_transfers","pension_scheme","22","character varying","varchar","10","","","NO",
+"employee_incoming_fund_transfers","pension_corpus_amount","23","numeric","numeric","","12","2","NO","0.00"
+"employee_incoming_fund_transfers","pran_or_ppo_no","24","character varying","varchar","50","","","YES",
+"employee_incoming_fund_transfers","past_qualifying_service_years","25","integer","int4","","32","0","NO","0"
+"employee_incoming_fund_transfers","past_qualifying_service_days","26","integer","int4","","32","0","NO","0"
+"employee_incoming_fund_transfers","gratuity_transferred_amount","27","numeric","numeric","","12","2","NO","0.00"
+"employee_incoming_fund_transfers","is_gratuity_service_counted","28","boolean","bool","","","","NO","true"
+"employee_incoming_fund_transfers","annexure_k_doc_ref","29","character varying","varchar","100","","","YES",
+"employee_incoming_fund_transfers","sanction_order_no","30","character varying","varchar","100","","","YES",
+"employee_incoming_fund_transfers","sanction_date","31","date","date","","","","YES",
+"employee_incoming_fund_transfers","status","32","character varying","varchar","30","","","NO","'SUBMITTED'::character varying"
+"employee_incoming_fund_transfers","credited_at","33","timestamp with time zone","timestamptz","","","","YES",
+"employee_incoming_fund_transfers","credited_by","34","bigint","int8","","64","0","YES",
+"employee_incoming_fund_transfers","created_by","35","bigint","int8","","64","0","YES",
+"employee_incoming_fund_transfers","created_at","36","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_incoming_fund_transfers","updated_at","37","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_incoming_fund_transfers","rejection_remarks","38","text","text","","","","YES",
+"employee_loans","id","1","bigint","int8","","64","0","NO","nextval('employee_loans_id_seq'::regclass)"
+"employee_loans","loan_type_id","2","bigint","int8","","64","0","NO",
+"employee_loans","employee_id","3","bigint","int8","","64","0","NO",
+"employee_loans","loan_account_number","4","character varying","varchar","50","","","NO",
+"employee_loans","principal_amount","5","numeric","numeric","","12","2","NO",
+"employee_loans","interest_rate","6","numeric","numeric","","5","2","NO",
+"employee_loans","total_installments","7","integer","int4","","32","0","NO",
+"employee_loans","remaining_installments","8","integer","int4","","32","0","NO",
+"employee_loans","outstanding_principal","9","numeric","numeric","","12","2","NO",
+"employee_loans","status","10","character varying","varchar","20","","","NO","'SANCTIONED'::character varying"
+"employee_loans","sanction_date","11","date","date","","","","NO",
+"employee_loans","created_at","12","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_loans","updated_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_loans","deleted_at","14","timestamp with time zone","timestamptz","","","","YES",
+"employee_movement_records","id","1","bigint","int8","","64","0","NO","nextval('employee_movement_records_id_seq'::regclass)"
+"employee_movement_records","order_id","2","bigint","int8","","64","0","NO",
+"employee_movement_records","employee_id","3","bigint","int8","","64","0","NO",
+"employee_movement_records","transfer_nature","4","character varying","varchar","30","","","NO","'ADMINISTRATIVE'::character varying"
+"employee_movement_records","is_transfer_benefit_admissible","5","boolean","bool","","","","NO","true"
+"employee_movement_records","request_application_ref","6","character varying","varchar","100","","","YES",
+"employee_movement_records","request_reason","7","character varying","varchar","255","","","YES",
+"employee_movement_records","from_office_id","8","bigint","int8","","64","0","NO",
+"employee_movement_records","from_department_id","9","bigint","int8","","64","0","YES",
+"employee_movement_records","from_designation_id","10","bigint","int8","","64","0","NO",
+"employee_movement_records","from_pay_scale","11","character varying","varchar","50","","","YES",
+"employee_movement_records","to_office_id","12","bigint","int8","","64","0","NO",
+"employee_movement_records","to_department_id","13","bigint","int8","","64","0","YES",
+"employee_movement_records","to_designation_id","14","bigint","int8","","64","0","NO",
+"employee_movement_records","to_pay_scale","15","character varying","varchar","50","","","YES",
+"employee_movement_records","station_distance_km","16","integer","int4","","32","0","NO","0"
+"employee_movement_records","promotional_basic_pay","17","numeric","numeric","","12","2","YES",
+"employee_movement_records","release_order_ref","18","character varying","varchar","100","","","YES",
+"employee_movement_records","release_date","19","date","date","","","","YES",
+"employee_movement_records","release_session","20","character varying","varchar","10","","","YES",
+"employee_movement_records","released_at_dbtimestamp","21","timestamp with time zone","timestamptz","","","","YES",
+"employee_movement_records","joining_report_no","22","character varying","varchar","100","","","YES",
+"employee_movement_records","joining_date","23","date","date","","","","YES",
+"employee_movement_records","joining_db_timestamp","24","timestamp with time zone","timestamptz","","","","YES",
+"employee_movement_records","joining_session","25","character varying","varchar","10","","","YES",
+"employee_movement_records","joining_latitude","26","numeric","numeric","","9","6","YES",
+"employee_movement_records","joining_longitude","27","numeric","numeric","","9","6","YES",
+"employee_movement_records","joining_gps_accuracy","28","numeric","numeric","","8","2","YES",
+"employee_movement_records","joining_distance_meters","29","double precision","float8","","53","","YES",
+"employee_movement_records","is_geo_verified","30","boolean","bool","","","","NO","false"
+"employee_movement_records","submission_ip","31","character varying","varchar","45","","","YES",
+"employee_movement_records","joining_remarks","32","text","text","","","","YES",
+"employee_movement_records","admissible_jt_days","33","integer","int4","","32","0","NO","0"
+"employee_movement_records","joining_time_availed_days","34","integer","int4","","32","0","NO","0"
+"employee_movement_records","unavailed_jt_days","35","integer","int4","","32","0","NO","0"
+"employee_movement_records","el_credited_days","36","integer","int4","","32","0","NO","0"
+"employee_movement_records","is_el_credited","37","boolean","bool","","","","NO","false"
+"employee_movement_records","leave_ledger_txn_id","38","bigint","int8","","64","0","YES",
+"employee_movement_records","probation_period_months","39","integer","int4","","32","0","NO","0"
+"employee_movement_records","probation_end_date","40","date","date","","","","YES",
+"employee_movement_records","payroll_sync_status","41","character varying","varchar","30","","","NO","'PENDING'::character varying"
+"employee_movement_records","lpc_number","42","character varying","varchar","100","","","YES",
+"employee_movement_records","effective_pay_fixation_date","43","date","date","","","","YES",
+"employee_movement_records","excess_transit_lwp_days","44","integer","int4","","32","0","NO","0"
+"employee_movement_records","movement_status","45","character varying","varchar","30","","","NO","'ORDERED'::character varying"
+"employee_movement_records","joining_status","46","character varying","varchar","30","","","NO","'NOT_SUBMITTED'::character varying"
+"employee_movement_records","approved_by_officer_id","47","bigint","int8","","64","0","YES",
+"employee_movement_records","approved_at","48","timestamp with time zone","timestamptz","","","","YES",
+"employee_movement_records","created_at","49","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_movement_records","updated_at","50","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_movement_records","clarification_remarks","51","text","text","","","","YES",
+"employee_movement_records","clarification_requested_by","52","bigint","int8","","64","0","YES",
+"employee_movement_records","clarification_requested_at","53","timestamp with time zone","timestamptz","","","","YES",
+"employee_movement_records","resubmission_count","54","integer","int4","","32","0","NO","0"
+"employee_movement_records","resubmitted_at","55","timestamp with time zone","timestamptz","","","","YES",
+"employee_movement_records","lpc_issue_date","56","date","date","","","","YES",
+"employee_movement_records","lpc_signatory_name","57","character varying","varchar","100","","","YES",
+"employee_movement_records","lpc_signatory_designation","58","character varying","varchar","100","","","YES",
+"employee_movement_records","from_dpc_id","59","bigint","int8","","64","0","YES",
+"employee_movement_records","to_dpc_id","60","bigint","int8","","64","0","YES",
+"employee_nominees","id","1","bigint","int8","","64","0","NO","nextval('employee_nominees_id_seq'::regclass)"
+"employee_nominees","employee_id","2","bigint","int8","","64","0","NO",
+"employee_nominees","name","3","character varying","varchar","150","","","NO",
+"employee_nominees","relationship","4","character varying","varchar","50","","","NO",
+"employee_nominees","share_percentage","5","numeric","numeric","","5","2","NO",
+"employee_nominees","nominee_for","6","character varying","varchar","50","","","NO",
+"employee_nominees","created_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_nominees","updated_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_nominees","deleted_at","9","timestamp with time zone","timestamptz","","","","YES",
+"employee_nominees","dependent_id","10","bigint","int8","","64","0","YES",
+"employee_nps_declarations","id","1","bigint","int8","","64","0","NO","nextval('employee_nps_declarations_id_seq'::regclass)"
+"employee_nps_declarations","employee_id","2","bigint","int8","","64","0","NO",
+"employee_nps_declarations","financial_year","3","character varying","varchar","9","","","NO",
+"employee_nps_declarations","nps_percentage","4","numeric","numeric","","5","2","NO",
+"employee_nps_declarations","effective_from","5","date","date","","","","NO",
+"employee_nps_declarations","status","6","character varying","varchar","20","","","NO","'ACTIVE'::character varying"
+"employee_nps_declarations","declared_by","7","bigint","int8","","64","0","YES",
+"employee_nps_declarations","remarks","8","character varying","varchar","255","","","YES",
+"employee_nps_declarations","created_at","9","timestamp with time zone","timestamptz","","","","YES","now()"
+"employee_onboarding_drafts","id","1","bigint","int8","","64","0","NO","nextval('employee_onboarding_drafts_id_seq'::regclass)"
+"employee_onboarding_drafts","draft_code","2","character varying","varchar","30","","","NO",
+"employee_onboarding_drafts","employee_code","3","character varying","varchar","50","","","NO",
+"employee_onboarding_drafts","current_step","4","integer","int4","","32","0","NO","1"
+"employee_onboarding_drafts","max_step_completed","5","integer","int4","","32","0","NO","0"
+"employee_onboarding_drafts","status","6","character varying","varchar","20","","","NO","'IN_PROGRESS'::character varying"
+"employee_onboarding_drafts","step_payloads","7","jsonb","jsonb","","","","NO","'{}'::jsonb"
+"employee_onboarding_drafts","initiated_by","8","character varying","varchar","150","","","YES",
+"employee_onboarding_drafts","submitted_employee_id","9","bigint","int8","","64","0","YES",
+"employee_onboarding_drafts","created_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_onboarding_drafts","updated_at","11","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_onboarding_drafts","submitted_at","12","timestamp with time zone","timestamptz","","","","YES",
+"employee_past_service_records","id","1","bigint","int8","","64","0","NO","nextval('employee_past_service_records_id_seq'::regclass)"
+"employee_past_service_records","employee_id","2","bigint","int8","","64","0","NO",
+"employee_past_service_records","organization_name","3","character varying","varchar","200","","","NO",
+"employee_past_service_records","organization_type","4","character varying","varchar","30","","","NO",
+"employee_past_service_records","designation_held","5","character varying","varchar","150","","","NO",
+"employee_past_service_records","from_date","6","date","date","","","","NO",
+"employee_past_service_records","to_date","7","date","date","","","","NO",
+"employee_past_service_records","total_service_days","8","integer","int4","","32","0","YES",
+"employee_past_service_records","last_pay_scale_pattern","9","character varying","varchar","10","","","YES",
+"employee_past_service_records","last_drawn_basic","10","numeric","numeric","","12","2","YES",
+"employee_past_service_records","last_drawn_gross","11","numeric","numeric","","12","2","YES",
+"employee_past_service_records","is_qualifying_for_pension_gratuity","12","boolean","bool","","","","NO","false"
+"employee_past_service_records","qualifying_service_order_ref","13","character varying","varchar","100","","","YES",
+"employee_past_service_records","reason_for_leaving","14","character varying","varchar","150","","","YES",
+"employee_past_service_records","experience_certificate_s3_key","15","character varying","varchar","500","","","YES",
+"employee_past_service_records","relieving_noc_document_s3_key","16","character varying","varchar","500","","","YES",
+"employee_past_service_records","is_verified","17","boolean","bool","","","","NO","false"
+"employee_past_service_records","verified_by","18","character varying","varchar","150","","","YES",
+"employee_past_service_records","verified_at","19","timestamp with time zone","timestamptz","","","","YES",
+"employee_past_service_records","created_at","20","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_past_service_records","updated_at","21","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_past_service_records","deleted_at","22","timestamp with time zone","timestamptz","","","","YES",
+"employee_qualifications","id","1","bigint","int8","","64","0","NO","nextval('employee_qualifications_id_seq'::regclass)"
+"employee_qualifications","employee_id","2","bigint","int8","","64","0","NO",
+"employee_qualifications","qualification_level","3","character varying","varchar","30","","","NO",
+"employee_qualifications","degree_title","4","character varying","varchar","150","","","NO",
+"employee_qualifications","specialization","5","character varying","varchar","150","","","YES",
+"employee_qualifications","board_university","6","character varying","varchar","200","","","NO",
+"employee_qualifications","institution_name","7","character varying","varchar","200","","","YES",
+"employee_qualifications","passing_year","8","integer","int4","","32","0","NO",
+"employee_qualifications","percentage_cgpa","9","numeric","numeric","","5","2","YES",
+"employee_qualifications","division_class","10","character varying","varchar","20","","","YES",
+"employee_qualifications","course_type","11","character varying","varchar","20","","","NO","'FULL_TIME'::character varying"
+"employee_qualifications","is_highest_qualification","12","boolean","bool","","","","NO","false"
+"employee_qualifications","certificate_document_s3_key","13","character varying","varchar","500","","","YES",
+"employee_qualifications","is_verified","14","boolean","bool","","","","NO","false"
+"employee_qualifications","verified_by","15","character varying","varchar","150","","","YES",
+"employee_qualifications","verified_at","16","timestamp with time zone","timestamptz","","","","YES",
+"employee_qualifications","created_at","17","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_qualifications","updated_at","18","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_qualifications","deleted_at","19","timestamp with time zone","timestamptz","","","","YES",
+"employee_quarter_allotments","id","1","bigint","int8","","64","0","NO","nextval('employee_quarter_allotments_id_seq'::regclass)"
+"employee_quarter_allotments","employee_id","2","bigint","int8","","64","0","NO",
+"employee_quarter_allotments","allotment_order_no","3","character varying","varchar","100","","","YES",
+"employee_quarter_allotments","license_fee","7","numeric","numeric","","10","2","NO","0.00"
+"employee_quarter_allotments","water_charges","8","numeric","numeric","","10","2","NO","0.00"
+"employee_quarter_allotments","electric_charges","9","numeric","numeric","","10","2","NO","0.00"
+"employee_quarter_allotments","allotted_from","10","date","date","","","","NO",
+"employee_quarter_allotments","vacated_on","11","date","date","","","","YES",
+"employee_quarter_allotments","status","12","character varying","varchar","20","","","NO","'OCCUPIED'::character varying"
+"employee_quarter_allotments","remarks","13","character varying","varchar","255","","","YES",
+"employee_quarter_allotments","created_at","14","timestamp with time zone","timestamptz","","","","YES","now()"
+"employee_quarter_allotments","updated_at","15","timestamp with time zone","timestamptz","","","","YES","now()"
+"employee_quarter_allotments","address_line1","16","character varying","varchar","255","","","NO","''::character varying"
+"employee_quarter_allotments","address_line2","17","character varying","varchar","255","","","YES",
+"employee_quarter_allotments","city","18","character varying","varchar","100","","","YES",
+"employee_quarter_allotments","state_code","19","character varying","varchar","20","","","YES",
+"employee_quarter_allotments","pincode","20","character varying","varchar","10","","","YES",
+"employee_quarter_allotments","sync_current_address","21","boolean","bool","","","","NO","true"
+"employee_recruitment_details","id","1","bigint","int8","","64","0","NO","nextval('employee_recruitment_details_id_seq'::regclass)"
+"employee_recruitment_details","employee_id","2","bigint","int8","","64","0","NO",
+"employee_recruitment_details","recruitment_id","3","character varying","varchar","50","","","YES",
+"employee_recruitment_details","advertisement_no","4","character varying","varchar","100","","","YES",
+"employee_recruitment_details","recruitment_year","5","integer","int4","","32","0","NO",
+"employee_recruitment_details","recruitment_mode","6","character varying","varchar","50","","","NO",
+"employee_recruitment_details","selection_method","7","character varying","varchar","50","","","NO",
+"employee_recruitment_details","recruitment_agency","8","character varying","varchar","100","","","YES",
+"employee_recruitment_details","appointment_letter_no","9","character varying","varchar","100","","","NO",
+"employee_recruitment_details","appointment_letter_date","10","date","date","","","","NO",
+"employee_recruitment_details","offer_letter_date","11","date","date","","","","YES",
+"employee_recruitment_details","joining_letter_date","12","date","date","","","","NO",
+"employee_recruitment_details","date_of_joining_psu","13","date","date","","","","NO",
+"employee_recruitment_details","created_at","14","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_recruitment_details","updated_at","15","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_service_book","id","1","bigint","int8","","64","0","NO","nextval('employee_service_book_id_seq'::regclass)"
+"employee_service_book","employee_id","2","bigint","int8","","64","0","NO",
+"employee_service_book","event_date","3","date","date","","","","NO",
+"employee_service_book","event_type","4","character varying","varchar","50","","","NO",
+"employee_service_book","order_number","5","character varying","varchar","100","","","YES",
+"employee_service_book","order_date","6","date","date","","","","YES",
+"employee_service_book","department_id","7","bigint","int8","","64","0","YES",
+"employee_service_book","designation_id","8","bigint","int8","","64","0","YES",
+"employee_service_book","regional_office_id","9","bigint","int8","","64","0","YES",
+"employee_service_book","basic_pay","11","numeric","numeric","","12","2","YES",
+"employee_service_book","event_description","12","text","text","","","","YES",
+"employee_service_book","remarks","13","text","text","","","","YES",
+"employee_service_book","is_migrated","14","boolean","bool","","","","NO","true"
+"employee_service_book","created_at","15","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_service_book","updated_at","16","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_service_book","deleted_at","17","timestamp with time zone","timestamptz","","","","YES",
+"employee_service_book","grade_scale_id","18","bigint","int8","","64","0","YES",
+"employee_service_book","days_encashed","19","numeric","numeric","","5","2","YES",
+"employee_service_book","da_rate","20","numeric","numeric","","6","2","YES",
+"employee_service_book","gross_amount","21","numeric","numeric","","12","2","YES",
+"employee_service_book","incoming_transfer_id","22","bigint","int8","","64","0","YES",
+"employee_service_book","leave_source_type","23","character varying","varchar","40","","","YES",
+"employee_service_book","leave_source_id","24","bigint","int8","","64","0","YES",
+"employee_service_book","leave_ledger_entry_id","25","bigint","int8","","64","0","YES",
+"employee_service_book","leave_financial_event_id","26","bigint","int8","","64","0","YES",
+"employee_service_book","leave_revision_id","27","bigint","int8","","64","0","YES",
+"employee_shift_schedule","id","1","bigint","int8","","64","0","NO","nextval('employee_shift_schedule_id_seq'::regclass)"
+"employee_shift_schedule","employee_id","2","bigint","int8","","64","0","NO",
+"employee_shift_schedule","schedule_date","3","date","date","","","","NO",
+"employee_shift_schedule","shift_id","4","bigint","int8","","64","0","YES",
+"employee_shift_schedule","created_at","5","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_shift_schedule","updated_at","6","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_social_profiles","id","1","bigint","int8","","64","0","NO","nextval('employee_social_profiles_id_seq'::regclass)"
+"employee_social_profiles","employee_id","2","bigint","int8","","64","0","NO",
+"employee_social_profiles","social_category","3","character varying","varchar","20","","","NO","'GEN'::character varying"
+"employee_social_profiles","sub_caste_community","4","character varying","varchar","100","","","YES",
+"employee_social_profiles","is_pwbd","5","boolean","bool","","","","NO","false"
+"employee_social_profiles","disability_type","6","character varying","varchar","100","","","YES",
+"employee_social_profiles","disability_percentage","7","numeric","numeric","","5","2","YES",
+"employee_social_profiles","is_ex_serviceman","8","boolean","bool","","","","NO","false"
+"employee_social_profiles","is_ews","9","boolean","bool","","","","NO","false"
+"employee_social_profiles","reservation_cert_no","10","character varying","varchar","100","","","YES",
+"employee_social_profiles","cert_issuing_authority","11","character varying","varchar","150","","","YES",
+"employee_social_profiles","cert_issue_date","12","date","date","","","","YES",
+"employee_social_profiles","created_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_social_profiles","updated_at","14","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_social_profiles","disability_type_id","15","bigint","int8","","64","0","YES",
+"employee_social_profiles","disability_percentage_band","16","character varying","varchar","12","","","YES",
+"employee_social_profiles","udid","17","character varying","varchar","18","","","YES",
+"employee_superannuation_details","id","1","bigint","int8","","64","0","NO","nextval('employee_superannuation_details_id_seq'::regclass)"
+"employee_superannuation_details","employee_id","2","bigint","int8","","64","0","NO",
+"employee_superannuation_details","superannuation_date","3","date","date","","","","NO",
+"employee_superannuation_details","retirement_type","4","character varying","varchar","50","","","NO","'SUPERANNUATION'::character varying"
+"employee_superannuation_details","is_board_director","5","boolean","bool","","","","NO","false"
+"employee_superannuation_details","director_appointment_date","6","date","date","","","","YES",
+"employee_superannuation_details","initial_term_expiry_date","7","date","date","","","","YES",
+"employee_superannuation_details","is_ministry_extended","8","boolean","bool","","","","NO","false"
+"employee_superannuation_details","ministry_extension_order_no","9","character varying","varchar","100","","","YES",
+"employee_superannuation_details","ministry_extension_order_date","10","date","date","","","","YES",
+"employee_superannuation_details","ministry_extended_upto","11","date","date","","","","YES",
+"employee_superannuation_details","calculation_basis","12","character varying","varchar","100","","","YES",
+"employee_superannuation_details","retirement_order_no","13","character varying","varchar","100","","","YES",
+"employee_superannuation_details","actual_retirement_date","14","date","date","","","","YES",
+"employee_superannuation_details","pension_settlement_status","15","character varying","varchar","50","","","NO","'NOT_DUE'::character varying"
+"employee_superannuation_details","gratuity_settlement_status","16","character varying","varchar","50","","","NO","'NOT_DUE'::character varying"
+"employee_superannuation_details","leave_encashment_days","17","integer","int4","","32","0","YES","0"
+"employee_superannuation_details","created_at","18","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_superannuation_details","updated_at","19","timestamp with time zone","timestamptz","","","","NO","now()"
+"employee_suspension_nec","id","1","bigint","int8","","64","0","NO","nextval('employee_suspension_nec_id_seq'::regclass)"
+"employee_suspension_nec","suspension_id","2","bigint","int8","","64","0","NO",
+"employee_suspension_nec","employee_id","3","bigint","int8","","64","0","NO",
+"employee_suspension_nec","sal_month","4","integer","int4","","32","0","NO",
+"employee_suspension_nec","sal_year","5","integer","int4","","32","0","NO",
+"employee_suspension_nec","nec_submitted","6","boolean","bool","","","","NO","false"
+"employee_suspension_nec","submission_date","7","date","date","","","","YES",
+"employee_suspension_nec","doc_reference","8","character varying","varchar","100","","","YES",
+"employee_suspension_nec","is_verified","9","boolean","bool","","","","NO","false"
+"employee_suspension_nec","verified_by","10","bigint","int8","","64","0","YES",
+"employee_suspension_nec","verified_at","11","timestamp with time zone","timestamptz","","","","YES",
+"employee_suspension_nec","rejection_reason","12","text","text","","","","YES",
+"employee_suspension_nec","created_at","13","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_suspension_records","id","1","bigint","int8","","64","0","NO","nextval('employee_suspension_records_id_seq'::regclass)"
+"employee_suspension_records","employee_id","2","bigint","int8","","64","0","NO",
+"employee_suspension_records","suspension_order_no","3","character varying","varchar","100","","","NO",
+"employee_suspension_records","suspension_order_date","4","date","date","","","","NO",
+"employee_suspension_records","effective_from","5","date","date","","","","NO",
+"employee_suspension_records","hq_station","6","character varying","varchar","100","","","NO",
+"employee_suspension_records","initial_subsistence_percentage","7","numeric","numeric","","5","2","NO","50.00"
+"employee_suspension_records","current_subsistence_percentage","8","numeric","numeric","","5","2","NO","50.00"
+"employee_suspension_records","review_date","9","date","date","","","","YES",
+"employee_suspension_records","review_order_no","10","character varying","varchar","100","","","YES",
+"employee_suspension_records","review_remarks","11","text","text","","","","YES",
+"employee_suspension_records","status","12","character varying","varchar","30","","","NO","'UNDER_SUSPENSION'::character varying"
+"employee_suspension_records","revocation_order_no","13","character varying","varchar","100","","","YES",
+"employee_suspension_records","revocation_order_date","14","date","date","","","","YES",
+"employee_suspension_records","revocation_effective_date","15","date","date","","","","YES",
+"employee_suspension_records","regularization_type","16","character varying","varchar","30","","","YES",
+"employee_suspension_records","regularization_remarks","17","text","text","","","","YES",
+"employee_suspension_records","is_arrears_settled","18","boolean","bool","","","","NO","false"
+"employee_suspension_records","arrears_payroll_run_id","19","bigint","int8","","64","0","YES",
+"employee_suspension_records","created_by","20","bigint","int8","","64","0","YES",
+"employee_suspension_records","created_at","21","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_suspension_records","updated_at","22","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_tax_declarations","id","1","bigint","int8","","64","0","NO","nextval('employee_tax_declarations_id_seq'::regclass)"
+"employee_tax_declarations","employee_id","2","bigint","int8","","64","0","NO",
+"employee_tax_declarations","financial_year","3","character varying","varchar","10","","","NO",
+"employee_tax_declarations","section_code","4","character varying","varchar","30","","","NO",
+"employee_tax_declarations","declared_amount","5","numeric","numeric","","12","2","NO","0.00"
+"employee_tax_declarations","verified_amount","6","numeric","numeric","","12","2","NO","0.00"
+"employee_tax_declarations","verification_status","7","character varying","varchar","20","","","NO","'DRAFT'::character varying"
+"employee_tax_declarations","document_proof_ref","8","character varying","varchar","255","","","YES",
+"employee_tax_declarations","verifier_remarks","9","character varying","varchar","500","","","YES",
+"employee_tax_declarations","verified_by","10","character varying","varchar","100","","","YES",
+"employee_tax_declarations","verified_at","11","timestamp with time zone","timestamptz","","","","YES",
+"employee_tax_declarations","created_at","12","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_tax_declarations","updated_at","13","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_tax_opening_balances","id","1","bigint","int8","","64","0","NO","nextval('employee_tax_opening_balances_id_seq'::regclass)"
+"employee_tax_opening_balances","employee_id","2","bigint","int8","","64","0","NO",
+"employee_tax_opening_balances","financial_year","3","character varying","varchar","10","","","NO",
+"employee_tax_opening_balances","balance_source","4","character varying","varchar","30","","","NO","'PREVIOUS_EMPLOYER_12B'::character varying"
+"employee_tax_opening_balances","prior_gross_salary","5","numeric","numeric","","12","2","NO","0.00"
+"employee_tax_opening_balances","prior_taxable_salary","6","numeric","numeric","","12","2","NO","0.00"
+"employee_tax_opening_balances","prior_tds_deducted","7","numeric","numeric","","12","2","NO","0.00"
+"employee_tax_opening_balances","prior_cpf_ee_amount","8","numeric","numeric","","12","2","NO","0.00"
+"employee_tax_opening_balances","prior_ptax_amount","9","numeric","numeric","","12","2","NO","0.00"
+"employee_tax_opening_balances","prior_nps_er_amount","10","numeric","numeric","","12","2","NO","0.00"
+"employee_tax_opening_balances","previous_employer_tan","11","character varying","varchar","20","","","YES",
+"employee_tax_opening_balances","previous_employer_name","12","character varying","varchar","150","","","YES",
+"employee_tax_opening_balances","is_verified","13","boolean","bool","","","","NO","false"
+"employee_tax_opening_balances","verified_by","14","character varying","varchar","100","","","YES",
+"employee_tax_opening_balances","verified_at","15","timestamp with time zone","timestamptz","","","","YES",
+"employee_tax_opening_balances","remarks","16","character varying","varchar","255","","","YES",
+"employee_tax_opening_balances","created_at","17","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_tax_opening_balances","updated_at","18","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_tax_regimes","id","1","bigint","int8","","64","0","NO","nextval('employee_tax_regimes_id_seq'::regclass)"
+"employee_tax_regimes","employee_id","2","bigint","int8","","64","0","NO",
+"employee_tax_regimes","financial_year","3","character varying","varchar","10","","","NO",
+"employee_tax_regimes","selected_regime","4","character varying","varchar","10","","","NO","'NEW'::character varying"
+"employee_tax_regimes","is_locked","5","boolean","bool","","","","NO","false"
+"employee_tax_regimes","opted_at","6","timestamp with time zone","timestamptz","","","","YES","CURRENT_TIMESTAMP"
+"employee_tax_regimes","opted_by","7","character varying","varchar","100","","","YES",
+"employee_tax_regimes","remarks","8","character varying","varchar","255","","","YES",
+"employee_vehicle_allotments","id","1","bigint","int8","","64","0","NO","nextval('employee_vehicle_allotments_id_seq'::regclass)"
+"employee_vehicle_allotments","employee_id","2","bigint","int8","","64","0","NO",
+"employee_vehicle_allotments","allotment_order_no","3","character varying","varchar","100","","","YES",
+"employee_vehicle_allotments","vehicle_reg_no","4","character varying","varchar","50","","","NO",
+"employee_vehicle_allotments","vehicle_make_model","5","character varying","varchar","100","","","YES",
+"employee_vehicle_allotments","driver_provided","6","boolean","bool","","","","NO","true"
+"employee_vehicle_allotments","personal_use_allowed","7","boolean","bool","","","","NO","true"
+"employee_vehicle_allotments","deduction_applicable","8","boolean","bool","","","","NO","true"
+"employee_vehicle_allotments","monthly_deduction_amount","9","numeric","numeric","","10","2","NO","2000.00"
+"employee_vehicle_allotments","allotted_from","10","date","date","","","","NO",
+"employee_vehicle_allotments","surrendered_on","11","date","date","","","","YES",
+"employee_vehicle_allotments","status","12","character varying","varchar","20","","","NO","'ACTIVE'::character varying"
+"employee_vehicle_allotments","remarks","13","character varying","varchar","255","","","YES",
+"employee_vehicle_allotments","created_at","14","timestamp with time zone","timestamptz","","","","YES","now()"
+"employee_vehicle_allotments","updated_at","15","timestamp with time zone","timestamptz","","","","YES","now()"
+"employees","id","1","bigint","int8","","64","0","NO","nextval('employees_id_seq'::regclass)"
+"employees","employee_code","2","character varying","varchar","50","","","NO",
+"employees","first_name","3","character varying","varchar","100","","","NO",
+"employees","last_name","4","character varying","varchar","100","","","YES",
+"employees","personal_email","5","character varying","varchar","255","","","NO",
+"employees","phone","6","character varying","varchar","20","","","NO",
+"employees","date_of_birth","7","date","date","","","","NO",
+"employees","date_of_joining","8","date","date","","","","NO",
+"employees","status","11","character varying","varchar","20","","","NO","'ACTIVE'::character varying"
+"employees","created_at","12","timestamp with time zone","timestamptz","","","","NO","now()"
+"employees","updated_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"employees","deleted_at","14","timestamp with time zone","timestamptz","","","","YES",
+"employees","ro_id","15","bigint","int8","","64","0","YES",
+"employees","dpc_id","16","bigint","int8","","64","0","YES",
+"employees","department_id","18","bigint","int8","","64","0","NO",
+"employees","designation_id","19","bigint","int8","","64","0","NO",
+"employees","is_geofence_exempted","33","boolean","bool","","","","NO","false"
+"employees","cpf_ac_no","38","character varying","varchar","20","","","NO",
+"employees","hrms_user_id","39","character varying","varchar","50","","","YES",
+"employees","salutation","40","character varying","varchar","10","","","NO",
+"employees","middle_name","41","character varying","varchar","100","","","YES",
+"employees","full_name","42","character varying","varchar","255","","","YES",
+"employees","name_in_regional_lang","43","character varying","varchar","255","","","YES",
+"employees","previous_name","44","character varying","varchar","255","","","YES",
+"employees","photo_url","45","character varying","varchar","500","","","YES",
+"employees","gender","46","character varying","varchar","20","","","NO",
+"employees","marital_status","47","character varying","varchar","20","","","NO",
+"employees","blood_group","48","character varying","varchar","10","","","YES",
+"employees","nationality","49","character varying","varchar","50","","","NO","'Indian'::character varying"
+"employees","mother_tongue","50","character varying","varchar","50","","","YES",
+"employees","pan_number","51","character varying","varchar","10","","","NO",
+"employees","aadhaar_ref_number","52","character varying","varchar","20","","","YES",
+"employees","official_email","53","character varying","varchar","255","","","YES",
+"employees","official_mobile","54","character varying","varchar","20","","","YES",
+"employees","is_nps_eligible","56","boolean","bool","","","","NO","true"
+"employees","is_eps_eligible","57","boolean","bool","","","","NO","false"
+"employees","is_eps_higher_pension_eligible","58","boolean","bool","","","","NO","false"
+"employees","pran_number","59","character varying","varchar","12","","","YES",
+"employees","has_office_car","60","boolean","bool","","","","NO","false"
+"employees","uan_no","61","character varying","varchar","20","","","YES",
+"employees","prior_qualifying_service_days","62","integer","int4","","32","0","NO","0"
+"employees","data_classification","63","character varying","varchar","20","","","NO","'GENUINE'::character varying"
+"employees","religion_id","64","bigint","int8","","64","0","YES",
+"employees","height_feet","65","integer","int4","","32","0","YES",
+"employees","height_inches","66","integer","int4","","32","0","YES",
+"employees","service_book_number","67","integer","int4","","32","0","YES",
+"employees","mother_language_id","68","bigint","int8","","64","0","YES",
+"employees","personal_mark_of_identification","69","character varying","varchar","255","","","YES",
+"family_nominee_change_requests","id","1","bigint","int8","","64","0","NO","nextval('family_nominee_change_requests_id_seq'::regclass)"
+"family_nominee_change_requests","request_number","2","character varying","varchar","30","","","NO",
+"family_nominee_change_requests","employee_id","3","bigint","int8","","64","0","NO",
+"family_nominee_change_requests","current_snapshot","4","text","text","","","","NO",
+"family_nominee_change_requests","requested_payload","5","text","text","","","","NO",
+"family_nominee_change_requests","reason","6","text","text","","","","NO",
+"family_nominee_change_requests","status","7","character varying","varchar","20","","","NO","'PENDING'::character varying"
+"family_nominee_change_requests","raised_by","8","bigint","int8","","64","0","NO",
+"family_nominee_change_requests","raised_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"family_nominee_change_requests","reviewed_by","10","bigint","int8","","64","0","YES",
+"family_nominee_change_requests","reviewed_at","11","timestamp with time zone","timestamptz","","","","YES",
+"family_nominee_change_requests","review_remarks","12","text","text","","","","YES",
+"family_nominee_change_requests","created_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"family_nominee_change_requests","updated_at","14","timestamp with time zone","timestamptz","","","","NO","now()"
+"family_nominee_change_requests","version","15","bigint","int8","","64","0","NO","0"
+"permanent_address_change_requests","id","1","bigint","int8","","64","0","NO","nextval('permanent_address_change_requests_id_seq'::regclass)"
+"permanent_address_change_requests","request_number","2","character varying","varchar","30","","","NO",
+"permanent_address_change_requests","employee_id","3","bigint","int8","","64","0","NO",
+"permanent_address_change_requests","current_snapshot","4","text","text","","","","NO",
+"permanent_address_change_requests","requested_payload","5","text","text","","","","NO",
+"permanent_address_change_requests","reason","6","text","text","","","","NO",
+"permanent_address_change_requests","evidence_document_id","7","bigint","int8","","64","0","NO",
+"permanent_address_change_requests","status","8","character varying","varchar","20","","","NO",
+"permanent_address_change_requests","raised_by","9","bigint","int8","","64","0","NO",
+"permanent_address_change_requests","raised_at","10","timestamp with time zone","timestamptz","","","","NO",
+"permanent_address_change_requests","reviewed_by","11","bigint","int8","","64","0","YES",
+"permanent_address_change_requests","reviewed_at","12","timestamp with time zone","timestamptz","","","","YES",
+"permanent_address_change_requests","review_remarks","13","text","text","","","","YES",
+"permanent_address_change_requests","created_at","14","timestamp with time zone","timestamptz","","","","NO","CURRENT_TIMESTAMP"
+"permanent_address_change_requests","updated_at","15","timestamp with time zone","timestamptz","","","","NO","CURRENT_TIMESTAMP"
+"permanent_address_change_requests","version","16","bigint","int8","","64","0","NO","0"
+"permissions","code","1","character varying","varchar","60","","","NO",
+"permissions","description","2","character varying","varchar","255","","","NO",
+"personal_file_security_intakes","correlation_id","1","uuid","uuid","","","","NO",
+"personal_file_security_intakes","actor_employee_id","2","bigint","int8","","64","0","NO",
+"personal_file_security_intakes","subject_employee_id","3","bigint","int8","","64","0","NO",
+"personal_file_security_intakes","source_document_id","4","bigint","int8","","64","0","YES",
+"personal_file_security_intakes","document_type_id","5","bigint","int8","","64","0","NO",
+"personal_file_security_intakes","source","6","character varying","varchar","20","","","NO",
+"personal_file_security_intakes","state","7","character varying","varchar","32","","","NO",
+"personal_file_security_intakes","reason_code","8","character varying","varchar","80","","","YES",
+"personal_file_security_intakes","scan_provider","9","character varying","varchar","80","","","YES",
+"personal_file_security_intakes","scan_engine_version","10","character varying","varchar","80","","","YES",
+"personal_file_security_intakes","redaction_policy_version","11","character varying","varchar","40","","","YES",
+"personal_file_security_intakes","admitted_document_id","12","bigint","int8","","64","0","YES",
+"personal_file_security_intakes","created_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"personal_file_security_intakes","completed_at","14","timestamp with time zone","timestamptz","","","","YES",
+"personal_particulars_change_requests","id","1","bigint","int8","","64","0","NO","nextval('personal_particulars_change_requests_id_seq'::regclass)"
+"personal_particulars_change_requests","request_number","2","character varying","varchar","30","","","NO",
+"personal_particulars_change_requests","employee_id","3","bigint","int8","","64","0","NO",
+"personal_particulars_change_requests","particular_type","4","character varying","varchar","30","","","NO",
+"personal_particulars_change_requests","status","5","character varying","varchar","20","","","NO","'PENDING'::character varying"
+"personal_particulars_change_requests","current_snapshot","6","text","text","","","","NO",
+"personal_particulars_change_requests","requested_values","7","text","text","","","","NO",
+"personal_particulars_change_requests","reason","8","text","text","","","","NO",
+"personal_particulars_change_requests","attachment_s3_key","9","character varying","varchar","500","","","YES",
+"personal_particulars_change_requests","attachment_original_filename","10","character varying","varchar","255","","","YES",
+"personal_particulars_change_requests","raised_by","11","bigint","int8","","64","0","NO",
+"personal_particulars_change_requests","raised_at","12","timestamp with time zone","timestamptz","","","","NO","now()"
+"personal_particulars_change_requests","reviewed_by","13","bigint","int8","","64","0","YES",
+"personal_particulars_change_requests","reviewed_at","14","timestamp with time zone","timestamptz","","","","YES",
+"personal_particulars_change_requests","review_remarks","15","text","text","","","","YES",
+"personal_particulars_change_requests","created_at","16","timestamp with time zone","timestamptz","","","","NO","now()"
+"personal_particulars_change_requests","updated_at","17","timestamp with time zone","timestamptz","","","","NO","now()"
+"personal_particulars_change_requests","version","18","bigint","int8","","64","0","NO","0"
+"pims_domain_verifications","id","1","bigint","int8","","64","0","NO","nextval('pims_domain_verifications_id_seq'::regclass)"
+"pims_domain_verifications","employee_id","2","bigint","int8","","64","0","NO",
+"pims_domain_verifications","domain","3","character varying","varchar","30","","","NO",
+"pims_domain_verifications","state","4","character varying","varchar","20","","","NO","'IN_PROGRESS'::character varying"
+"pims_domain_verifications","nil_declared","5","boolean","bool","","","","NO","false"
+"pims_domain_verifications","draft_remarks","6","text","text","","","","YES",
+"pims_domain_verifications","started_by","7","bigint","int8","","64","0","NO",
+"pims_domain_verifications","started_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"pims_domain_verifications","last_activity_by","9","bigint","int8","","64","0","YES",
+"pims_domain_verifications","last_activity_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"pims_domain_verifications","verified_by","11","bigint","int8","","64","0","YES",
+"pims_domain_verifications","verified_at","12","timestamp with time zone","timestamptz","","","","YES",
+"pims_domain_verifications","verification_remarks","13","text","text","","","","YES",
+"pims_domain_verifications","created_at","14","timestamp with time zone","timestamptz","","","","NO","now()"
+"pims_domain_verifications","updated_at","15","timestamp with time zone","timestamptz","","","","NO","now()"
+"pims_domain_verifications","version","16","bigint","int8","","64","0","NO","0"
+"pims_verification_domain_config","domain","1","character varying","varchar","30","","","NO",
+"pims_verification_domain_config","active","2","boolean","bool","","","","NO","true"
+"pims_verification_domain_config","evidence_required","3","boolean","bool","","","","NO","false"
+"pims_verification_domain_config","distinct_verifier_required","4","boolean","bool","","","","NO","false"
+"pims_verification_domain_config","updated_by","5","bigint","int8","","64","0","YES",
+"pims_verification_domain_config","updated_at","6","timestamp with time zone","timestamptz","","","","NO","now()"
+"pims_verification_domain_config","version","7","bigint","int8","","64","0","NO","0"
+"pims_verification_evidence_links","id","1","bigint","int8","","64","0","NO","nextval('pims_verification_evidence_links_id_seq'::regclass)"
+"pims_verification_evidence_links","verification_id","2","bigint","int8","","64","0","NO",
+"pims_verification_evidence_links","document_id","3","bigint","int8","","64","0","NO",
+"pims_verification_evidence_links","linked_by","4","bigint","int8","","64","0","NO",
+"pims_verification_evidence_links","linked_at","5","timestamp with time zone","timestamptz","","","","NO","now()"
+"pims_verification_evidence_links","unlinked_by","6","bigint","int8","","64","0","YES",
+"pims_verification_evidence_links","unlinked_at","7","timestamp with time zone","timestamptz","","","","YES",
+"pims_verification_issues","id","1","bigint","int8","","64","0","NO","nextval('pims_verification_issues_id_seq'::regclass)"
+"pims_verification_issues","employee_id","2","bigint","int8","","64","0","NO",
+"pims_verification_issues","domain","3","character varying","varchar","30","","","NO",
+"pims_verification_issues","source","4","character varying","varchar","24","","","NO",
+"pims_verification_issues","field_code","5","character varying","varchar","60","","","YES",
+"pims_verification_issues","description","6","character varying","varchar","1000","","","NO",
+"pims_verification_issues","status","7","character varying","varchar","12","","","NO","'OPEN'::character varying"
+"pims_verification_issues","raised_by","8","bigint","int8","","64","0","NO",
+"pims_verification_issues","raised_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"pims_verification_issues","resolved_by","10","bigint","int8","","64","0","YES",
+"pims_verification_issues","resolved_at","11","timestamp with time zone","timestamptz","","","","YES",
+"pims_verification_issues","resolution_remarks","12","character varying","varchar","1000","","","YES",
+"pims_verification_issues","version","13","bigint","int8","","64","0","NO","0"
+"post_audit_event","id","1","bigint","int8","","64","0","NO","nextval('post_audit_event_id_seq'::regclass)"
+"post_audit_event","event_at","2","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_audit_event","event_type","3","character varying","varchar","40","","","NO",
+"post_audit_event","post_id","4","bigint","int8","","64","0","NO",
+"post_audit_event","post_number","5","character varying","varchar","10","","","NO",
+"post_audit_event","request_id","6","character varying","varchar","80","","","YES",
+"post_audit_event","actor_user_id","7","bigint","int8","","64","0","YES",
+"post_audit_event","actor_db_user","8","character varying","varchar","128","","","NO","CURRENT_USER"
+"post_audit_event","before_data","9","jsonb","jsonb","","","","YES",
+"post_audit_event","after_data","10","jsonb","jsonb","","","","YES",
+"post_audit_event","source_reference","11","character varying","varchar","150","","","YES",
+"post_audit_event","actor","12","character varying","varchar","100","","","YES",
+"post_audit_event","request_ref","13","character varying","varchar","50","","","YES",
+"post_audit_event","before_state","14","text","text","","","","YES",
+"post_audit_event","after_state","15","text","text","","","","YES",
+"post_audit_event","remarks","16","text","text","","","","YES",
+"post_authority_configuration","id","1","bigint","int8","","64","0","NO","nextval('post_authority_configuration_id_seq'::regclass)"
+"post_authority_configuration","post_id","2","bigint","int8","","64","0","NO",
+"post_authority_configuration","authority_type","3","character varying","varchar","30","","","NO",
+"post_authority_configuration","department_id","4","bigint","int8","","64","0","YES",
+"post_authority_configuration","regional_office_id","5","bigint","int8","","64","0","YES",
+"post_authority_configuration","dpc_id","6","bigint","int8","","64","0","YES",
+"post_authority_configuration","hod_precedence","7","integer","int4","","32","0","YES",
+"post_authority_configuration","effective_from","8","date","date","","","","NO",
+"post_authority_configuration","effective_to","9","date","date","","","","YES",
+"post_authority_configuration","source_reference","10","character varying","varchar","200","","","NO",
+"post_authority_configuration","remarks","11","text","text","","","","YES",
+"post_authority_configuration","request_id","12","bigint","int8","","64","0","YES",
+"post_authority_configuration","deassigned_by_request_id","13","bigint","int8","","64","0","YES",
+"post_authority_configuration","approved_by","14","character varying","varchar","100","","","NO",
+"post_authority_configuration","approved_at","15","timestamp with time zone","timestamptz","","","","NO",
+"post_authority_configuration","created_at","16","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_authority_configuration","deleted_at","17","timestamp with time zone","timestamptz","","","","YES",
+"post_authority_configuration_requests","id","1","bigint","int8","","64","0","NO","nextval('post_authority_configuration_requests_id_seq'::regclass)"
+"post_authority_configuration_requests","request_number","2","character varying","varchar","30","","","NO",
+"post_authority_configuration_requests","request_type","3","character varying","varchar","10","","","NO","'CREATE'::character varying"
+"post_authority_configuration_requests","authority_type","4","character varying","varchar","30","","","NO",
+"post_authority_configuration_requests","post_id","5","bigint","int8","","64","0","NO",
+"post_authority_configuration_requests","target_configuration_id","6","bigint","int8","","64","0","YES",
+"post_authority_configuration_requests","department_id","7","bigint","int8","","64","0","YES",
+"post_authority_configuration_requests","regional_office_id","8","bigint","int8","","64","0","YES",
+"post_authority_configuration_requests","dpc_id","9","bigint","int8","","64","0","YES",
+"post_authority_configuration_requests","hod_precedence","10","integer","int4","","32","0","YES",
+"post_authority_configuration_requests","effective_from","11","date","date","","","","YES",
+"post_authority_configuration_requests","effective_to","12","date","date","","","","YES",
+"post_authority_configuration_requests","source_reference","13","character varying","varchar","200","","","YES",
+"post_authority_configuration_requests","remarks","14","text","text","","","","YES",
+"post_authority_configuration_requests","status","15","character varying","varchar","20","","","NO","'DRAFT'::character varying"
+"post_authority_configuration_requests","submitted_by","16","character varying","varchar","100","","","YES",
+"post_authority_configuration_requests","submitted_at","17","timestamp with time zone","timestamptz","","","","YES",
+"post_authority_configuration_requests","reviewed_by","18","character varying","varchar","100","","","YES",
+"post_authority_configuration_requests","reviewed_at","19","timestamp with time zone","timestamptz","","","","YES",
+"post_authority_configuration_requests","review_remarks","20","text","text","","","","YES",
+"post_authority_configuration_requests","version","21","bigint","int8","","64","0","NO","0"
+"post_authority_configuration_requests","created_at","22","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_authority_configuration_requests","updated_at","23","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_code_history","id","1","bigint","int8","","64","0","NO","nextval('post_code_history_id_seq'::regclass)"
+"post_code_history","post_id","2","bigint","int8","","64","0","NO",
+"post_code_history","code_type","3","character varying","varchar","20","","","NO",
+"post_code_history","code_value","4","character varying","varchar","100","","","NO",
+"post_code_history","valid_from","5","date","date","","","","NO",
+"post_code_history","valid_to","6","date","date","","","","YES",
+"post_code_history","source_system","7","character varying","varchar","50","","","NO","'HRMS'::character varying"
+"post_code_history","source_reference","8","character varying","varchar","150","","","YES",
+"post_code_history","is_current","9","boolean","bool","","","","NO","false"
+"post_code_history","created_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_code_history","created_by_user_id","11","bigint","int8","","64","0","YES",
+"post_code_history","effective_from","12","date","date","","","","NO",
+"post_code_history","effective_to","13","date","date","","","","YES",
+"post_code_sequence_counters","id","1","bigint","int8","","64","0","NO","nextval('post_code_sequence_counters_id_seq'::regclass)"
+"post_code_sequence_counters","prefix_key","2","character varying","varchar","100","","","NO",
+"post_code_sequence_counters","current_value","3","integer","int4","","32","0","NO","0"
+"post_code_sequence_counters","version","4","bigint","int8","","64","0","NO","0"
+"post_creation_requests","id","1","bigint","int8","","64","0","NO","nextval('post_creation_requests_id_seq'::regclass)"
+"post_creation_requests","request_number","2","character varying","varchar","30","","","NO",
+"post_creation_requests","request_type","3","character varying","varchar","30","","","NO",
+"post_creation_requests","status","4","character varying","varchar","25","","","NO","'PENDING_APPROVAL'::character varying"
+"post_creation_requests","target_post_id","5","bigint","int8","","64","0","YES",
+"post_creation_requests","proposed_title","6","character varying","varchar","150","","","YES",
+"post_creation_requests","proposed_department_id","7","bigint","int8","","64","0","YES",
+"post_creation_requests","proposed_designation_id","8","bigint","int8","","64","0","YES",
+"post_creation_requests","proposed_ro_id","9","bigint","int8","","64","0","YES",
+"post_creation_requests","proposed_dpc_id","10","bigint","int8","","64","0","YES",
+"post_creation_requests","proposed_unit_segment","11","character varying","varchar","20","","","YES",
+"post_creation_requests","proposed_grade_segment","12","character varying","varchar","20","","","YES",
+"post_creation_requests","proposed_is_budgeted","13","boolean","bool","","","","NO","true"
+"post_creation_requests","effective_from","14","date","date","","","","YES",
+"post_creation_requests","order_reference","15","character varying","varchar","200","","","YES",
+"post_creation_requests","reason","16","text","text","","","","NO",
+"post_creation_requests","submitted_by","17","character varying","varchar","100","","","NO",
+"post_creation_requests","submitted_at","18","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_creation_requests","reviewed_by","19","character varying","varchar","100","","","YES",
+"post_creation_requests","reviewed_at","20","timestamp with time zone","timestamptz","","","","YES",
+"post_creation_requests","review_remarks","21","text","text","","","","YES",
+"post_creation_requests","version","22","bigint","int8","","64","0","NO","0"
+"post_creation_requests","created_at","23","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_creation_requests","updated_at","24","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_creation_requests","proposed_operational_reporting_post_id","25","bigint","int8","","64","0","YES",
+"post_creation_requests","proposed_administrative_reporting_post_id","26","bigint","int8","","64","0","YES",
+"post_creation_requests","proposed_accepting_authority_post_id","27","bigint","int8","","64","0","YES",
+"post_creation_requests","proposed_sanctioned_group_id","28","bigint","int8","","64","0","YES",
+"post_creation_requests","unmapped_reason_code","29","character varying","varchar","40","","","YES",
+"post_creation_requests","unmapped_justification","30","text","text","","","","YES",
+"post_incumbency","id","1","bigint","int8","","64","0","NO","nextval('post_incumbency_id_seq'::regclass)"
+"post_incumbency","post_id","2","bigint","int8","","64","0","NO",
+"post_incumbency","employee_id","3","bigint","int8","","64","0","NO",
+"post_incumbency","assignment_type","4","character varying","varchar","20","","","NO",
+"post_incumbency","start_date","5","date","date","","","","NO",
+"post_incumbency","end_date","6","date","date","","","","YES",
+"post_incumbency","order_reference","7","character varying","varchar","100","","","YES",
+"post_incumbency","is_active","8","boolean","bool","","","","NO","true"
+"post_incumbency","created_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_incumbency","updated_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_incumbency","deleted_at","11","timestamp with time zone","timestamptz","","","","YES",
+"post_incumbency","movement_request_id","12","bigint","int8","","64","0","YES",
+"post_master","id","1","bigint","int8","","64","0","NO","nextval('post_master_id_seq'::regclass)"
+"post_master","post_code","2","character varying","varchar","30","","","NO",
+"post_master","title","3","character varying","varchar","150","","","NO",
+"post_master","department_id","4","bigint","int8","","64","0","NO",
+"post_master","designation_id","5","bigint","int8","","64","0","NO",
+"post_master","ro_id","6","bigint","int8","","64","0","YES",
+"post_master","dpc_id","7","bigint","int8","","64","0","YES",
+"post_master","operational_reporting_post_id","8","bigint","int8","","64","0","YES",
+"post_master","administrative_reporting_post_id","9","bigint","int8","","64","0","YES",
+"post_master","is_active","10","boolean","bool","","","","NO","true"
+"post_master","created_at","11","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_master","updated_at","12","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_master","deleted_at","13","timestamp with time zone","timestamptz","","","","YES",
+"post_master","accepting_authority_post_id","14","bigint","int8","","64","0","YES",
+"post_master","vacancy_status","15","character varying","varchar","30","","","NO","'VACANT'::character varying"
+"post_master","is_budgeted","16","boolean","bool","","","","NO","true"
+"post_master","post_number","17","character varying","varchar","10","","","NO","lpad((nextval('post_number_sequence'::regclass))::text, 10, '0'::text)"
+"post_master","business_post_code","18","character varying","varchar","50","","","NO",
+"post_master","legacy_post_code","19","character varying","varchar","100","","","YES",
+"post_master","post_status","20","character varying","varchar","30","","","NO",
+"post_master","effective_start_date","21","date","date","","","","NO",
+"post_master","effective_end_date","22","date","date","","","","YES",
+"post_master","sanction_order_reference","23","character varying","varchar","100","","","YES",
+"post_master","sanction_order_date","24","date","date","","","","YES",
+"post_master","created_by_user_id","25","bigint","int8","","64","0","YES",
+"post_master","approved_by_user_id","26","bigint","int8","","64","0","YES",
+"post_master","approved_at","27","timestamp with time zone","timestamptz","","","","YES",
+"post_master","unit_segment","28","character varying","varchar","20","","","YES",
+"post_master","grade_segment","29","character varying","varchar","20","","","YES",
+"post_master","active_reconciliation_request_id","30","bigint","int8","","64","0","YES",
+"post_master_version","id","1","bigint","int8","","64","0","NO","nextval('post_master_version_id_seq'::regclass)"
+"post_master_version","post_id","2","bigint","int8","","64","0","NO",
+"post_master_version","version_no","3","integer","int4","","32","0","NO",
+"post_master_version","effective_from","4","date","date","","","","NO",
+"post_master_version","effective_to","5","date","date","","","","YES",
+"post_master_version","business_post_code","6","character varying","varchar","50","","","NO",
+"post_master_version","title","7","character varying","varchar","150","","","NO",
+"post_master_version","department_id","8","bigint","int8","","64","0","NO",
+"post_master_version","designation_id","9","bigint","int8","","64","0","NO",
+"post_master_version","ro_id","10","bigint","int8","","64","0","YES",
+"post_master_version","dpc_id","11","bigint","int8","","64","0","YES",
+"post_master_version","operational_reporting_post_id","12","bigint","int8","","64","0","YES",
+"post_master_version","administrative_reporting_post_id","13","bigint","int8","","64","0","YES",
+"post_master_version","accepting_authority_post_id","14","bigint","int8","","64","0","YES",
+"post_master_version","post_status","15","character varying","varchar","30","","","NO",
+"post_master_version","is_budgeted","16","boolean","bool","","","","NO","true"
+"post_master_version","sanction_order_reference","17","character varying","varchar","100","","","YES",
+"post_master_version","sanction_order_date","18","date","date","","","","YES",
+"post_master_version","change_reason","19","character varying","varchar","500","","","NO",
+"post_master_version","source_reference","20","character varying","varchar","100","","","YES",
+"post_master_version","approved_by_user_id","21","bigint","int8","","64","0","YES",
+"post_master_version","approved_at","22","timestamp with time zone","timestamptz","","","","YES",
+"post_master_version","created_at","23","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_master_version","version_number","24","integer","int4","","32","0","NO",
+"post_master_version","snapshot_json","25","text","text","","","","NO",
+"post_master_version","changed_by","26","character varying","varchar","100","","","YES",
+"post_master_version","changed_at","27","timestamp with time zone","timestamptz","","","","NO",
+"post_master_version","request_ref","28","character varying","varchar","50","","","YES",
+"post_movement_event_consumptions","id","1","bigint","int8","","64","0","NO","nextval('post_movement_event_consumptions_id_seq'::regclass)"
+"post_movement_event_consumptions","movement_event_id","2","bigint","int8","","64","0","NO",
+"post_movement_event_consumptions","consumer_code","3","character varying","varchar","50","","","NO",
+"post_movement_event_consumptions","idempotency_key","4","character varying","varchar","160","","","NO",
+"post_movement_event_consumptions","status","5","character varying","varchar","20","","","NO","'PENDING'::character varying"
+"post_movement_event_consumptions","attempt_count","6","integer","int4","","32","0","NO","0"
+"post_movement_event_consumptions","last_error","7","text","text","","","","YES",
+"post_movement_event_consumptions","processed_at","8","timestamp with time zone","timestamptz","","","","YES",
+"post_movement_event_consumptions","created_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_movement_event_consumptions","updated_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_movement_events","id","1","bigint","int8","","64","0","NO","nextval('post_movement_events_id_seq'::regclass)"
+"post_movement_events","request_id","2","bigint","int8","","64","0","NO",
+"post_movement_events","event_type","3","character varying","varchar","20","","","NO",
+"post_movement_events","employee_id","4","bigint","int8","","64","0","NO",
+"post_movement_events","source_post_id","5","bigint","int8","","64","0","YES",
+"post_movement_events","dest_post_id","6","bigint","int8","","64","0","YES",
+"post_movement_events","effective_date","7","date","date","","","","YES",
+"post_movement_events","actor","8","character varying","varchar","100","","","NO",
+"post_movement_events","payload_json","9","text","text","","","","YES",
+"post_movement_events","created_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_movement_events","processed_at","11","timestamp with time zone","timestamptz","","","","YES",
+"post_movement_events","retry_count","12","integer","int4","","32","0","NO","0"
+"post_movement_events","last_error","13","text","text","","","","YES",
+"post_movement_requests","id","1","bigint","int8","","64","0","NO","nextval('post_movement_requests_id_seq'::regclass)"
+"post_movement_requests","request_number","2","character varying","varchar","30","","","NO",
+"post_movement_requests","movement_type","3","character varying","varchar","20","","","NO",
+"post_movement_requests","status","4","character varying","varchar","20","","","NO","'DRAFT'::character varying"
+"post_movement_requests","employee_id","5","bigint","int8","","64","0","NO",
+"post_movement_requests","source_post_id","6","bigint","int8","","64","0","YES",
+"post_movement_requests","destination_post_id","7","bigint","int8","","64","0","YES",
+"post_movement_requests","effective_date","8","date","date","","","","YES",
+"post_movement_requests","order_reference","9","character varying","varchar","200","","","YES",
+"post_movement_requests","order_date","10","date","date","","","","YES",
+"post_movement_requests","reason","11","text","text","","","","YES",
+"post_movement_requests","remarks","12","text","text","","","","YES",
+"post_movement_requests","submitted_by","13","character varying","varchar","100","","","YES",
+"post_movement_requests","submitted_at","14","timestamp with time zone","timestamptz","","","","YES",
+"post_movement_requests","reviewed_by","15","character varying","varchar","100","","","YES",
+"post_movement_requests","reviewed_at","16","timestamp with time zone","timestamptz","","","","YES",
+"post_movement_requests","review_remarks","17","text","text","","","","YES",
+"post_movement_requests","version","18","bigint","int8","","64","0","NO","0"
+"post_movement_requests","created_at","19","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_movement_requests","updated_at","20","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_reconciliation_evidences","id","1","bigint","int8","","64","0","NO","nextval('post_reconciliation_evidences_id_seq'::regclass)"
+"post_reconciliation_evidences","request_id","2","bigint","int8","","64","0","NO",
+"post_reconciliation_evidences","ref_type","3","character varying","varchar","30","","","NO",
+"post_reconciliation_evidences","ref_text","4","text","text","","","","NO",
+"post_reconciliation_evidences","ref_date","5","date","date","","","","YES",
+"post_reconciliation_evidences","notes","6","text","text","","","","YES",
+"post_reconciliation_evidences","uploaded_by","7","character varying","varchar","100","","","YES",
+"post_reconciliation_evidences","uploaded_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_reconciliation_outbox","id","1","bigint","int8","","64","0","NO","nextval('post_reconciliation_outbox_id_seq'::regclass)"
+"post_reconciliation_outbox","request_id","2","bigint","int8","","64","0","NO",
+"post_reconciliation_outbox","event_type","3","character varying","varchar","50","","","NO",
+"post_reconciliation_outbox","recipient_code","4","character varying","varchar","100","","","YES",
+"post_reconciliation_outbox","payload_json","5","text","text","","","","NO",
+"post_reconciliation_outbox","created_at","6","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_reconciliation_outbox","processed_at","7","timestamp with time zone","timestamptz","","","","YES",
+"post_reconciliation_outbox","retry_count","8","integer","int4","","32","0","NO","0"
+"post_reconciliation_outbox","last_error","9","text","text","","","","YES",
+"post_reconciliation_requests","id","1","bigint","int8","","64","0","NO","nextval('post_reconciliation_requests_id_seq'::regclass)"
+"post_reconciliation_requests","request_number","2","character varying","varchar","30","","","NO",
+"post_reconciliation_requests","target_post_id","3","bigint","int8","","64","0","NO",
+"post_reconciliation_requests","status","4","character varying","varchar","30","","","NO","'DRAFT'::character varying"
+"post_reconciliation_requests","discrepancy_summary","5","text","text","","","","YES",
+"post_reconciliation_requests","source_doc_refs","6","text","text","","","","YES",
+"post_reconciliation_requests","requested_effective_date","7","date","date","","","","YES",
+"post_reconciliation_requests","freeze_reason","8","character varying","varchar","50","","","NO","'UNDER_AUDIT_REVIEW'::character varying"
+"post_reconciliation_requests","clearance_reference","9","character varying","varchar","200","","","YES",
+"post_reconciliation_requests","clearance_order_date","10","date","date","","","","YES",
+"post_reconciliation_requests","approved_correction_details","11","text","text","","","","YES",
+"post_reconciliation_requests","submitted_by","12","character varying","varchar","100","","","YES",
+"post_reconciliation_requests","submitted_at","13","timestamp with time zone","timestamptz","","","","YES",
+"post_reconciliation_requests","hold_reviewed_by","14","character varying","varchar","100","","","YES",
+"post_reconciliation_requests","hold_reviewed_at","15","timestamp with time zone","timestamptz","","","","YES",
+"post_reconciliation_requests","hold_review_remarks","16","text","text","","","","YES",
+"post_reconciliation_requests","clearance_submitted_by","17","character varying","varchar","100","","","YES",
+"post_reconciliation_requests","clearance_submitted_at","18","timestamp with time zone","timestamptz","","","","YES",
+"post_reconciliation_requests","clearance_reviewed_by","19","character varying","varchar","100","","","YES",
+"post_reconciliation_requests","clearance_reviewed_at","20","timestamp with time zone","timestamptz","","","","YES",
+"post_reconciliation_requests","clearance_review_remarks","21","text","text","","","","YES",
+"post_reconciliation_requests","version","22","bigint","int8","","64","0","NO","0"
+"post_reconciliation_requests","created_at","23","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_reconciliation_requests","updated_at","24","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_roster_mapping_requests","id","1","bigint","int8","","64","0","NO","nextval('post_roster_mapping_requests_id_seq'::regclass)"
+"post_roster_mapping_requests","request_number","2","character varying","varchar","30","","","NO",
+"post_roster_mapping_requests","post_id","3","bigint","int8","","64","0","NO",
+"post_roster_mapping_requests","roster_category","4","character varying","varchar","10","","","YES",
+"post_roster_mapping_requests","roster_point_reference","5","character varying","varchar","20","","","YES",
+"post_roster_mapping_requests","liaison_officer_reference","6","character varying","varchar","200","","","YES",
+"post_roster_mapping_requests","liaison_officer_employee_id","7","bigint","int8","","64","0","YES",
+"post_roster_mapping_requests","verified_on","8","date","date","","","","YES",
+"post_roster_mapping_requests","effective_from","9","date","date","","","","YES",
+"post_roster_mapping_requests","source_order_reference","10","character varying","varchar","200","","","YES",
+"post_roster_mapping_requests","source_order_date","11","date","date","","","","YES",
+"post_roster_mapping_requests","remarks","12","text","text","","","","YES",
+"post_roster_mapping_requests","status","13","character varying","varchar","20","","","NO","'DRAFT'::character varying"
+"post_roster_mapping_requests","submitted_by","14","character varying","varchar","100","","","YES",
+"post_roster_mapping_requests","submitted_at","15","timestamp with time zone","timestamptz","","","","YES",
+"post_roster_mapping_requests","reviewed_by","16","character varying","varchar","100","","","YES",
+"post_roster_mapping_requests","reviewed_at","17","timestamp with time zone","timestamptz","","","","YES",
+"post_roster_mapping_requests","review_remarks","18","text","text","","","","YES",
+"post_roster_mapping_requests","version","19","bigint","int8","","64","0","NO","0"
+"post_roster_mapping_requests","created_at","20","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_roster_mapping_requests","updated_at","21","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_roster_mappings","id","1","bigint","int8","","64","0","NO","nextval('post_roster_mappings_id_seq'::regclass)"
+"post_roster_mappings","post_id","2","bigint","int8","","64","0","NO",
+"post_roster_mappings","request_id","3","bigint","int8","","64","0","YES",
+"post_roster_mappings","roster_category","4","character varying","varchar","10","","","NO",
+"post_roster_mappings","roster_point_reference","5","character varying","varchar","20","","","NO",
+"post_roster_mappings","liaison_officer_reference","6","character varying","varchar","200","","","NO",
+"post_roster_mappings","liaison_officer_employee_id","7","bigint","int8","","64","0","YES",
+"post_roster_mappings","verified_on","8","date","date","","","","NO",
+"post_roster_mappings","effective_from","9","date","date","","","","NO",
+"post_roster_mappings","effective_to","10","date","date","","","","YES",
+"post_roster_mappings","source_order_reference","11","character varying","varchar","200","","","NO",
+"post_roster_mappings","source_order_date","12","date","date","","","","NO",
+"post_roster_mappings","approved_by","13","character varying","varchar","100","","","NO",
+"post_roster_mappings","approved_at","14","timestamp with time zone","timestamptz","","","","NO",
+"post_roster_mappings","created_at","15","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_roster_mappings","deleted_at","16","timestamp with time zone","timestamptz","","","","YES",
+"post_rp_audit_event","id","1","bigint","int8","","64","0","NO","nextval('post_rp_audit_event_id_seq'::regclass)"
+"post_rp_audit_event","event_type","2","character varying","varchar","50","","","NO",
+"post_rp_audit_event","rule_set_id","3","bigint","int8","","64","0","YES",
+"post_rp_audit_event","rule_set_code","4","character varying","varchar","30","","","YES",
+"post_rp_audit_event","event_at","5","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_rp_audit_event","actor","6","character varying","varchar","100","","","YES",
+"post_rp_audit_event","request_ref","7","character varying","varchar","50","","","YES",
+"post_rp_audit_event","before_state","8","text","text","","","","YES",
+"post_rp_audit_event","after_state","9","text","text","","","","YES",
+"post_rp_audit_event","remarks","10","text","text","","","","YES",
+"post_rp_promotion_rule_sets","id","1","bigint","int8","","64","0","NO","nextval('post_rp_promotion_rule_sets_id_seq'::regclass)"
+"post_rp_promotion_rule_sets","rule_set_code","2","character varying","varchar","30","","","NO",
+"post_rp_promotion_rule_sets","title","3","character varying","varchar","200","","","NO",
+"post_rp_promotion_rule_sets","cadre","4","character varying","varchar","20","","","NO",
+"post_rp_promotion_rule_sets","department_id","5","bigint","int8","","64","0","YES",
+"post_rp_promotion_rule_sets","ro_id","6","bigint","int8","","64","0","YES",
+"post_rp_promotion_rule_sets","dpc_id","7","bigint","int8","","64","0","YES",
+"post_rp_promotion_rule_sets","feeder_group_id","8","bigint","int8","","64","0","NO",
+"post_rp_promotion_rule_sets","target_group_id","9","bigint","int8","","64","0","NO",
+"post_rp_promotion_rule_sets","promotion_mode","10","character varying","varchar","12","","","NO",
+"post_rp_promotion_rule_sets","effective_from","11","date","date","","","","NO",
+"post_rp_promotion_rule_sets","effective_to","12","date","date","","","","YES",
+"post_rp_promotion_rule_sets","source_reference","13","character varying","varchar","200","","","NO",
+"post_rp_promotion_rule_sets","remarks","14","text","text","","","","YES",
+"post_rp_promotion_rule_sets","status","15","character varying","varchar","12","","","NO","'ACTIVE'::character varying"
+"post_rp_promotion_rule_sets","version","16","bigint","int8","","64","0","NO","0"
+"post_rp_promotion_rule_sets","created_at","17","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_rp_promotion_rule_sets","updated_at","18","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_rp_promotion_rule_sets","deleted_at","19","timestamp with time zone","timestamptz","","","","YES",
+"post_rp_promotion_rule_sets","predecessor_id","20","bigint","int8","","64","0","YES",
+"post_rp_rule_set_feeder_scales","rule_set_id","1","bigint","int8","","64","0","NO",
+"post_rp_rule_set_feeder_scales","grade_scale_id","2","bigint","int8","","64","0","NO",
+"post_rp_rule_set_req_feeder_scales","request_id","1","bigint","int8","","64","0","NO",
+"post_rp_rule_set_req_feeder_scales","grade_scale_id","2","bigint","int8","","64","0","NO",
+"post_rp_rule_set_req_target_scales","request_id","1","bigint","int8","","64","0","NO",
+"post_rp_rule_set_req_target_scales","grade_scale_id","2","bigint","int8","","64","0","NO",
+"post_rp_rule_set_requests","id","1","bigint","int8","","64","0","NO","nextval('post_rp_rule_set_requests_id_seq'::regclass)"
+"post_rp_rule_set_requests","request_number","2","character varying","varchar","30","","","NO",
+"post_rp_rule_set_requests","request_type","3","character varying","varchar","15","","","NO",
+"post_rp_rule_set_requests","target_rule_set_id","4","bigint","int8","","64","0","YES",
+"post_rp_rule_set_requests","proposed_rule_set_code","5","character varying","varchar","30","","","YES",
+"post_rp_rule_set_requests","proposed_title","6","character varying","varchar","200","","","YES",
+"post_rp_rule_set_requests","proposed_cadre","7","character varying","varchar","20","","","YES",
+"post_rp_rule_set_requests","proposed_department_id","8","bigint","int8","","64","0","YES",
+"post_rp_rule_set_requests","proposed_ro_id","9","bigint","int8","","64","0","YES",
+"post_rp_rule_set_requests","proposed_dpc_id","10","bigint","int8","","64","0","YES",
+"post_rp_rule_set_requests","proposed_feeder_group_id","11","bigint","int8","","64","0","YES",
+"post_rp_rule_set_requests","proposed_target_group_id","12","bigint","int8","","64","0","YES",
+"post_rp_rule_set_requests","proposed_promotion_mode","13","character varying","varchar","12","","","YES",
+"post_rp_rule_set_requests","proposed_effective_from","14","date","date","","","","YES",
+"post_rp_rule_set_requests","proposed_effective_to","15","date","date","","","","YES",
+"post_rp_rule_set_requests","proposed_source_reference","16","character varying","varchar","200","","","YES",
+"post_rp_rule_set_requests","proposed_remarks","17","text","text","","","","YES",
+"post_rp_rule_set_requests","status","18","character varying","varchar","12","","","NO","'SUBMITTED'::character varying"
+"post_rp_rule_set_requests","submitted_by","19","character varying","varchar","100","","","YES",
+"post_rp_rule_set_requests","submitted_at","20","timestamp with time zone","timestamptz","","","","YES",
+"post_rp_rule_set_requests","reviewed_by","21","character varying","varchar","100","","","YES",
+"post_rp_rule_set_requests","reviewed_at","22","timestamp with time zone","timestamptz","","","","YES",
+"post_rp_rule_set_requests","review_remarks","23","text","text","","","","YES",
+"post_rp_rule_set_requests","version","24","bigint","int8","","64","0","NO","0"
+"post_rp_rule_set_requests","created_at","25","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_rp_rule_set_requests","updated_at","26","timestamp with time zone","timestamptz","","","","NO","now()"
+"post_rp_rule_set_target_scales","rule_set_id","1","bigint","int8","","64","0","NO",
+"post_rp_rule_set_target_scales","grade_scale_id","2","bigint","int8","","64","0","NO",
+"post_scale_group_assignments","id","1","bigint","int8","","64","0","NO","nextval('post_scale_group_assignments_id_seq'::regclass)"
+"post_scale_group_assignments","post_id","2","bigint","int8","","64","0","NO",
+"post_scale_group_assignments","group_id","3","bigint","int8","","64","0","NO",
+"post_scale_group_assignments","effective_date","4","date","date","","","","NO",
+"post_scale_group_assignments","effective_end_date","5","date","date","","","","YES",
+"post_scale_group_assignments","assigned_by","6","character varying","varchar","100","","","NO",
+"post_scale_group_assignments","source_request_id","7","bigint","int8","","64","0","YES",
+"post_scale_group_assignments","created_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"privacy_notice_acknowledgements","id","1","bigint","int8","","64","0","NO","nextval('privacy_notice_acknowledgements_id_seq'::regclass)"
+"privacy_notice_acknowledgements","notice_id","2","bigint","int8","","64","0","NO",
+"privacy_notice_acknowledgements","actor_employee_id","3","bigint","int8","","64","0","NO",
+"privacy_notice_acknowledgements","subject_employee_id","4","bigint","int8","","64","0","NO",
+"privacy_notice_acknowledgements","correlation_id","5","uuid","uuid","","","","NO",
+"privacy_notice_acknowledgements","source","6","character varying","varchar","20","","","NO",
+"privacy_notice_acknowledgements","displayed_at","7","timestamp with time zone","timestamptz","","","","NO",
+"privacy_notice_acknowledgements","acknowledged_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"privacy_notice_acknowledgements","consumed_at","9","timestamp with time zone","timestamptz","","","","YES",
+"privacy_notices","id","1","bigint","int8","","64","0","NO","nextval('privacy_notices_id_seq'::regclass)"
+"privacy_notices","code","2","character varying","varchar","80","","","NO",
+"privacy_notices","version","3","character varying","varchar","40","","","NO",
+"privacy_notices","notice_text","4","text","text","","","","NO",
+"privacy_notices","contact_text","5","character varying","varchar","500","","","NO",
+"privacy_notices","effective_from","6","timestamp with time zone","timestamptz","","","","NO",
+"privacy_notices","effective_to","7","timestamp with time zone","timestamptz","","","","YES",
+"privacy_notices","active","8","boolean","bool","","","","NO","true"
+"privacy_notices","created_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"qualification_change_requests","id","1","bigint","int8","","64","0","NO","nextval('qualification_change_requests_id_seq'::regclass)"
+"qualification_change_requests","request_number","2","character varying","varchar","30","","","NO",
+"qualification_change_requests","employee_id","3","bigint","int8","","64","0","NO",
+"qualification_change_requests","request_type","4","character varying","varchar","10","","","NO",
+"qualification_change_requests","existing_qualification_id","5","bigint","int8","","64","0","YES",
+"qualification_change_requests","current_snapshot","6","text","text","","","","YES",
+"qualification_change_requests","requested_payload","7","text","text","","","","NO",
+"qualification_change_requests","reason","8","text","text","","","","NO",
+"qualification_change_requests","evidence_s3_key","9","character varying","varchar","500","","","YES",
+"qualification_change_requests","evidence_original_filename","10","character varying","varchar","255","","","YES",
+"qualification_change_requests","status","11","character varying","varchar","20","","","NO","'PENDING'::character varying"
+"qualification_change_requests","raised_by","12","bigint","int8","","64","0","NO",
+"qualification_change_requests","raised_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"qualification_change_requests","reviewed_by","14","bigint","int8","","64","0","YES",
+"qualification_change_requests","reviewed_at","15","timestamp with time zone","timestamptz","","","","YES",
+"qualification_change_requests","review_remarks","16","text","text","","","","YES",
+"qualification_change_requests","resulting_qualification_id","17","bigint","int8","","64","0","YES",
+"qualification_change_requests","created_at","18","timestamp with time zone","timestamptz","","","","NO","now()"
+"qualification_change_requests","updated_at","19","timestamp with time zone","timestamptz","","","","NO","now()"
+"qualification_change_requests","version","20","bigint","int8","","64","0","NO","0"
+"recruitment_appointments","id","1","uuid","uuid","","","","NO","gen_random_uuid()"
+"recruitment_appointments","requisition_id","2","uuid","uuid","","","","NO",
+"recruitment_appointments","candidate_employee_id","3","bigint","int8","","64","0","NO",
+"recruitment_appointments","selected_post_id","4","bigint","int8","","64","0","NO",
+"recruitment_appointments","status","5","character varying","varchar","20","","","NO","'APPROVED'::character varying"
+"recruitment_appointments","appointment_reference","6","character varying","varchar","100","","","NO",
+"recruitment_appointments","expires_on","7","date","date","","","","NO",
+"recruitment_appointments","created_by","8","character varying","varchar","100","","","NO",
+"recruitment_appointments","approved_by","9","character varying","varchar","100","","","YES",
+"recruitment_appointments","joining_movement_request_id","10","bigint","int8","","64","0","YES",
+"recruitment_appointments","joining_idempotency_key","11","character varying","varchar","120","","","YES",
+"recruitment_appointments","joined_at","12","timestamp with time zone","timestamptz","","","","YES",
+"recruitment_appointments","created_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"recruitment_appointments","approved_at","14","timestamp with time zone","timestamptz","","","","YES",
+"recruitment_audit_events","id","1","bigint","int8","","64","0","NO","nextval('recruitment_audit_events_id_seq'::regclass)"
+"recruitment_audit_events","requisition_id","2","uuid","uuid","","","","YES",
+"recruitment_audit_events","appointment_id","3","uuid","uuid","","","","YES",
+"recruitment_audit_events","action_code","4","character varying","varchar","50","","","NO",
+"recruitment_audit_events","actor","5","character varying","varchar","100","","","NO",
+"recruitment_audit_events","actor_role","6","character varying","varchar","80","","","NO","'DATABASE_RBAC'::character varying"
+"recruitment_audit_events","correlation_key","7","character varying","varchar","120","","","YES",
+"recruitment_audit_events","reason_code","8","character varying","varchar","80","","","YES",
+"recruitment_audit_events","evidence_json","9","jsonb","jsonb","","","","NO","'{}'::jsonb"
+"recruitment_audit_events","created_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"recruitment_requisitions","id","1","uuid","uuid","","","","NO","gen_random_uuid()"
+"recruitment_requisitions","requisition_number","2","character varying","varchar","80","","","NO",
+"recruitment_requisitions","mode","3","character varying","varchar","20","","","NO",
+"recruitment_requisitions","status","4","character varying","varchar","20","","","NO","'DRAFT'::character varying"
+"recruitment_requisitions","requested_post_id","5","bigint","int8","","64","0","YES",
+"recruitment_requisitions","sanctioned_group_id","6","bigint","int8","","64","0","YES",
+"recruitment_requisitions","controlled_post_request_id","7","bigint","int8","","64","0","YES",
+"recruitment_requisitions","approved_post_id","8","bigint","int8","","64","0","YES",
+"recruitment_requisitions","business_date","9","date","date","","","","NO",
+"recruitment_requisitions","snapshot_json","10","jsonb","jsonb","","","","NO","'{}'::jsonb"
+"recruitment_requisitions","failure_code","11","character varying","varchar","80","","","YES",
+"recruitment_requisitions","failure_detail","12","text","text","","","","YES",
+"recruitment_requisitions","created_by","13","character varying","varchar","100","","","NO",
+"recruitment_requisitions","submitted_by","14","character varying","varchar","100","","","YES",
+"recruitment_requisitions","approved_by","15","character varying","varchar","100","","","YES",
+"recruitment_requisitions","created_at","16","timestamp with time zone","timestamptz","","","","NO","now()"
+"recruitment_requisitions","submitted_at","17","timestamp with time zone","timestamptz","","","","YES",
+"recruitment_requisitions","approved_at","18","timestamp with time zone","timestamptz","","","","YES",
+"recruitment_requisitions","version","19","bigint","int8","","64","0","NO","0"
+"retention_policies","id","1","bigint","int8","","64","0","NO","nextval('retention_policies_id_seq'::regclass)"
+"retention_policies","code","2","character varying","varchar","60","","","NO",
+"retention_policies","name","3","character varying","varchar","150","","","NO",
+"retention_policies","active","4","boolean","bool","","","","NO","true"
+"retention_policies","retention_mode","5","character varying","varchar","20","","","NO",
+"retention_policies","retention_period","6","integer","int4","","32","0","YES",
+"retention_policies","retention_unit","7","character varying","varchar","10","","","YES",
+"retention_policies","retention_basis","8","character varying","varchar","40","","","YES",
+"retention_policies","disposition_behavior","9","character varying","varchar","40","","","NO","'REVIEW_REQUIRED'::character varying"
+"retention_policies","legal_hold_applicable","10","boolean","bool","","","","NO","true"
+"retention_policies","effective_from","11","date","date","","","","NO","CURRENT_DATE"
+"retention_policies","effective_to","12","date","date","","","","YES",
+"retention_policies","description","13","text","text","","","","YES",
+"retention_policies","version","14","bigint","int8","","64","0","NO","0"
+"retention_policies","created_at","15","timestamp with time zone","timestamptz","","","","NO","now()"
+"retention_policies","updated_at","16","timestamp with time zone","timestamptz","","","","NO","now()"
+"retention_policy_revisions","id","1","bigint","int8","","64","0","NO","nextval('retention_policy_revisions_id_seq'::regclass)"
+"retention_policy_revisions","retention_policy_id","2","bigint","int8","","64","0","NO",
+"retention_policy_revisions","revision_number","3","bigint","int8","","64","0","NO",
+"retention_policy_revisions","effective_from","4","date","date","","","","NO",
+"retention_policy_revisions","effective_to","5","date","date","","","","YES",
+"retention_policy_revisions","retention_mode","6","character varying","varchar","20","","","NO",
+"retention_policy_revisions","retention_period","7","integer","int4","","32","0","YES",
+"retention_policy_revisions","retention_unit","8","character varying","varchar","10","","","YES",
+"retention_policy_revisions","retention_basis","9","character varying","varchar","40","","","YES",
+"retention_policy_revisions","created_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"role_permissions","role_code","1","character varying","varchar","40","","","NO",
+"role_permissions","permission_code","2","character varying","varchar","60","","","NO",
+"roles","code","1","character varying","varchar","40","","","NO",
+"roles","description","2","character varying","varchar","255","","","NO",
+"roles","financial_authority","3","boolean","bool","","","","NO","false"
+"rp_case","id","1","uuid","uuid","","","","NO","gen_random_uuid()"
+"rp_case","case_number","2","character varying","varchar","100","","","NO",
+"rp_case","cadre_code","3","character varying","varchar","50","","","NO",
+"rp_case","vacancy_year","4","integer","int4","","32","0","NO",
+"rp_case","cut_off_date","5","timestamp with time zone","timestamptz","","","","NO",
+"rp_case","seniority_version_id","6","uuid","uuid","","","","NO",
+"rp_case","case_status","7","character varying","varchar","30","","","NO","'DRAFT'::character varying"
+"rp_case","valid_until","8","timestamp with time zone","timestamptz","","","","YES",
+"rp_case","created_by","9","character varying","varchar","100","","","NO",
+"rp_case","created_by_role","10","character varying","varchar","50","","","NO","'HR_MAKER_PERS'::character varying"
+"rp_case","recorded_by","11","character varying","varchar","100","","","YES",
+"rp_case","recorded_by_role","12","character varying","varchar","50","","","YES","'HR_ADMIN_PERS'::character varying"
+"rp_case","approved_by","13","character varying","varchar","100","","","YES",
+"rp_case","approved_by_role","14","character varying","varchar","50","","","YES","'HR_ADMIN'::character varying"
+"rp_case","created_at","15","timestamp with time zone","timestamptz","","","","NO","CURRENT_TIMESTAMP"
+"rp_case","approved_at","16","timestamp with time zone","timestamptz","","","","YES",
+"rp_case","case_type","17","character varying","varchar","30","","","NO","'EXECUTIVE_DPC'::character varying"
+"rp_case","department_id","18","bigint","int8","","64","0","YES",
+"rp_case","ro_id","19","bigint","int8","","64","0","YES",
+"rp_case","dpc_id","20","bigint","int8","","64","0","YES",
+"rp_case","feeder_group_id","21","bigint","int8","","64","0","YES",
+"rp_case","target_group_id","22","bigint","int8","","64","0","YES",
+"rp_case","frozen_at","23","timestamp with time zone","timestamptz","","","","YES",
+"rp_case","freeze_hash","24","character varying","varchar","128","","","YES",
+"rp_case","proceedings_reference","25","character varying","varchar","200","","","YES",
+"rp_case","proceedings_remarks","26","text","text","","","","YES",
+"rp_case","version","27","bigint","int8","","64","0","NO","0"
+"rp_case_assessment_scores","id","1","bigint","int8","","64","0","NO","nextval('rp_case_assessment_scores_id_seq'::regclass)"
+"rp_case_assessment_scores","case_candidate_snapshot_id","2","bigint","int8","","64","0","NO",
+"rp_case_assessment_scores","component_code","3","character varying","varchar","50","","","NO",
+"rp_case_assessment_scores","raw_score","4","numeric","numeric","","8","2","NO",
+"rp_case_assessment_scores","moderated_score","5","numeric","numeric","","8","2","YES",
+"rp_case_assessment_scores","moderation_justification","6","text","text","","","","YES",
+"rp_case_assessment_scores","recorded_by","7","character varying","varchar","100","","","NO",
+"rp_case_assessment_scores","recorded_at","8","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_case_candidate_snapshots","id","1","bigint","int8","","64","0","NO","nextval('rp_case_candidate_snapshots_id_seq'::regclass)"
+"rp_case_candidate_snapshots","case_id","2","uuid","uuid","","","","NO",
+"rp_case_candidate_snapshots","employee_id","3","bigint","int8","","64","0","NO",
+"rp_case_candidate_snapshots","feeder_post_id","4","bigint","int8","","64","0","YES",
+"rp_case_candidate_snapshots","eligibility_status","5","character varying","varchar","30","","","NO",
+"rp_case_candidate_snapshots","exclusion_reason","6","character varying","varchar","100","","","YES",
+"rp_case_candidate_snapshots","seniority_rank","7","integer","int4","","32","0","YES",
+"rp_case_candidate_snapshots","snapshot_json","8","jsonb","jsonb","","","","NO",
+"rp_case_panel_entries","id","1","bigint","int8","","64","0","NO","nextval('rp_case_panel_entries_id_seq'::regclass)"
+"rp_case_panel_entries","panel_id","2","uuid","uuid","","","","NO",
+"rp_case_panel_entries","employee_id","3","bigint","int8","","64","0","NO",
+"rp_case_panel_entries","target_post_id","4","bigint","int8","","64","0","YES",
+"rp_case_panel_entries","target_group_id","5","bigint","int8","","64","0","YES",
+"rp_case_panel_entries","rank_no","6","integer","int4","","32","0","NO",
+"rp_case_panel_entries","recommendation_status","7","character varying","varchar","30","","","NO","'RECOMMENDED'::character varying"
+"rp_case_panel_entries","assessment_snapshot","8","jsonb","jsonb","","","","YES",
+"rp_case_panels","id","1","uuid","uuid","","","","NO","gen_random_uuid()"
+"rp_case_panels","case_id","2","uuid","uuid","","","","NO",
+"rp_case_panels","panel_type","3","character varying","varchar","20","","","NO",
+"rp_case_panels","panel_status","4","character varying","varchar","20","","","NO","'DRAFT'::character varying"
+"rp_case_panels","valid_until","5","timestamp with time zone","timestamptz","","","","YES",
+"rp_case_panels","approved_by","6","character varying","varchar","100","","","YES",
+"rp_case_panels","approved_at","7","timestamp with time zone","timestamptz","","","","YES",
+"rp_case_panels","approval_remarks","8","text","text","","","","YES",
+"rp_case_panels","created_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_case_vacancy_snapshot","id","1","bigint","int8","","64","0","NO","nextval('rp_case_vacancy_snapshot_id_seq'::regclass)"
+"rp_case_vacancy_snapshot","case_id","2","uuid","uuid","","","","NO",
+"rp_case_vacancy_snapshot","post_id","3","bigint","int8","","64","0","NO",
+"rp_case_vacancy_snapshot","sanctioned_group_id","4","bigint","int8","","64","0","YES",
+"rp_case_vacancy_snapshot","vacancy_status","5","character varying","varchar","30","","","NO",
+"rp_case_vacancy_snapshot","snapshot_at","6","timestamp with time zone","timestamptz","","","","NO",
+"rp_case_vacancy_snapshot","snapshot_json","7","jsonb","jsonb","","","","NO",
+"rp_promotion_order_audit","id","1","bigint","int8","","64","0","NO","nextval('rp_promotion_order_audit_id_seq'::regclass)"
+"rp_promotion_order_audit","order_id","2","uuid","uuid","","","","NO",
+"rp_promotion_order_audit","action_code","3","character varying","varchar","40","","","NO",
+"rp_promotion_order_audit","actor","4","character varying","varchar","100","","","NO",
+"rp_promotion_order_audit","reason_code","5","character varying","varchar","80","","","YES",
+"rp_promotion_order_audit","details_json","6","jsonb","jsonb","","","","NO","'{}'::jsonb"
+"rp_promotion_order_audit","created_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_promotion_order_audit","actor_role","8","character varying","varchar","80","","","YES",
+"rp_promotion_order_audit","idempotency_key","9","character varying","varchar","120","","","YES",
+"rp_promotion_order_audit","case_id","10","uuid","uuid","","","","YES",
+"rp_promotion_order_audit","correlation_id","11","character varying","varchar","120","","","YES",
+"rp_promotion_order_exceptions","id","1","bigint","int8","","64","0","NO","nextval('rp_promotion_order_exceptions_id_seq'::regclass)"
+"rp_promotion_order_exceptions","order_id","2","uuid","uuid","","","","NO",
+"rp_promotion_order_exceptions","reason_code","3","character varying","varchar","80","","","NO",
+"rp_promotion_order_exceptions","snapshot_json","4","jsonb","jsonb","","","","NO","'{}'::jsonb"
+"rp_promotion_order_exceptions","resolved_at","5","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_order_exceptions","resolved_by","6","character varying","varchar","100","","","YES",
+"rp_promotion_order_exceptions","created_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_promotion_orders","id","1","uuid","uuid","","","","NO","gen_random_uuid()"
+"rp_promotion_orders","order_number","2","character varying","varchar","100","","","NO",
+"rp_promotion_orders","panel_entry_id","3","bigint","int8","","64","0","NO",
+"rp_promotion_orders","target_post_id","4","bigint","int8","","64","0","YES",
+"rp_promotion_orders","effective_date","5","date","date","","","","NO",
+"rp_promotion_orders","order_status","6","character varying","varchar","40","","","NO","'DRAFT'::character varying"
+"rp_promotion_orders","idempotency_key","7","character varying","varchar","100","","","NO",
+"rp_promotion_orders","movement_request_id","8","bigint","int8","","64","0","YES",
+"rp_promotion_orders","created_by","9","character varying","varchar","100","","","NO",
+"rp_promotion_orders","submitted_by","10","character varying","varchar","100","","","YES",
+"rp_promotion_orders","submitted_at","11","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_orders","approved_by","12","character varying","varchar","100","","","YES",
+"rp_promotion_orders","approved_at","13","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_orders","executed_by","14","character varying","varchar","100","","","YES",
+"rp_promotion_orders","executed_at","15","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_orders","execution_attempt_count","16","integer","int4","","32","0","NO","0"
+"rp_promotion_orders","last_execution_attempt_at","17","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_orders","execution_error_detail","18","text","text","","","","YES",
+"rp_promotion_orders","execution_failure_state","19","character varying","varchar","20","","","YES",
+"rp_promotion_orders","processed_at","20","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_orders","cancelled_by","21","character varying","varchar","100","","","YES",
+"rp_promotion_orders","cancelled_at","22","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_orders","cancellation_reason","23","text","text","","","","YES",
+"rp_promotion_orders","reason_code","24","character varying","varchar","80","","","YES",
+"rp_promotion_orders","remarks","25","text","text","","","","YES",
+"rp_promotion_orders","version","26","bigint","int8","","64","0","NO","0"
+"rp_promotion_orders","created_at","27","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_promotion_orders","updated_at","28","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_promotion_orders","reserve_draw_reason","29","character varying","varchar","80","","","YES",
+"rp_promotion_orders","reserve_authority_reference","30","character varying","varchar","200","","","YES",
+"rp_promotion_orders","reserve_drawn_at","31","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_orders","reserve_drawn_by","32","character varying","varchar","100","","","YES",
+"rp_promotion_orders","reserve_draw","33","boolean","bool","","","","NO","false"
+"rp_promotion_seniority_signals","id","1","bigint","int8","","64","0","NO","nextval('rp_promotion_seniority_signals_id_seq'::regclass)"
+"rp_promotion_seniority_signals","order_id","2","uuid","uuid","","","","NO",
+"rp_promotion_seniority_signals","employee_id","3","bigint","int8","","64","0","NO",
+"rp_promotion_seniority_signals","movement_request_id","4","bigint","int8","","64","0","NO",
+"rp_promotion_seniority_signals","case_id","5","uuid","uuid","","","","NO",
+"rp_promotion_seniority_signals","source_post_id","6","bigint","int8","","64","0","YES",
+"rp_promotion_seniority_signals","target_post_id","7","bigint","int8","","64","0","YES",
+"rp_promotion_seniority_signals","seniority_version_id","8","uuid","uuid","","","","NO",
+"rp_promotion_seniority_signals","merit_rank","9","integer","int4","","32","0","NO",
+"rp_promotion_seniority_signals","idempotency_key","10","character varying","varchar","100","","","NO",
+"rp_promotion_seniority_signals","event_type","11","character varying","varchar","50","","","NO","'PROMOTION_EFFECTIVE'::character varying"
+"rp_promotion_seniority_signals","effective_date","12","date","date","","","","NO",
+"rp_promotion_seniority_signals","signal_status","13","character varying","varchar","20","","","NO","'PENDING'::character varying"
+"rp_promotion_seniority_signals","payload_json","14","jsonb","jsonb","","","","NO","'{}'::jsonb"
+"rp_promotion_seniority_signals","emitted_at","15","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_promotion_seniority_signals","processed_at","16","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_seniority_signals","created_at","17","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_promotion_target_reservation","id","1","uuid","uuid","","","","NO","gen_random_uuid()"
+"rp_promotion_target_reservation","order_id","2","uuid","uuid","","","","NO",
+"rp_promotion_target_reservation","target_post_id","3","bigint","int8","","64","0","NO",
+"rp_promotion_target_reservation","reservation_status","4","character varying","varchar","20","","","NO","'ACTIVE'::character varying"
+"rp_promotion_target_reservation","effective_date","5","date","date","","","","NO",
+"rp_promotion_target_reservation","idempotency_key","6","character varying","varchar","120","","","NO",
+"rp_promotion_target_reservation","correlation_id","7","character varying","varchar","120","","","YES",
+"rp_promotion_target_reservation","detail_json","8","jsonb","jsonb","","","","NO","'{}'::jsonb"
+"rp_promotion_target_reservation","created_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"rp_promotion_target_reservation","created_by","10","character varying","varchar","100","","","NO",
+"rp_promotion_target_reservation","created_role","11","character varying","varchar","80","","","NO",
+"rp_promotion_target_reservation","consumed_at","12","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_target_reservation","consumed_by","13","character varying","varchar","100","","","YES",
+"rp_promotion_target_reservation","consumed_role","14","character varying","varchar","80","","","YES",
+"rp_promotion_target_reservation","released_at","15","timestamp with time zone","timestamptz","","","","YES",
+"rp_promotion_target_reservation","released_by","16","character varying","varchar","100","","","YES",
+"rp_promotion_target_reservation","released_role","17","character varying","varchar","80","","","YES",
+"rp_promotion_target_reservation","version","18","bigint","int8","","64","0","NO","0"
+"sanctioned_scale_group_allowed_combinations","id","1","bigint","int8","","64","0","NO","nextval('sanctioned_scale_group_allowed_combinations_id_seq'::regclass)"
+"sanctioned_scale_group_allowed_combinations","group_id","2","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_allowed_combinations","designation_id","3","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_allowed_combinations","grade_scale_id","4","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_as_of","id","1","bigint","int8","","64","0","NO","nextval('sanctioned_scale_group_as_of_id_seq'::regclass)"
+"sanctioned_scale_group_as_of","group_id","2","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_as_of","effective_start_date","3","date","date","","","","NO",
+"sanctioned_scale_group_as_of","effective_end_date","4","date","date","","","","YES",
+"sanctioned_scale_group_as_of","sanctioned_count","5","integer","int4","","32","0","NO",
+"sanctioned_scale_group_as_of","source_request_id","6","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_as_of","created_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"sanctioned_scale_group_grade_scales","id","1","bigint","int8","","64","0","NO","nextval('sanctioned_scale_group_grade_scales_id_seq'::regclass)"
+"sanctioned_scale_group_grade_scales","group_id","2","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_grade_scales","grade_scale_id","3","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_request_combinations","id","1","bigint","int8","","64","0","NO","nextval('sanctioned_scale_group_request_combinations_id_seq'::regclass)"
+"sanctioned_scale_group_request_combinations","request_id","2","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_request_combinations","designation_id","3","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_request_combinations","grade_scale_id","4","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_request_grade_scales","request_id","1","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_request_grade_scales","grade_scale_id","2","bigint","int8","","64","0","NO",
+"sanctioned_scale_group_requests","id","1","bigint","int8","","64","0","NO","nextval('sanctioned_scale_group_requests_id_seq'::regclass)"
+"sanctioned_scale_group_requests","request_number","2","character varying","varchar","30","","","NO",
+"sanctioned_scale_group_requests","request_type","3","character varying","varchar","20","","","NO",
+"sanctioned_scale_group_requests","target_group_id","4","bigint","int8","","64","0","YES",
+"sanctioned_scale_group_requests","proposed_group_code","5","character varying","varchar","30","","","YES",
+"sanctioned_scale_group_requests","proposed_title","6","character varying","varchar","200","","","YES",
+"sanctioned_scale_group_requests","proposed_cadre","7","character varying","varchar","20","","","YES",
+"sanctioned_scale_group_requests","proposed_department_id","8","bigint","int8","","64","0","YES",
+"sanctioned_scale_group_requests","proposed_ro_id","9","bigint","int8","","64","0","YES",
+"sanctioned_scale_group_requests","proposed_dpc_id","10","bigint","int8","","64","0","YES",
+"sanctioned_scale_group_requests","proposed_sanctioned_number","11","integer","int4","","32","0","YES",
+"sanctioned_scale_group_requests","proposed_effective_from","12","date","date","","","","YES",
+"sanctioned_scale_group_requests","proposed_source_reference","13","character varying","varchar","200","","","YES",
+"sanctioned_scale_group_requests","proposed_remarks","14","text","text","","","","YES",
+"sanctioned_scale_group_requests","status","15","character varying","varchar","12","","","NO","'SUBMITTED'::character varying"
+"sanctioned_scale_group_requests","submitted_by","16","character varying","varchar","100","","","YES",
+"sanctioned_scale_group_requests","submitted_at","17","timestamp with time zone","timestamptz","","","","YES",
+"sanctioned_scale_group_requests","reviewed_by","18","character varying","varchar","100","","","YES",
+"sanctioned_scale_group_requests","reviewed_at","19","timestamp with time zone","timestamptz","","","","YES",
+"sanctioned_scale_group_requests","review_remarks","20","text","text","","","","YES",
+"sanctioned_scale_group_requests","version","21","bigint","int8","","64","0","NO","0"
+"sanctioned_scale_group_requests","created_at","22","timestamp with time zone","timestamptz","","","","NO","now()"
+"sanctioned_scale_group_requests","updated_at","23","timestamp with time zone","timestamptz","","","","NO","now()"
+"sanctioned_scale_groups","id","1","bigint","int8","","64","0","NO","nextval('sanctioned_scale_groups_id_seq'::regclass)"
+"sanctioned_scale_groups","group_code","2","character varying","varchar","30","","","NO",
+"sanctioned_scale_groups","title","3","character varying","varchar","200","","","NO",
+"sanctioned_scale_groups","cadre","4","character varying","varchar","20","","","NO",
+"sanctioned_scale_groups","department_id","5","bigint","int8","","64","0","YES",
+"sanctioned_scale_groups","ro_id","6","bigint","int8","","64","0","YES",
+"sanctioned_scale_groups","dpc_id","7","bigint","int8","","64","0","YES",
+"sanctioned_scale_groups","sanctioned_number","8","integer","int4","","32","0","NO",
+"sanctioned_scale_groups","effective_from","9","date","date","","","","NO",
+"sanctioned_scale_groups","source_reference","10","character varying","varchar","200","","","NO",
+"sanctioned_scale_groups","remarks","11","text","text","","","","YES",
+"sanctioned_scale_groups","status","12","character varying","varchar","10","","","NO","'ACTIVE'::character varying"
+"sanctioned_scale_groups","version","13","bigint","int8","","64","0","NO","0"
+"sanctioned_scale_groups","created_at","14","timestamp with time zone","timestamptz","","","","NO","now()"
+"sanctioned_scale_groups","updated_at","15","timestamp with time zone","timestamptz","","","","NO","now()"
+"sanctioned_scale_groups","deleted_at","16","timestamp with time zone","timestamptz","","","","YES",
+"seniority_draft_entries","id","1","bigint","int8","","64","0","NO","nextval('seniority_draft_entries_id_seq'::regclass)"
+"seniority_draft_entries","register_id","2","bigint","int8","","64","0","NO",
+"seniority_draft_entries","employee_id","3","bigint","int8","","64","0","NO",
+"seniority_draft_entries","seniority_rank","4","integer","int4","","32","0","NO",
+"seniority_draft_entries","appointment_type","5","character varying","varchar","30","","","NO",
+"seniority_draft_entries","regular_appointment_date","6","date","date","","","","NO",
+"seniority_draft_entries","selection_order_reference","7","character varying","varchar","300","","","YES",
+"seniority_draft_entries","select_list_reference","8","character varying","varchar","300","","","YES",
+"seniority_draft_entries","feeder_seniority_rank","9","integer","int4","","32","0","YES",
+"seniority_draft_entries","eligibility_status","10","character varying","varchar","20","","","NO","'ELIGIBLE'::character varying"
+"seniority_draft_entries","exclusion_reason","11","character varying","varchar","200","","","YES",
+"seniority_draft_entries","remarks","12","text","text","","","","YES",
+"seniority_draft_entries","created_by","13","character varying","varchar","100","","","NO",
+"seniority_draft_entries","updated_by","14","character varying","varchar","100","","","YES",
+"seniority_draft_entries","created_at","15","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_draft_entries","updated_at","16","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_register_audit","id","1","bigint","int8","","64","0","NO","nextval('seniority_register_audit_id_seq'::regclass)"
+"seniority_register_audit","register_id","2","bigint","int8","","64","0","NO",
+"seniority_register_audit","version_id","3","uuid","uuid","","","","YES",
+"seniority_register_audit","action","4","character varying","varchar","60","","","NO",
+"seniority_register_audit","actor","5","character varying","varchar","100","","","NO",
+"seniority_register_audit","actor_role","6","character varying","varchar","80","","","NO",
+"seniority_register_audit","occurred_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_register_audit","before_snapshot","8","text","text","","","","NO","'{}'::text"
+"seniority_register_audit","after_snapshot","9","text","text","","","","NO","'{}'::text"
+"seniority_register_audit","remarks","10","text","text","","","","YES",
+"seniority_register_audit","order_reference","11","character varying","varchar","300","","","YES",
+"seniority_register_extensions","id","1","bigint","int8","","64","0","NO","nextval('seniority_register_extensions_id_seq'::regclass)"
+"seniority_register_extensions","register_id","2","bigint","int8","","64","0","NO",
+"seniority_register_extensions","old_deadline","3","timestamp with time zone","timestamptz","","","","NO",
+"seniority_register_extensions","new_deadline","4","timestamp with time zone","timestamptz","","","","NO",
+"seniority_register_extensions","authorized_by","5","character varying","varchar","100","","","NO",
+"seniority_register_extensions","authorized_by_role","6","character varying","varchar","80","","","NO",
+"seniority_register_extensions","authorized_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_register_extensions","reason","8","text","text","","","","NO",
+"seniority_register_extensions","order_reference","9","character varying","varchar","300","","","YES",
+"seniority_register_extensions","created_at","10","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_register_versions","id","1","uuid","uuid","","","","NO","gen_random_uuid()"
+"seniority_register_versions","register_id","2","bigint","int8","","64","0","NO",
+"seniority_register_versions","version_type","3","character varying","varchar","20","","","NO",
+"seniority_register_versions","version_number","4","integer","int4","","32","0","NO",
+"seniority_register_versions","order_reference","5","character varying","varchar","300","","","YES",
+"seniority_register_versions","predecessor_id","6","uuid","uuid","","","","YES",
+"seniority_register_versions","published_by","7","character varying","varchar","100","","","NO",
+"seniority_register_versions","published_by_role","8","character varying","varchar","80","","","NO",
+"seniority_register_versions","published_at","9","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_register_versions","snapshot_hash","10","character varying","varchar","128","","","YES",
+"seniority_register_versions","created_at","11","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_registers","id","1","bigint","int8","","64","0","NO","nextval('seniority_registers_id_seq'::regclass)"
+"seniority_registers","unit_code","2","character varying","varchar","60","","","NO",
+"seniority_registers","cadre_code","3","character varying","varchar","50","","","NO",
+"seniority_registers","grade_code","4","character varying","varchar","50","","","YES",
+"seniority_registers","description","5","character varying","varchar","300","","","NO",
+"seniority_registers","separation_rule_reference","6","character varying","varchar","300","","","YES",
+"seniority_registers","representation_period_days","7","integer","int4","","32","0","YES",
+"seniority_registers","extension_authority_role","8","character varying","varchar","80","","","YES",
+"seniority_registers","status","9","character varying","varchar","40","","","NO","'DRAFT'::character varying"
+"seniority_registers","representation_deadline","10","timestamp with time zone","timestamptz","","","","YES",
+"seniority_registers","provisional_version_id","11","uuid","uuid","","","","YES",
+"seniority_registers","final_version_id","12","uuid","uuid","","","","YES",
+"seniority_registers","prepared_by","13","character varying","varchar","100","","","YES",
+"seniority_registers","prepared_by_role","14","character varying","varchar","80","","","YES",
+"seniority_registers","provisional_published_by","15","character varying","varchar","100","","","YES",
+"seniority_registers","provisional_published_by_role","16","character varying","varchar","80","","","YES",
+"seniority_registers","provisional_published_at","17","timestamp with time zone","timestamptz","","","","YES",
+"seniority_registers","approved_by","18","character varying","varchar","100","","","YES",
+"seniority_registers","approved_by_role","19","character varying","varchar","80","","","YES",
+"seniority_registers","approved_at","20","timestamp with time zone","timestamptz","","","","YES",
+"seniority_registers","final_published_by","21","character varying","varchar","100","","","YES",
+"seniority_registers","final_published_by_role","22","character varying","varchar","80","","","YES",
+"seniority_registers","final_published_at","23","timestamp with time zone","timestamptz","","","","YES",
+"seniority_registers","created_by","24","character varying","varchar","100","","","NO",
+"seniority_registers","created_at","25","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_registers","updated_at","26","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_registers","version","27","bigint","int8","","64","0","NO","0"
+"seniority_representations","id","1","bigint","int8","","64","0","NO","nextval('seniority_representations_id_seq'::regclass)"
+"seniority_representations","version_id","2","uuid","uuid","","","","NO",
+"seniority_representations","version_entry_id","3","bigint","int8","","64","0","NO",
+"seniority_representations","employee_id","4","bigint","int8","","64","0","NO",
+"seniority_representations","claim","5","text","text","","","","NO",
+"seniority_representations","status","6","character varying","varchar","20","","","NO","'SUBMITTED'::character varying"
+"seniority_representations","decided_by","7","character varying","varchar","100","","","YES",
+"seniority_representations","decided_by_role","8","character varying","varchar","80","","","YES",
+"seniority_representations","decided_at","9","timestamp with time zone","timestamptz","","","","YES",
+"seniority_representations","decision_remarks","10","text","text","","","","YES",
+"seniority_representations","corrected_entry_json","11","jsonb","jsonb","","","","YES",
+"seniority_representations","submitted_at","12","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_representations","created_at","13","timestamp with time zone","timestamptz","","","","NO","now()"
+"seniority_version_entries","id","1","bigint","int8","","64","0","NO","nextval('seniority_version_entries_id_seq'::regclass)"
+"seniority_version_entries","version_id","2","uuid","uuid","","","","NO",
+"seniority_version_entries","employee_id","3","bigint","int8","","64","0","NO",
+"seniority_version_entries","seniority_rank","4","integer","int4","","32","0","NO",
+"seniority_version_entries","appointment_type","5","character varying","varchar","30","","","NO",
+"seniority_version_entries","regular_appointment_date","6","date","date","","","","NO",
+"seniority_version_entries","selection_order_reference","7","character varying","varchar","300","","","YES",
+"seniority_version_entries","select_list_reference","8","character varying","varchar","300","","","YES",
+"seniority_version_entries","feeder_seniority_rank","9","integer","int4","","32","0","YES",
+"seniority_version_entries","eligibility_status","10","character varying","varchar","20","","","NO","'ELIGIBLE'::character varying"
+"seniority_version_entries","exclusion_reason","11","character varying","varchar","200","","","YES",
+"seniority_version_entries","remarks","12","text","text","","","","YES",
+"seniority_version_entries","snapshot_json","13","jsonb","jsonb","","","","NO","'{}'::jsonb"
+"seniority_version_entries","created_at","14","timestamp with time zone","timestamptz","","","","NO","now()"
+"user_role_assignments","id","1","bigint","int8","","64","0","NO","nextval('user_role_assignments_id_seq'::regclass)"
+"user_role_assignments","user_id","2","bigint","int8","","64","0","NO",
+"user_role_assignments","role_code","3","character varying","varchar","40","","","NO",
+"user_role_assignments","scope_type","4","character varying","varchar","20","","","NO",
+"user_role_assignments","scope_value","5","bigint","int8","","64","0","YES",
+"user_role_assignments","assigned_by","6","bigint","int8","","64","0","YES",
+"user_role_assignments","assigned_at","7","timestamp with time zone","timestamptz","","","","NO","now()"
+"user_role_assignments","revoked_by","8","bigint","int8","","64","0","YES",
+"user_role_assignments","revoked_at","9","timestamp with time zone","timestamptz","","","","YES",
+"user_role_assignments","reason","10","character varying","varchar","500","","","YES",
+"workforce_planning_exception_audit","id","1","bigint","int8","","64","0","NO","nextval('workforce_planning_exception_audit_id_seq'::regclass)"
+"workforce_planning_exception_audit","exception_id","2","bigint","int8","","64","0","NO",
+"workforce_planning_exception_audit","action","3","character varying","varchar","30","","","NO",
+"workforce_planning_exception_audit","actor","4","character varying","varchar","100","","","NO",
+"workforce_planning_exception_audit","actor_role","5","character varying","varchar","100","","","NO",
+"workforce_planning_exception_audit","occurred_at","6","timestamp with time zone","timestamptz","","","","NO","now()"
+"workforce_planning_exception_audit","before_snapshot","7","text","text","","","","NO",
+"workforce_planning_exception_audit","after_snapshot","8","text","text","","","","NO",
+"workforce_planning_exceptions","id","1","bigint","int8","","64","0","NO","nextval('workforce_planning_exceptions_id_seq'::regclass)"
+"workforce_planning_exceptions","reference","2","character varying","varchar","40","","","NO",
+"workforce_planning_exceptions","finding_reference","3","character varying","varchar","200","","","NO",
+"workforce_planning_exceptions","reason","4","character varying","varchar","1000","","","NO",
+"workforce_planning_exceptions","evidence_reference","5","character varying","varchar","500","","","NO",
+"workforce_planning_exceptions","status","6","character varying","varchar","20","","","NO","'DRAFT'::character varying"
+"workforce_planning_exceptions","created_by","7","character varying","varchar","100","","","NO",
+"workforce_planning_exceptions","submitted_by","8","character varying","varchar","100","","","YES",
+"workforce_planning_exceptions","decided_by","9","character varying","varchar","100","","","YES",
+"workforce_planning_exceptions","decision_remarks","10","character varying","varchar","1000","","","YES",
+"workforce_planning_exceptions","created_at","11","timestamp with time zone","timestamptz","","","","NO","now()"
+"workforce_planning_exceptions","updated_at","12","timestamp with time zone","timestamptz","","","","NO","now()"
+"workforce_planning_exceptions","version","13","bigint","int8","","64","0","NO","0"
+"workforce_separation_audit","id","1","bigint","int8","","64","0","NO","nextval('workforce_separation_audit_id_seq'::regclass)"
+"workforce_separation_audit","separation_request_id","2","bigint","int8","","64","0","NO",
+"workforce_separation_audit","action","3","character varying","varchar","30","","","NO",
+"workforce_separation_audit","actor","4","character varying","varchar","100","","","NO",
+"workforce_separation_audit","actor_role","5","character varying","varchar","100","","","NO","'DB_RESOLVED'::character varying"
+"workforce_separation_audit","occurred_at","6","timestamp with time zone","timestamptz","","","","NO","now()"
+"workforce_separation_audit","reason","7","character varying","varchar","30","","","NO",
+"workforce_separation_audit","effective_date","8","date","date","","","","NO",
+"workforce_separation_audit","evidence_reference","9","character varying","varchar","500","","","NO",
+"workforce_separation_audit","correlation_key","10","character varying","varchar","100","","","NO",
+"workforce_separation_audit","employee_id","11","bigint","int8","","64","0","NO",
+"workforce_separation_audit","post_id","12","bigint","int8","","64","0","NO",
+"workforce_separation_audit","before_snapshot","13","text","text","","","","YES",
+"workforce_separation_audit","after_snapshot","14","text","text","","","","YES",
+"workforce_separation_requests","id","1","bigint","int8","","64","0","NO","nextval('workforce_separation_requests_id_seq'::regclass)"
+"workforce_separation_requests","request_number","2","character varying","varchar","40","","","NO",
+"workforce_separation_requests","employee_id","3","bigint","int8","","64","0","NO",
+"workforce_separation_requests","substantive_post_id","4","bigint","int8","","64","0","NO",
+"workforce_separation_requests","reason","5","character varying","varchar","30","","","NO",
+"workforce_separation_requests","effective_date","6","date","date","","","","NO",
+"workforce_separation_requests","evidence_reference","7","character varying","varchar","500","","","NO",
+"workforce_separation_requests","status","8","character varying","varchar","20","","","NO","'DRAFT'::character varying"
+"workforce_separation_requests","submitted_by","9","character varying","varchar","100","","","YES",
+"workforce_separation_requests","approved_by","10","character varying","varchar","100","","","YES",
+"workforce_separation_requests","movement_request_id","11","bigint","int8","","64","0","YES",
+"workforce_separation_requests","correlation_key","12","character varying","varchar","100","","","NO",
+"workforce_separation_requests","version","13","bigint","int8","","64","0","NO","0"
+"workforce_separation_requests","created_at","14","timestamp with time zone","timestamptz","","","","NO","now()"
+"workforce_separation_requests","updated_at","15","timestamp with time zone","timestamptz","","","","NO","now()"

@@ -21,7 +21,13 @@ public record ServiceBookEventResponse(
         BigDecimal grossAmount,
         String eventDescription,
         String remarks,
-        boolean isMigrated
+        boolean isMigrated,
+        /** Leave/financial source trace (V109) - present only on Leave-linked entries (in-service encashment, terminal settlement, arrears): source type/id, the statutory ledger entry (never set on an arrear), the payable and the revision. */
+        String leaveSourceType,
+        Long leaveSourceId,
+        Long leaveLedgerEntryId,
+        Long leaveFinancialEventId,
+        Long leaveRevisionId
 ) {
     public static ServiceBookEventResponse from(EmployeeServiceBook event) {
         return new ServiceBookEventResponse(
@@ -39,7 +45,12 @@ public record ServiceBookEventResponse(
                 event.getGrossAmount(),
                 event.getEventDescription(),
                 event.getRemarks(),
-                event.isMigrated()
+                event.isMigrated(),
+                event.getLeaveSourceType(),
+                event.getLeaveSourceId(),
+                event.getLeaveLedgerEntryId(),
+                event.getLeaveFinancialEventId(),
+                event.getLeaveRevisionId()
         );
     }
 }

@@ -12,4 +12,7 @@ public interface EmployeeQuarterAllotmentRepository extends JpaRepository<Employ
 
     /** Returns 0 or more - the service treats any non-empty result as "already occupied" (uniqueness is enforced there, not by a DB constraint). */
     List<EmployeeQuarterAllotment> findByEmployee_IdAndStatus(Long employeeId, QuarterAllotmentStatus status);
+
+    /** PayrollReadinessService's cross-employee count of currently occupied allotments (license fee/water/electric recoveries this cycle). */
+    List<EmployeeQuarterAllotment> findByStatus(QuarterAllotmentStatus status);
 }

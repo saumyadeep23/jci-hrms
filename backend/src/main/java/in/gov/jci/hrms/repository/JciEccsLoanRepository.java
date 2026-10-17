@@ -35,6 +35,11 @@ public interface JciEccsLoanRepository extends JpaRepository<JciEccsLoan, Long> 
     Optional<JciEccsLoan> findFirstByMember_IdAndLoanProduct_ProductCodeAndStatusOrderByCreatedAtDesc(
             Long memberId, JciEccsLoanProductCode productCode, JciEccsLoanStatus status);
 
+    /** The loan-creation guard: a member may hold one active loan of each product, but never two active
+     * Term loans or two active Emergency loans at the same time. */
+    boolean existsByMember_IdAndLoanProduct_ProductCodeAndStatus(Long memberId, JciEccsLoanProductCode productCode,
+                                                                   JciEccsLoanStatus status);
+
     /** Pessimistic row lock ("SELECT ... FOR UPDATE") taken before debit-confirmation/restructure/top-up
      * reads-and-mutates a loan's outstanding balance, mirroring CpfLoanApplicationRepository.findByIdForUpdate. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

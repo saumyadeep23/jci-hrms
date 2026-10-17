@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../../api/client'
 import { Badge, ErrorState, LoadingState, PageHeader, PrimaryButton, SecondaryButton } from '../../../components/common/ui'
 import { describeApiError } from '../../../lib/apiError'
-import type { JciEccsMigrationStatusResponse, JciEccsStagingMemberRequest } from '../../../types/api'
+import type { JciEccsLegacyLoanImportResponse, JciEccsMigrationStatusResponse, JciEccsStagingMemberRequest } from '../../../types/api'
 
 const emptyRow: JciEccsStagingMemberRequest = {
   employeeCode: '',
@@ -24,6 +24,7 @@ const emptyRow: JciEccsStagingMemberRequest = {
 export function MemberStagingPage() {
   const queryClient = useQueryClient()
   const [row, setRow] = useState<JciEccsStagingMemberRequest>(emptyRow)
+  const [loanWorkbook, setLoanWorkbook] = useState<File | null>(null)
 
   const statusQuery = useQuery({
     queryKey: ['jcieccs-migration-status'],
@@ -41,6 +42,16 @@ export function MemberStagingPage() {
   const promoteMutation = useMutation({
     mutationFn: async () => apiClient.post('/jcieccs/migration/validate-and-promote'),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['jcieccs-migration-status'] }),
+  })
+
+  const loanImportMutation = useMutation({
+    mutationFn: async (): Promise<JciEccsLegacyLoanImportResponse> => {
+      if (!loanWorkbook) throw new Error('Select the legacy loan workbook first.')
+      const form = new FormData()
+      form.append('file', loanWorkbook)
+      return (await apiClient.post('/jcieccs/migration/import/loans', form)).data
+    },
+    onSuccess: () => setLoanWorkbook(null),
   })
 
   const status = statusQuery.data
@@ -129,6 +140,24 @@ export function MemberStagingPage() {
 
         {stageMutation.isError && <ErrorState message={describeApiError(stageMutation.error, 'Could not stage this row.')} />}
         {promoteMutation.isError && <ErrorState message={describeApiError(promoteMutation.error, 'Could not run validate-and-promote.')} />}
+      </div>
+
+      <div className="rounded-md border border-slate-200 bg-white p-4">
+        <p className="text-sm font-medium text-slate-700">Import legacy loans and recoveries</p>
+        <p className="mt-1 text-xs text-slate-500">Upload the approved LOAN_DETAILS.xlsx file. It imports the loan register, EMI schedule, and month-end payroll recovery ledger. Re-uploading the same file will skip loans already imported.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <input type="file" accept=".xlsx" onChange={(event) => setLoanWorkbook(event.target.files?.[0] ?? null)} className="text-sm" />
+          <PrimaryButton disabled={!loanWorkbook || loanImportMutation.isPending} onClick={() => loanImportMutation.mutate()}>
+            {loanImportMutation.isPending ? 'Importing...' : 'Import Legacy Loans'}
+          </PrimaryButton>
+        </div>
+        {loanImportMutation.isError && <ErrorState message={describeApiError(loanImportMutation.error, 'Could not import this loan workbook.')} />}
+        {loanImportMutation.data && (
+          <div className="mt-3 space-y-1 text-sm text-slate-700">
+            <p>Imported {loanImportMutation.data.importedLoans} loans and {loanImportMutation.data.importedRepayments} recovery entries. Skipped {loanImportMutation.data.skippedExistingLoans} existing loans.</p>
+            {loanImportMutation.data.warnings.map((warning) => <p key={warning} className="text-amber-700">{warning}</p>)}
+          </div>
+        )}
       </div>
 
       <div>

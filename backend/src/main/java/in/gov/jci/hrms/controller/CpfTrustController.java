@@ -34,7 +34,6 @@ import java.util.List;
 /** CPF Trust member passbook + incoming (transfer-in) fund workflow + annual interest declaration - same authorization convention as PfLedgerController (the existing CPF withdrawal/loan endpoint). */
 @RestController
 @RequestMapping("/api/v1/payroll/trust")
-@PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN')")
 public class CpfTrustController {
 
     private final IncomingFundTransferService incomingFundTransferService;
@@ -58,11 +57,13 @@ public class CpfTrustController {
      * FY - see CpfTrustPassbookService.
      */
     @GetMapping("/cpf/passbook/{employeeId}")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfPassbookResponseDto passbook(@PathVariable Long employeeId, @RequestParam String finYear) {
         return cpfTrustPassbookService.getPassbook(employeeId, finYear);
     }
 
     @PostMapping("/incoming-transfers")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_PREPARE')")
     public ResponseEntity<IncomingFundTransferResponse> initiateTransfer(@Valid @RequestBody IncomingFundTransferRequest request,
                                                                            Authentication authentication) {
         Long loggedInUserId = in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication);
@@ -73,26 +74,31 @@ public class CpfTrustController {
     }
 
     @GetMapping("/incoming-transfers/pending")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<IncomingFundTransferResponse> pendingTransfers() {
         return incomingFundTransferService.findPending();
     }
 
     @PutMapping("/incoming-transfers/{id}/credit-ledger")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_DISBURSE')")
     public IncomingFundTransferResponse creditLedger(@PathVariable Long id, @Valid @RequestBody CreditLedgerRequest request) {
         return incomingFundTransferService.verifyAndCreditTrustLedger(id, request);
     }
 
     @GetMapping("/incoming-transfers/all")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public Page<IncomingFundTransferResponse> allTransfers(@RequestParam(required = false) IncomingTransferStatus status, Pageable pageable) {
         return incomingFundTransferService.findAll(status, pageable);
     }
 
     @PutMapping("/incoming-transfers/{id}/reject")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_REJECT')")
     public IncomingFundTransferResponse rejectTransfer(@PathVariable Long id, @Valid @RequestBody RejectRemarksRequest request) {
         return incomingFundTransferService.reject(id, request.remarks());
     }
 
     @PostMapping("/settlements/crystallize-interest")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_INTEREST_POST')")
     public CpfTrustLedgerEntryResponse crystallizeInterimInterest(@Valid @RequestBody CrystallizeInterimInterestRequest request,
                                                                     Authentication authentication) {
         Long officerId = in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication);

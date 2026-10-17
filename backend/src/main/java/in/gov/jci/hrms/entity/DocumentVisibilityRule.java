@@ -1,0 +1,7 @@
+package in.gov.jci.hrms.entity;
+import jakarta.persistence.*;
+@Entity @Table(name="document_visibility_rules",uniqueConstraints=@UniqueConstraint(columnNames={"document_type_id","actor_class"})) public class DocumentVisibilityRule {
+ @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id; @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="document_type_id",nullable=false) private DocumentType documentType; @Enumerated(EnumType.STRING) @Column(name="actor_class",nullable=false) private DocumentActorClass actorClass; @Column(name="metadata_view",nullable=false) private boolean metadataView; @Column(nullable=false) private boolean preview; @Column(nullable=false) private boolean download; @Version private Long version;
+ protected DocumentVisibilityRule(){} public DocumentVisibilityRule(DocumentType t,DocumentActorClass a,boolean m,boolean p,boolean d){documentType=t;actorClass=a;metadataView=m;preview=p;download=d;} public Long getId(){return id;} public DocumentType getDocumentType(){return documentType;} public DocumentActorClass getActorClass(){return actorClass;} public boolean isMetadataView(){return metadataView;} public boolean isPreview(){return preview;} public boolean isDownload(){return download;} public Long getVersion(){return version;}
+ public void configure(boolean metadata,boolean preview,boolean download){metadataView=metadata;this.preview=preview;this.download=download;}
+}

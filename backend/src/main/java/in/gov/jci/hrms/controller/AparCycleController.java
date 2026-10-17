@@ -19,7 +19,7 @@ import java.net.URI;
 
 @RestController
 @RequestMapping("/api/apar/cycles")
-@PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
 public class AparCycleController {
 
     private final AparCycleService aparCycleService;

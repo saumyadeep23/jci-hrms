@@ -48,9 +48,7 @@ class AttendanceRegularizationServiceTest {
     @Mock
     private DailyAttendanceRepository dailyAttendanceRepository;
     @Mock
-    private LeaveBalanceRepository leaveBalanceRepository;
-    @Mock
-    private LeaveLedgerEntryRepository leaveLedgerEntryRepository;
+    private LatePenaltyReversalService latePenaltyReversalService;
     @Mock
     private EmployeeRepository employeeRepository;
     @Mock
@@ -58,12 +56,14 @@ class AttendanceRegularizationServiceTest {
 
     private AttendanceRegularizationService service;
     private Employee employee;
+    private Employee approver;
     private DailyAttendance dailyAttendance;
 
     @BeforeEach
     void setUp() {
         service = new AttendanceRegularizationService(regularizationRepository, dailyAttendanceRepository,
-                leaveBalanceRepository, leaveLedgerEntryRepository, employeeRepository, supervisorResolutionService);
+                employeeRepository, supervisorResolutionService, latePenaltyReversalService,
+                org.mockito.Mockito.mock(AttendanceRecomputeService.class), org.mockito.Mockito.mock(AttendanceAuditService.class));
 
         Department department = new Department("ENG", "Engineering");
         ReflectionTestUtils.setField(department, "id", 10L);
@@ -72,6 +72,8 @@ class AttendanceRegularizationServiceTest {
         employee = new Employee("EMP-001", "Asha", "Rao", "asha.rao@example.com",
                 LocalDate.of(2020, 1, 1), department, designation);
         ReflectionTestUtils.setField(employee, "id", 1L);
+        approver = new Employee("EMP-APR", "Head", "Officer", "apr@example.com", LocalDate.of(2015, 1, 1), department, designation);
+        ReflectionTestUtils.setField(approver, "id", 2L);
 
         dailyAttendance = new DailyAttendance(employee, LocalDate.of(2026, 3, 10), AttendanceStatus.PRESENT);
         ReflectionTestUtils.setField(dailyAttendance, "id", 7L);
@@ -83,15 +85,13 @@ class AttendanceRegularizationServiceTest {
         lenient().when(supervisorResolutionService.resolveSupervisor(1L)).thenReturn(Optional.empty());
         lenient().when(regularizationRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(dailyAttendanceRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        lenient().when(leaveLedgerEntryRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        lenient().when(leaveBalanceRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
     @Test
     void submit_forIneligibleDay_throws() {
         dailyAttendance.applyDetail(AttendanceDetailStatus.PRESENT, null, null, null);
         AttendanceRegularizationRequest request = new AttendanceRegularizationRequest(1L, LocalDate.of(2026, 3, 10),
-                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now());
+                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now().plusSeconds(3600));
 
         assertThatThrownBy(() -> service.submit(request, 1L, false)).isInstanceOf(BusinessRuleViolationException.class);
     }
@@ -103,26 +103,46 @@ class AttendanceRegularizationServiceTest {
                 LocalDate.of(2026, 3, 10), dailyAttendance, RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch",
                 Instant.parse("2026-03-10T04:15:00Z"), Instant.parse("2026-03-10T12:45:00Z"));
         ReflectionTestUtils.setField(application, "id", 3L);
-        application.setDesignatedApprover(employee);
+        application.setDesignatedApprover(approver);
         when(regularizationRepository.findById(3L)).thenReturn(Optional.of(application));
 
         LeaveType cl = new LeaveType("CL", "Casual Leave", new BigDecimal("8.0"), false, true);
         ReflectionTestUtils.setField(cl, "id", 50L);
-        LeaveBalance clBalance = new LeaveBalance(employee, cl, 2026, new BigDecimal("8.0"));
-        clBalance.setUsedDays(new BigDecimal("0.5"));
         LeaveLedgerEntry originalDebit = new LeaveLedgerEntry(employee, cl, LocalDate.of(2026, 3, 10),
                 new BigDecimal("-0.5"), "Auto-debited", LeaveLedgerSource.AUTO_LATE_DEDUCTION);
+        ReflectionTestUtils.setField(originalDebit, "id", 900L);
+        when(latePenaltyReversalService.originalDebitFor(7L)).thenReturn(originalDebit);
+        when(latePenaltyReversalService.isReversed(900L)).thenReturn(false);
 
-        when(leaveLedgerEntryRepository.findByRelatedDailyAttendanceId(7L)).thenReturn(Optional.of(originalDebit));
-        when(leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(1L, 50L, 2026)).thenReturn(Optional.of(clBalance));
-
-        AttendanceRegularizationResponse response = service.approve(3L, new RegularizationDecisionRequest(true, "Approved by HoD"), 1L);
+        AttendanceRegularizationResponse response = service.approve(3L, new RegularizationDecisionRequest(true, "Approved by HoD"), 2L);
 
         assertThat(response.approvalStatus()).isEqualTo(ApprovalStatus.APPROVED);
         assertThat(dailyAttendance.getDetailStatus()).isEqualTo(AttendanceDetailStatus.PRESENT);
         assertThat(dailyAttendance.isRegularized()).isTrue();
         assertThat(dailyAttendance.isAutoPenaltyDebited()).isFalse();
-        assertThat(clBalance.getUsedDays()).isEqualByComparingTo("0.0");
+        org.mockito.Mockito.verify(latePenaltyReversalService).reverse(900L, LatePenaltyReversalService.Origin.REGULARIZATION, approver, approver, null,
+                "Attendance regularization application 3 approved for 2026-03-10");
+    }
+
+    @Test
+    void approve_whenThePenaltyFellToLwp_failsSafelyWithPayrollCorrectionRequired_andNeverLedgerRefunds() {
+        dailyAttendance.setAutoPenaltyDebited(true);
+        AttendanceRegularizationApplication application = new AttendanceRegularizationApplication(employee, LocalDate.of(2026, 3, 10), dailyAttendance,
+                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.parse("2026-03-10T04:15:00Z"), Instant.parse("2026-03-10T12:45:00Z"));
+        ReflectionTestUtils.setField(application, "id", 21L);
+        application.setDesignatedApprover(approver);
+        when(regularizationRepository.findById(21L)).thenReturn(Optional.of(application));
+        LeaveType lwp = new LeaveType("LWP", "Leave Without Pay", new BigDecimal("0"), false, true);
+        LeaveLedgerEntry lwpDebit = new LeaveLedgerEntry(employee, lwp, LocalDate.of(2026, 3, 10), new BigDecimal("-0.5"), "LWP", LeaveLedgerSource.AUTO_LATE_DEDUCTION);
+        ReflectionTestUtils.setField(lwpDebit, "id", 901L);
+        when(latePenaltyReversalService.originalDebitFor(7L)).thenReturn(lwpDebit);
+        when(latePenaltyReversalService.isReversed(901L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.approve(21L, new RegularizationDecisionRequest(true, "Approved"), 2L))
+                .isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("PAYROLL_CORRECTION_REQUIRED");
+
+        assertThat(application.getApprovalStatus()).isEqualTo(ApprovalStatus.PENDING);
+        org.mockito.Mockito.verify(latePenaltyReversalService, org.mockito.Mockito.never()).reverse(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -131,24 +151,36 @@ class AttendanceRegularizationServiceTest {
                 LocalDate.of(2026, 3, 10), dailyAttendance, RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch",
                 Instant.parse("2026-03-10T04:15:00Z"), Instant.parse("2026-03-10T12:45:00Z"));
         ReflectionTestUtils.setField(application, "id", 4L);
-        application.setDesignatedApprover(employee);
+        application.setDesignatedApprover(approver);
         when(regularizationRepository.findById(4L)).thenReturn(Optional.of(application));
 
-        service.approve(4L, new RegularizationDecisionRequest(true, "Approved"), 1L);
+        service.approve(4L, new RegularizationDecisionRequest(true, "Approved"), 2L);
 
-        org.mockito.Mockito.verifyNoInteractions(leaveLedgerEntryRepository);
+        org.mockito.Mockito.verifyNoInteractions(latePenaltyReversalService);
+    }
+
+    @Test
+    void approve_bySelf_isForbidden_evenWhenTheEmployeeIsTheirOwnDesignatedApprover() {
+        AttendanceRegularizationApplication application = new AttendanceRegularizationApplication(employee,
+                LocalDate.of(2026, 3, 10), dailyAttendance, RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now().plusSeconds(3600));
+        ReflectionTestUtils.setField(application, "id", 11L);
+        application.setDesignatedApprover(employee);
+        when(regularizationRepository.findById(11L)).thenReturn(Optional.of(application));
+
+        assertThatThrownBy(() -> service.approve(11L, new RegularizationDecisionRequest(true, "self"), 1L)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        org.mockito.Mockito.verifyNoInteractions(latePenaltyReversalService);
     }
 
     @Test
     void approve_rejected_leavesDailyAttendanceUnchanged() {
         AttendanceRegularizationApplication application = new AttendanceRegularizationApplication(employee,
                 LocalDate.of(2026, 3, 10), dailyAttendance, RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch",
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now().plusSeconds(3600));
         ReflectionTestUtils.setField(application, "id", 6L);
-        application.setDesignatedApprover(employee);
+        application.setDesignatedApprover(approver);
         when(regularizationRepository.findById(6L)).thenReturn(Optional.of(application));
 
-        service.approve(6L, new RegularizationDecisionRequest(false, "Insufficient justification"), 1L);
+        service.approve(6L, new RegularizationDecisionRequest(false, "Insufficient justification"), 2L);
 
         assertThat(dailyAttendance.getDetailStatus()).isEqualTo(AttendanceDetailStatus.UNAUTHORIZED_LATE);
         assertThat(dailyAttendance.isRegularized()).isFalse();
@@ -161,7 +193,7 @@ class AttendanceRegularizationServiceTest {
         when(regularizationRepository.existsByEmployeeIdAndAttendanceDateAndApprovalStatus(
                 1L, LocalDate.of(2026, 3, 10), ApprovalStatus.PENDING)).thenReturn(true);
         AttendanceRegularizationRequest request = new AttendanceRegularizationRequest(1L, LocalDate.of(2026, 3, 10),
-                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now());
+                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now().plusSeconds(3600));
 
         assertThatThrownBy(() -> service.submit(request, 1L, false))
                 .isInstanceOf(in.gov.jci.hrms.exception.DuplicatePendingRegularizationException.class);
@@ -174,7 +206,7 @@ class AttendanceRegularizationServiceTest {
         when(regularizationRepository.existsByEmployeeIdAndAttendanceDateAndApprovalStatus(
                 1L, LocalDate.of(2026, 3, 10), ApprovalStatus.PENDING)).thenReturn(false);
         AttendanceRegularizationRequest request = new AttendanceRegularizationRequest(1L, LocalDate.of(2026, 3, 10),
-                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now());
+                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now().plusSeconds(3600));
 
         AttendanceRegularizationResponse response = service.submit(request, 1L, false);
 
@@ -186,7 +218,7 @@ class AttendanceRegularizationServiceTest {
     @Test
     void submit_forAnotherEmployee_whenOnBehalfOfOthersNotPermitted_throwsAccessDenied() {
         AttendanceRegularizationRequest request = new AttendanceRegularizationRequest(1L, LocalDate.of(2026, 3, 10),
-                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now());
+                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now().plusSeconds(3600));
 
         assertThatThrownBy(() -> service.submit(request, 99L, false))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
@@ -199,7 +231,7 @@ class AttendanceRegularizationServiceTest {
         when(regularizationRepository.existsByEmployeeIdAndAttendanceDateAndApprovalStatus(
                 1L, LocalDate.of(2026, 3, 10), ApprovalStatus.PENDING)).thenReturn(false);
         AttendanceRegularizationRequest request = new AttendanceRegularizationRequest(1L, LocalDate.of(2026, 3, 10),
-                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now());
+                RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch", Instant.now(), Instant.now().plusSeconds(3600));
 
         AttendanceRegularizationResponse response = service.submit(request, 99L, true);
 
@@ -219,7 +251,7 @@ class AttendanceRegularizationServiceTest {
 
         AttendanceRegularizationApplication application = new AttendanceRegularizationApplication(employee,
                 LocalDate.of(2026, 3, 10), dailyAttendance, RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch",
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now().plusSeconds(3600));
         application.setDesignatedApprover(hod);
         ReflectionTestUtils.setField(application, "id", 8L);
         when(regularizationRepository.findById(8L)).thenReturn(Optional.of(application));
@@ -237,7 +269,7 @@ class AttendanceRegularizationServiceTest {
 
         AttendanceRegularizationApplication application = new AttendanceRegularizationApplication(employee,
                 LocalDate.of(2026, 3, 10), dailyAttendance, RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch",
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now().plusSeconds(3600));
         application.setDesignatedApprover(hod);
         ReflectionTestUtils.setField(application, "id", 9L);
         when(regularizationRepository.findById(9L)).thenReturn(Optional.of(application));
@@ -260,14 +292,14 @@ class AttendanceRegularizationServiceTest {
 
         AttendanceRegularizationApplication older = new AttendanceRegularizationApplication(employee,
                 LocalDate.of(2026, 3, 5), dailyAttendance, RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch",
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now().plusSeconds(3600));
         older.setDesignatedApprover(hod);
         ReflectionTestUtils.setField(older, "id", 20L);
         ReflectionTestUtils.setField(older, "createdAt", Instant.parse("2026-03-05T00:00:00Z"));
 
         AttendanceRegularizationApplication newer = new AttendanceRegularizationApplication(employee,
                 LocalDate.of(2026, 3, 10), dailyAttendance, RegularizationReasonCode.FORGOT_PUNCH, "Forgot to punch",
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now().plusSeconds(3600));
         // No designated approver at all - findAll() must still surface it, unlike findAllDecidedByApprover().
         ReflectionTestUtils.setField(newer, "id", 21L);
         ReflectionTestUtils.setField(newer, "createdAt", Instant.parse("2026-03-10T00:00:00Z"));

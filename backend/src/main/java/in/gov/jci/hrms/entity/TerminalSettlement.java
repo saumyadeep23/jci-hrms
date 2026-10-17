@@ -289,4 +289,41 @@ public class TerminalSettlement {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    // ---- V111: maker/approver/disbursement trace, frozen statutory ledger boundary, distinct terminal ledger links ----
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "prepared_by") private Employee preparedBy;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "approved_by") private Employee approvedBy;
+    @Column(name = "approved_at") private Instant approvedAt;
+    @Column(name = "boundary_ledger_entry_id") private Long boundaryLedgerEntryId;
+    @Column(name = "boundary_el_version") private Long boundaryElVersion;
+    @Column(name = "boundary_hpl_version") private Long boundaryHplVersion;
+    @Column(name = "el_ledger_entry_id") private Long elLedgerEntryId;
+    @Column(name = "hpl_ledger_entry_id") private Long hplLedgerEntryId;
+    @Column(name = "leave_financial_event_id") private Long leaveFinancialEventId;
+    @Column(name = "service_book_entry_id") private Long serviceBookEntryId;
+    @Column(name = "payment_reference", length = 120) private String paymentReference;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "disbursed_by") private Employee disbursedBy;
+    @Column(name = "disbursed_at") private Instant disbursedAt;
+    @Column(name = "reversed_at") private Instant reversedAt;
+    @Column(name = "reversal_reason", length = 500) private String reversalReason;
+
+    public Employee getPreparedBy() { return preparedBy; }
+    public Employee getApprovedBy() { return approvedBy; }
+    public Long getBoundaryLedgerEntryId() { return boundaryLedgerEntryId; }
+    public Long getBoundaryElVersion() { return boundaryElVersion; }
+    public Long getBoundaryHplVersion() { return boundaryHplVersion; }
+    public Long getElLedgerEntryId() { return elLedgerEntryId; }
+    public Long getHplLedgerEntryId() { return hplLedgerEntryId; }
+    public Long getLeaveFinancialEventId() { return leaveFinancialEventId; }
+    public Long getServiceBookEntryId() { return serviceBookEntryId; }
+    public String getPaymentReference() { return paymentReference; }
+    public void recordPreparation(Employee preparer, Long ledgerId, Long elVersion, Long hplVersion) {
+        this.preparedBy = preparer; this.boundaryLedgerEntryId = ledgerId; this.boundaryElVersion = elVersion; this.boundaryHplVersion = hplVersion;
+    }
+    public void recordApproval(Employee approver, Long elEntryId, Long hplEntryId, Long eventId, Long serviceBookId) {
+        this.approvedBy = approver; this.approvedAt = Instant.now(); this.elLedgerEntryId = elEntryId; this.hplLedgerEntryId = hplEntryId;
+        this.leaveFinancialEventId = eventId; this.serviceBookEntryId = serviceBookId;
+    }
+    public void recordDisbursement(Employee actor, String reference) { this.disbursedBy = actor; this.disbursedAt = Instant.now(); this.paymentReference = reference; }
+    public void recordReversal(String reason) { this.reversedAt = Instant.now(); this.reversalReason = reason; }
 }

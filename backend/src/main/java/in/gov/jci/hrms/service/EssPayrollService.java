@@ -47,7 +47,8 @@ public class EssPayrollService {
                 record.getNetAmount(), payrollQueryService.fullHeadLines(record.getTranId()));
     }
 
-    PayrollMonthlyRecord loadOwnedDisbursedRecord(Long employeeId, Long tranId) {
+    /** Shared with {@link in.gov.jci.hrms.service.pdf.SalarySlipJasperReportService} - same ownership/DISBURSED-only gate, one place. */
+    public PayrollMonthlyRecord loadOwnedDisbursedRecord(Long employeeId, Long tranId) {
         PayrollMonthlyRecord record = recordRepository.findById(tranId)
                 .orElseThrow(() -> new MasterDataNotFoundException("Salary Slip", tranId));
         if (!record.getEmployee().getId().equals(employeeId)) {

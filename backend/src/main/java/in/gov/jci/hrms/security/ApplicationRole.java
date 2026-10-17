@@ -1,10 +1,10 @@
 package in.gov.jci.hrms.security;
 
 /**
- * The 18 canonical role codes (RBAC_SECURITY_REQUIREMENTS.md), matching the rows seeded by
- * V94__rbac_core_schema.sql exactly. Roles themselves remain DB-backed reference data (the
- * catalogue can grow without a code change) - these constants exist only so Java code that must
- * name a specific role (bootstrap, tests) doesn't repeat string literals.
+ * The canonical role codes, matching the rows seeded by V94__rbac_core_schema.sql and
+ * V141__post_management_rbac_baseline.sql. Roles remain DB-backed reference data; these constants
+ * exist only so Java code that must name a specific role (bootstrap, tests) doesn't repeat string
+ * literals.
  */
 public final class ApplicationRole {
 
@@ -26,6 +26,11 @@ public final class ApplicationRole {
     public static final String JCIECCS_MAKER = "JCIECCS_MAKER";
     public static final String IT_ADMIN_STORE = "IT_ADMIN_STORE";
     public static final String IT_MAKER_STORE = "IT_MAKER_STORE";
+
+    // POST-03: P7 post-management roles added by V141
+    public static final String AUDITOR  = "AUDITOR";
+    public static final String DIRECTOR = "DIRECTOR";
+    public static final String CMD      = "CMD";
 
     private ApplicationRole() {
     }

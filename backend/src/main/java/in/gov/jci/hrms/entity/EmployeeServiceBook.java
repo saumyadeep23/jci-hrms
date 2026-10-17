@@ -292,4 +292,26 @@ public class EmployeeServiceBook implements Auditable {
         snapshot.put("deletedAt", deletedAt);
         return snapshot;
     }
+
+    /** V109 leave/financial source trace: original encashment or a supplementary arrear entry (never a leave debit). */
+    @Column(name = "leave_source_type", length = 40)
+    private String leaveSourceType;
+    @Column(name = "leave_source_id")
+    private Long leaveSourceId;
+    @Column(name = "leave_ledger_entry_id")
+    private Long leaveLedgerEntryId;
+    @Column(name = "leave_financial_event_id")
+    private Long leaveFinancialEventId;
+    @Column(name = "leave_revision_id")
+    private Long leaveRevisionId;
+
+    public void linkLeaveSource(String sourceType, Long sourceId, Long ledgerEntryId, Long financialEventId, Long revisionId) {
+        this.leaveSourceType = sourceType; this.leaveSourceId = sourceId; this.leaveLedgerEntryId = ledgerEntryId;
+        this.leaveFinancialEventId = financialEventId; this.leaveRevisionId = revisionId;
+    }
+    public String getLeaveSourceType() { return leaveSourceType; }
+    public Long getLeaveSourceId() { return leaveSourceId; }
+    public Long getLeaveLedgerEntryId() { return leaveLedgerEntryId; }
+    public Long getLeaveFinancialEventId() { return leaveFinancialEventId; }
+    public Long getLeaveRevisionId() { return leaveRevisionId; }
 }

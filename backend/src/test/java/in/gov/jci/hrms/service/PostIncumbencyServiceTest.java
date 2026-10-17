@@ -9,6 +9,7 @@ import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.MovementStatus;
 import in.gov.jci.hrms.entity.PostIncumbency;
 import in.gov.jci.hrms.entity.PostMaster;
+import in.gov.jci.hrms.entity.VacancyStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
@@ -177,6 +178,49 @@ class PostIncumbencyServiceTest {
 
         assertThat(prior.isActive()).isTrue();
         assertThat(prior.getEndDate()).isNull();
+    }
+
+    // ---------------------------------------------------------------- POST-04: FROZEN guard
+
+    @Test
+    void create_frozenPost_throwsBusinessRuleViolation() {
+        post.setVacancyStatus(VacancyStatus.FROZEN);
+        when(postMasterRepository.findById(POST_ID)).thenReturn(Optional.of(post));
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+
+        assertThatThrownBy(() -> postIncumbencyService.create(validRequest(AssignmentType.SUBSTANTIVE, LocalDate.now())))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("FROZEN")
+                .hasMessageContaining("reconciliation hold");
+    }
+
+    @Test
+    void create_frozenPost_anyAssignmentType_isBlocked() {
+        post.setVacancyStatus(VacancyStatus.FROZEN);
+        when(postMasterRepository.findById(POST_ID)).thenReturn(Optional.of(post));
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+
+        assertThatThrownBy(() -> postIncumbencyService.create(validRequest(AssignmentType.ACTING, LocalDate.now())))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("FROZEN");
+    }
+
+    @Test
+    void create_unfrozenPost_afterClearance_succeeds() {
+        // Post was FROZEN, then cleared (status restored to VACANT)
+        post.setVacancyStatus(VacancyStatus.VACANT);
+        when(postMasterRepository.findById(POST_ID)).thenReturn(Optional.of(post));
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        when(postIncumbencyRepository.findByPostIdAndActiveTrue(POST_ID)).thenReturn(List.of());
+        when(postIncumbencyRepository.saveAndFlush(any())).thenAnswer(inv -> {
+            PostIncumbency saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 200L);
+            return saved;
+        });
+
+        PostIncumbencyResponse resp = postIncumbencyService.create(
+                validRequest(AssignmentType.SUBSTANTIVE, LocalDate.now()));
+        assertThat(resp.id()).isEqualTo(200L);
     }
 
     @Test

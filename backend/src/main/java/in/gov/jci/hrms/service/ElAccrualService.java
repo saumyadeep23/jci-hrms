@@ -32,6 +32,9 @@ import java.util.List;
  * SchedulingConfig) - everything before it (AttendanceLeaveDeductionService
  * etc.) was invoked inline, since nothing scheduled existed yet.
  *
+ * @deprecated LEGACY engine, superseded by {@link StatutoryLeaveAccrualService} (idempotent, ledger-backed, buffer-aware) driven by {@link LeaveAccrualOrchestrator}. It has NO caller and
+ * NO schedule; it is not idempotent and prorates by days. It must not be wired to anything - kept only because existing unit tests reference it.
+ *
  * "EOL" 1/10th deduction: this schema has no dedicated Extraordinary Leave
  * (EOL) tracking - only LWP (Leave Without Pay/Dies-Non), which the V16
  * leave-type seed already documents as this codebase's stand-in terminal
@@ -41,6 +44,7 @@ import java.util.List;
  * implementation of the CCS(Leave) Rules EOL provision, flagged here rather
  * than silently assumed correct.
  */
+@Deprecated
 @Service
 @Transactional(readOnly = true)
 public class ElAccrualService {
@@ -79,7 +83,6 @@ public class ElAccrualService {
         this.clock = clock;
     }
 
-    @Scheduled(cron = "0 0 0 1 1,7 *")
     @Transactional
     public void runSemiAnnualAccrual() {
         LocalDate today = LocalDate.now(clock);

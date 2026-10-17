@@ -23,5 +23,7 @@ public enum CareerEventType {
     /** Movement lifecycle: unavailed Joining Time converted to EL credit on an administrative transfer. */
     TRANSFER_BENEFIT_EL_CREDIT,
     /** Movement lifecycle: promotional/transfer pay fixation applied for payroll verification. */
-    PAY_FIXATION
+    PAY_FIXATION,
+    /** LTC-8: LTC sanction recorded in the service book (carries sanction reference as orderNumber). */
+    LTC_SANCTIONED
 }

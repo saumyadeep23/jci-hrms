@@ -85,14 +85,35 @@ management:
 hrms:
   storage:
     local-dir: ${HRMS_STORAGE_LOCAL_DIR:./uploads}
+  document-vault:
+    # The value is an identifier only; the base64-encoded 32-byte KEK is injected
+    # through HRMS_DOCUMENT_VAULT_KEK_BASE64 and must never be committed.
+    kek-id: ${HRMS_DOCUMENT_VAULT_KEK_ID:}
   # RBAC_SECURITY_REQUIREMENTS.md / ONBOARDING_SECURITY_REQUIREMENTS.md - see
   # SystemAdminBootstrapRunner / UserOnboardingService.
   bootstrap:
     system-admin-employee-id: ${HRMS_BOOTSTRAP_SYSTEM_ADMIN_EMPLOYEE_ID:8}
   onboarding:
     invitation-validity-hours: ${HRMS_ONBOARDING_INVITATION_VALIDITY_HOURS:24}
-  frontend:
-    base-url: ${HRMS_FRONTEND_BASE_URL:http://localhost:5173}
+  # The only browser-facing HRMS origin. Local development may omit it and uses the localhost
+  # fallback in HrmsPublicUrlProperties; every non-local environment must set HRMS_PUBLIC_URL.
+  public-url: ${HRMS_PUBLIC_URL:}
+  cors:
+    # The proxy is the normal browser-to-backend path, so CORS is only a direct-API fallback. Keep
+    # local development exact and location-independent; production's same-origin reverse proxy does
+    # not need these entries. A deliberate cross-origin deployment must supply its own exact origins.
+    allowed-origins: ${HRMS_CORS_ALLOWED_ORIGINS:http://localhost:5173,https://localhost:5173}
+  # SMTP settings for SmtpEmailService/MailConfig (Google Workspace, STARTTLS on 587). Only
+  # host/port/username/from-address live here - they aren't secrets. HRMS_SMTP_PASSWORD is
+  # deliberately NOT referenced anywhere in this file; MailConfig reads it straight from the OS
+  # environment instead, so it never resolves through this file or Spring's Environment. Setting
+  # HRMS_SMTP_PASSWORD is also what switches the active EmailService bean from LoggingEmailService
+  # to SmtpEmailService - see SmtpConfiguredCondition.
+  mail:
+    host: ${HRMS_SMTP_HOST:smtp.gmail.com}
+    port: ${HRMS_SMTP_PORT:587}
+    username: ${HRMS_SMTP_USERNAME:it@jcimail.in}
+    from-address: ${HRMS_SMTP_FROM_ADDRESS:it@jcimail.in}
 
 # PLACEHOLDER figures, not confirmed JCI wage-settlement policy - see
 # PayrollRateProperties javadoc. Override once the real numbers are known.

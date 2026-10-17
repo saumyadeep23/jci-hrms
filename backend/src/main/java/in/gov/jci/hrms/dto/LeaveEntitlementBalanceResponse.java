@@ -30,7 +30,10 @@ public record LeaveEntitlementBalanceResponse(
         BigDecimal enjoyableAvailed,
         BigDecimal enjoyableReserved,
         BigDecimal enjoyableCurrent,
-        BigDecimal enjoyableAvailable
+        BigDecimal enjoyableAvailable,
+        BigDecimal separateAccountOpening,
+        BigDecimal separateAccountCurrent,
+        BigDecimal separateAccountAvailable
 ) {
     public static LeaveEntitlementBalanceResponse from(LeaveEntitlementBalance entity) {
         return new LeaveEntitlementBalanceResponse(
@@ -59,6 +62,9 @@ public record LeaveEntitlementBalanceResponse(
                 entity.getEnjoyableAvailed(),
                 entity.getEnjoyableReserved(),
                 entity.getEnjoyableCurrent(),
-                entity.getEnjoyableAvailable());
+                entity.getEnjoyableAvailable(),
+                entity.getSeparateAccountOpening(),
+                entity.getSeparateAccountCurrent(),
+                entity.getSeparateAccountAvailable());
     }
 }

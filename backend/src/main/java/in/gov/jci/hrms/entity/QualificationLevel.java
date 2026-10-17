@@ -9,5 +9,7 @@ public enum QualificationLevel {
     POST_GRADUATION,
     DOCTORATE_PHD,
     PROFESSIONAL_CERTIFICATION,
+    /** Chartered / Cost / Company Secretary professional qualification (DB value "CA_CMA_CS", label "CA/CMA/CS"). */
+    CA_CMA_CS,
     OTHER
 }

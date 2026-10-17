@@ -47,7 +47,7 @@ export function GradeScalesTab() {
     <div>
       <PageHeader
         title="Grade Scale Master"
-        description="Board / Executive / Staff cadre hierarchy (E9-E0, S5-S1)"
+        description="Board / Executive / Staff cadre hierarchy (BLC-C, BLC-D, E7-E0, S5-S1)"
         actions={
           <button
             type="button"

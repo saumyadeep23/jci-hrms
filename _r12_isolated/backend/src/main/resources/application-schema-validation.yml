@@ -1,0 +1,41 @@
+# Profile "schema-validation": start the application context ONLY to prove that a database's Flyway history and its
+# schema are consistent with this build - never to serve traffic and never to change anything.
+#
+#   SPRING_PROFILES_ACTIVE=schema-validation  (datasource comes from SPRING_DATASOURCE_* exactly as for a normal start)
+#
+# What it guarantees:
+#   * No HTTP server, no web layer (spring.main.web-application-type=none).
+#   * Both startup "bootstrap" CommandLineRunners are off (hrms.bootstrap.enabled=false): SystemAdminBootstrapRunner and
+#     SystemAdminPasswordSetupRunner - the only startup code that writes to the database or sends mail.
+#   * Scheduling is off (hrms.scheduling.enabled=false): no @Scheduled job can fire.
+#   * Hibernate validates the mapped entities against the live schema and never alters it (ddl-auto=validate).
+#   * Flyway VALIDATES the applied history (checksums, missing/failed/out-of-order migrations) and is pinned to target 162,
+#     so no later migration can be considered; SchemaValidationFlywayConfig additionally replaces "migrate" with
+#     validate-only, so even a database that is behind is reported, not upgraded. clean is disabled.
+#
+# Raise flyway.target deliberately (and only together with a release approval) when the validated baseline moves.
+# NOTE: this build maps tables introduced through V160. Hibernate validation therefore passes only against a database
+# that has V162 applied. This profile only reports whether that is true; it never migrates the target database itself.
+spring:
+  main:
+    web-application-type: none
+    banner-mode: "off"
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    validate-on-migrate: true
+    target: "162"
+    out-of-order: false
+    clean-disabled: true
+
+# NOTE: this build maps tables introduced through V160. Hibernate validation therefore passes only against a database
+# that has V162 applied. This profile only reports whether that is true; it never migrates the target database itself.
+hrms:
+  bootstrap:
+    enabled: false
+  scheduling:
+    enabled: false
+  # Only satisfies HrmsPublicUrlProperties (a profile that is not local/dev/test must name an origin); no server is started.
+  public-url: http://localhost:5173

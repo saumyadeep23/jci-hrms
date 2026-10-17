@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * legitimate functional role (CPF_ADMIN) is unaffected.
  */
 @WebMvcTest(CpfLoanController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 class CpfLoanControllerSecurityTest {
 
     @Autowired

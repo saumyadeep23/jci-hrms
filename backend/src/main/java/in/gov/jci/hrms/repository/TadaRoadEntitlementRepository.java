@@ -1,0 +1,2 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.TadaRoadEntitlement; import org.springframework.data.jpa.repository.JpaRepository; import java.util.*;
+public interface TadaRoadEntitlementRepository extends JpaRepository<TadaRoadEntitlement,Long>{ List<TadaRoadEntitlement> findByPolicy_IdAndGradeScale_IdAndActiveTrue(Long policyId,Long gradeScaleId); List<TadaRoadEntitlement> findByPolicy_IdAndGradeScale_IdAndVehicleTypeAndActiveTrue(Long policyId,Long gradeScaleId,String vehicleType); List<TadaRoadEntitlement> findByPolicy_Id(Long policyId); }

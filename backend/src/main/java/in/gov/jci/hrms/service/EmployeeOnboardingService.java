@@ -41,6 +41,8 @@ import in.gov.jci.hrms.entity.EmployeePastServiceRecord;
 import in.gov.jci.hrms.entity.EmployeeQualification;
 import in.gov.jci.hrms.entity.EmployeeRecruitmentDetails;
 import in.gov.jci.hrms.entity.EmployeeSocialProfile;
+import in.gov.jci.hrms.entity.RecruitmentMode;
+import in.gov.jci.hrms.exception.FieldValidationException;
 import in.gov.jci.hrms.entity.EmployeeStatus;
 import in.gov.jci.hrms.entity.EmploymentCategory;
 import in.gov.jci.hrms.entity.FixationReason;
@@ -60,6 +62,7 @@ import in.gov.jci.hrms.exception.OnboardingDraftNotFoundException;
 import in.gov.jci.hrms.repository.ContractualEngagementRepository;
 import in.gov.jci.hrms.repository.DepartmentRepository;
 import in.gov.jci.hrms.repository.DesignationRepository;
+import in.gov.jci.hrms.repository.DisabilityTypeMasterRepository;
 import in.gov.jci.hrms.repository.EmployeeAddressRepository;
 import in.gov.jci.hrms.repository.EmployeeBankAccountRepository;
 import in.gov.jci.hrms.repository.EmployeeDependentRepository;
@@ -98,7 +101,7 @@ import java.util.Map;
 /**
  * Backs the 8-step Employee Onboarding & Draft Saving workflow -
  * PIMS_SPEC.md Features 3 & 4:
- *   1 Personal & Bio-Data, 2 Address, 3 Banking, 4 Qualifications,
+ *   1 Personal Details, 2 Address, 3 Banking, 4 Qualifications,
  *   5 Past Service, 6 Employment Category & Post Assignment,
  *   7 Family/Dependents/Nominees, 8 Documents & Final Review.
  *
@@ -131,6 +134,7 @@ public class EmployeeOnboardingService {
     private final EmployeeRecruitmentDetailsRepository recruitmentDetailsRepository;
     private final EmployeeDocumentRepository documentRepository;
     private final EmployeeSocialProfileRepository socialProfileRepository;
+    private final DisabilityTypeMasterRepository disabilityTypeMasterRepository;
     private final PostMasterRepository postMasterRepository;
     private final DepartmentRepository departmentRepository;
     private final DesignationRepository designationRepository;
@@ -159,6 +163,7 @@ public class EmployeeOnboardingService {
                                       EmployeeRecruitmentDetailsRepository recruitmentDetailsRepository,
                                       EmployeeDocumentRepository documentRepository,
                                       EmployeeSocialProfileRepository socialProfileRepository,
+                                      DisabilityTypeMasterRepository disabilityTypeMasterRepository,
                                       PostMasterRepository postMasterRepository,
                                       DepartmentRepository departmentRepository,
                                       DesignationRepository designationRepository,
@@ -186,6 +191,7 @@ public class EmployeeOnboardingService {
         this.recruitmentDetailsRepository = recruitmentDetailsRepository;
         this.documentRepository = documentRepository;
         this.socialProfileRepository = socialProfileRepository;
+        this.disabilityTypeMasterRepository = disabilityTypeMasterRepository;
         this.postMasterRepository = postMasterRepository;
         this.departmentRepository = departmentRepository;
         this.designationRepository = designationRepository;
@@ -204,6 +210,11 @@ public class EmployeeOnboardingService {
     /** POST /api/v1/onboarding/draft - creates a new draft (draftId null) or updates an existing one. */
     @Transactional
     public OnboardingDraftResponse upsert(OnboardingDraftUpsertRequest request, String actingUser) {
+        // New writes may not set Promotion as a recruitment mode (existing PROMOTION history is untouched).
+        if (request.employment() != null && request.employment().recruitmentMode() == RecruitmentMode.PROMOTION) {
+            throw new FieldValidationException(List.of(
+                    new in.gov.jci.hrms.exception.FieldErrorDetail("employment.recruitmentMode", PROMOTION_NOT_A_RECRUITMENT_MODE)));
+        }
         EmployeeOnboardingDraft draft = request.draftId() == null
                 ? startDraft(actingUser)
                 : findInProgressOrThrow(request.draftId());
@@ -286,6 +297,23 @@ public class EmployeeOnboardingService {
         validateNomineeShares(family, errors);
         if (socialProfile != null) {
             collectViolations("socialProfile", socialProfile, errors);
+            collectDisabilityViolations(socialProfile, errors);
+        }
+        if (personal != null) {
+            PersonNameRules.errorsForCreate("personal.", personal.firstName(), personal.middleName(), personal.lastName())
+                    .forEach(e -> errors.add(e.field() + ": " + e.message()));
+        }
+        if (employment != null && employment.recruitmentMode() == RecruitmentMode.PROMOTION) {
+            errors.add("employment.recruitmentMode: " + PROMOTION_NOT_A_RECRUITMENT_MODE);
+        }
+        if (personal != null) {
+            if (personal.religionId() == null) errors.add("personal.religionId: required for onboarding finalization");
+            if (personal.motherLanguageId() == null) errors.add("personal.motherLanguageId: required for onboarding finalization");
+            if (personal.heightFeet() == null || personal.heightInches() == null) errors.add("personal.height: feet and inches are required for onboarding finalization");
+            if (personal.personalMarkOfIdentification() == null || personal.personalMarkOfIdentification().isBlank()) errors.add("personal.personalMarkOfIdentification: required for onboarding finalization");
+        }
+        if (socialProfile == null || socialProfile.socialCategory() == null) {
+            errors.add("socialProfile.socialCategory: required for onboarding finalization");
         }
 
         if (!errors.isEmpty()) {
@@ -317,12 +345,14 @@ public class EmployeeOnboardingService {
         EmployeeRequest employeeRequest = new EmployeeRequest(
                 personal.salutation(), personal.firstName(), personal.middleName(), personal.lastName(),
                 personal.gender(), personal.dateOfBirth(), personal.maritalStatus(), personal.bloodGroup(),
-                personal.nationality(), personal.motherTongue(), personal.panNumber(), personal.cpfAcNo(), personal.uanNo(), personal.aadhaarNumber(),
+                personal.nationality(), null, personal.panNumber(), personal.cpfAcNo(), personal.uanNo(), personal.aadhaarNumber(),
                 personal.personalEmail(), personal.officialEmail(), personal.phone(), personal.officialMobile(),
                 employment.dateOfJoiningPsu(), department.getId(), designation.getId(),
                 null, null, employment.employmentCategory() == EmploymentCategory.REGULAR ? employment.payScaleId() : null,
                 EmployeeStatus.ACTIVE, false, null,
-                employment.isNpsEligible(), employment.isEpsEligible(), employment.isEpsHigherPensionEligible(), employment.pranNumber()
+                employment.isNpsEligible(), employment.isEpsEligible(), employment.isEpsHigherPensionEligible(), employment.pranNumber(),
+                personal.religionId(), personal.heightFeet(), personal.heightInches(), null,
+                personal.motherLanguageId(), personal.personalMarkOfIdentification()
         );
         EmployeeResponse createdEmployee = employeeService.create(employeeRequest, draft.getEmployeeCode());
         Employee employee = employeeRepository.getReferenceById(createdEmployee.id());
@@ -534,14 +564,38 @@ public class EmployeeOnboardingService {
         nomineeRepository.save(new EmployeeNominee(employee, entry.name(), entry.relationship(), entry.sharePercentage(), entry.nomineeFor()));
     }
 
+    /** Same message everywhere PROMOTION is refused as a NEW recruitment mode (existing PROMOTION records stay valid history). */
+    static final String PROMOTION_NOT_A_RECRUITMENT_MODE =
+            "Promotion is not a selectable recruitment mode; promotions are recorded only through the Post Movement / Promotion workflow.";
+
+    /** Dry-run of the shared Disability rules BEFORE anything is created, so a bad UDID/band is reported with the other finalisation errors instead of rolling back a half-built employee. */
+    private void collectDisabilityViolations(OnboardingSocialProfileRequest entry, List<String> errors) {
+        try {
+            DisabilityProfileRules.applyFromForm(new EmployeeSocialProfile(null, entry.socialCategory()), entry.isPwbd(),
+                    entry.disabilityType(), entry.disabilityTypeId(), entry.disabilityBand(), entry.udid(),
+                    id -> disabilityTypeMasterRepository.findById(id)
+                            .orElseThrow(() -> new MasterDataNotFoundException("Disability Type", id)),
+                    udid -> socialProfileRepository.existsByUdidAndEmployeeIdNot(udid, -1L));
+        } catch (FieldValidationException e) {
+            e.getFieldErrors().forEach(f -> errors.add("socialProfile." + f.field() + ": " + f.message()));
+        }
+    }
+
     private void saveSocialProfile(Employee employee, OnboardingSocialProfileRequest entry) {
         EmployeeSocialProfile profile = new EmployeeSocialProfile(employee, entry.socialCategory());
         profile.setSubCasteCommunity(entry.subCasteCommunity());
-        profile.setPwbd(entry.isPwbd());
-        profile.setDisabilityType(entry.disabilityType());
-        profile.setDisabilityPercentage(entry.disabilityPercentage());
         profile.setExServiceman(entry.isExServiceman());
-        profile.setSportsQuota(entry.isSportsQuota());
+        profile.setEws(entry.isEws());
+        // DIS23/24 applied at onboarding too, not just post-onboarding edit -
+        // isPwbd=false always clears type/percentage in the same write (see
+        // EmployeeSocialProfileService's own javadoc for why this rule lives
+        // wherever a profile is written, not just on one call path).
+        // V146: identical Disability rules to Edit Employee (type + band + unique UDID when declared; percentage preserved, not written).
+        DisabilityProfileRules.applyFromForm(profile, entry.isPwbd(), entry.disabilityType(), entry.disabilityTypeId(),
+                entry.disabilityBand(), entry.udid(),
+                id -> disabilityTypeMasterRepository.findById(id)
+                        .orElseThrow(() -> new MasterDataNotFoundException("Disability Type", id)),
+                udid -> socialProfileRepository.existsByUdidAndEmployeeIdNot(udid, employee.getId()));
         socialProfileRepository.save(profile);
     }
 

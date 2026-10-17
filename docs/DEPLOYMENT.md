@@ -63,8 +63,11 @@ cd frontend
 npm run dev
 ```
 
-Serves on `:5173`, bound to `0.0.0.0` so it's reachable from another device on the LAN (a phone testing
-the mobile punch flow).
+Serves on `http://localhost:5173` by default. This is the normal same-PC setup and needs no office/home
+IP change. For deliberate phone/other-PC testing only, set `VITE_DEV_HOST=true` in the uncommitted
+`frontend/.env.local`; the proxy API routing remains unchanged. HTTPS is likewise explicit: set
+`VITE_DEV_HTTPS=true` only after generating the certificate described below, and set
+`HRMS_PUBLIC_URL=https://localhost:5173` for that backend run so emailed links match.
 
 ### API routing (the actual fix for Root Cause B)
 
@@ -125,11 +128,11 @@ developer-machine-local mkcert CA once more than one or two people need this reg
 
 ### CORS
 
-`SecurityConfig.corsConfigurationSource()` is unchanged in substance, just re-scoped in its own javadoc:
-with the proxy above, normal browser traffic to this API is same-origin and never triggers CORS at all.
-The existing allowlist (`localhost`/`127.0.0.1` variants, two wildcarded `/24`s) remains only as a
-fallback for calling the backend directly, bypassing the proxy — not required for the primary dev flow
-on any host/subnet.
+With the proxy above, normal browser traffic to this API is same-origin and never triggers CORS at all.
+The direct-API fallback is environment-configured through `HRMS_CORS_ALLOWED_ORIGINS` and defaults to
+the exact `http://localhost:5173` and `https://localhost:5173` origins. Do not use a wildcard. LAN/device
+testing should normally use the proxy; if a separate direct browser origin is genuinely required, set its
+exact HTTPS origin temporarily in the local environment file.
 
 ---
 

@@ -10,8 +10,11 @@ import in.gov.jci.hrms.entity.DaRateHistory;
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.EmployeeServiceBook;
 import in.gov.jci.hrms.entity.EncashmentType;
+import in.gov.jci.hrms.entity.EncashmentPaymentRoute;
 import in.gov.jci.hrms.entity.GradeScaleMaster;
 import in.gov.jci.hrms.entity.LeaveEncashmentApplication;
+import in.gov.jci.hrms.entity.LeaveFinancialEvent;
+import in.gov.jci.hrms.entity.SupplementaryDisbursement;
 import in.gov.jci.hrms.entity.LeaveEntitlementBalance;
 import in.gov.jci.hrms.entity.LeaveLedgerEntry;
 import in.gov.jci.hrms.entity.LeaveLedgerSource;
@@ -30,6 +33,7 @@ import in.gov.jci.hrms.repository.LeaveLedgerEntryRepository;
 import in.gov.jci.hrms.repository.LeaveTypeRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -57,6 +61,8 @@ public class LeaveEncashmentService {
 
     private static final String EL_CODE = "EL";
     private static final BigDecimal IN_SERVICE_MINIMUM_DAYS = new BigDecimal("15.00");
+    /** CONFIRMED JCI rule: maximum 50% of the authoritative available EL balance, per request, exact fraction (no invented rounding). */
+    private static final BigDecimal MAXIMUM_ENCASHMENT_FRACTION = new BigDecimal("0.50");
     private static final BigDecimal HUNDRED = new BigDecimal("100");
     private static final BigDecimal DAYS_PER_MONTH = new BigDecimal("30");
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
@@ -70,6 +76,12 @@ public class LeaveEncashmentService {
     private final LeaveTypeRepository leaveTypeRepository;
     private final RegularPayFixationRepository regularPayFixationRepository;
     private final DaRateHistoryRepository daRateHistoryRepository;
+    private StatutoryLeaveLedgerService statutoryLeaveLedgerService;
+    private LeaveFinancialRevisionService revisionService;
+    private SupplementaryDisbursementService supplementaryService;
+    private LeaveServiceBookPostingService serviceBookPosting;
+    @Autowired(required = false) void setSupplementaryDisbursementService(SupplementaryDisbursementService value) { this.supplementaryService = value; }
+    @Autowired(required = false) void setLeaveServiceBookPostingService(LeaveServiceBookPostingService value) { this.serviceBookPosting = value; }
 
     public LeaveEncashmentService(LeaveEncashmentApplicationRepository encashmentRepository,
                                    LeaveEntitlementBalanceRepository entitlementBalanceRepository,
@@ -89,6 +101,9 @@ public class LeaveEncashmentService {
         this.daRateHistoryRepository = daRateHistoryRepository;
     }
 
+    @Autowired void setStatutoryLeaveLedgerService(StatutoryLeaveLedgerService value) { this.statutoryLeaveLedgerService=value; }
+    @Autowired(required = false) void setLeaveFinancialRevisionService(LeaveFinancialRevisionService value) { this.revisionService = value; }
+
     /**
      * Admin review (Gate 1/Gate 2 queues): one query for every application (with employee +
      * designation JOIN FETCHed), plus one batched query for every employee's current basic pay -
@@ -100,6 +115,9 @@ public class LeaveEncashmentService {
         Map<Long, BigDecimal> basicPayByEmployeeId = regularPayFixationRepository.findByEmployeeIdInAndCurrentTrue(employeeIds).stream()
                 .collect(Collectors.toMap(rpf -> rpf.getEmployee().getId(), RegularPayFixation::getBasicPay, (first, second) -> first));
         return applications.stream()
+                // The repository excludes these rows, but retain this guard for alternate repository
+                // implementations and mocks: a withdrawn claim must never enter an approval queue.
+                .filter(a -> !a.isWithdrawn())
                 .map(a -> LeaveEncashmentResponse.from(a, basicPayByEmployeeId.get(a.getEmployee().getId())))
                 .toList();
     }
@@ -136,6 +154,10 @@ public class LeaveEncashmentService {
                 .collect(Collectors.toMap(rpf -> rpf.getEmployee().getId(), RegularPayFixation::getBasicPay, (first, second) -> first));
 
         return applications.stream()
+                // A recalled sanction is absent from history only while it is back with Finance.
+                // Keep the recall timestamp as immutable audit evidence after a valid re-concurrence;
+                // excluding every row with that timestamp would hide the new sanctioned payable.
+                .filter(a -> a.getFinanceRecalledAt() == null || a.getFinanceApprovalStatus() != ApprovalStatus.PENDING)
                 .filter(this::isFinalized)
                 .filter(a -> matchesYearMonth(decisionDate(a), year, month))
                 .map(a -> LeaveEncashmentHistoryResponse.from(a, basicPayByEmployeeId.get(a.getEmployee().getId()), resolveStatus(a)))
@@ -188,6 +210,8 @@ public class LeaveEncashmentService {
         if (request.encashmentType() == EncashmentType.IN_SERVICE_EL) {
             enforceOncePerCalendarYear(employee, LocalDate.now().getYear());
 
+            // CONFIRMED JCI rule: minimum 15 days PER REQUEST. There is no cumulative mode and no residual EL reserve: post-encashment EL is simply
+            // the locked pre-encashment balance minus the days encashed (non-negative, reservation-aware).
             if (request.elDaysClaimed().compareTo(IN_SERVICE_MINIMUM_DAYS) < 0) {
                 throw new BusinessRuleViolationException(
                         "In-service EL encashment requires at least " + IN_SERVICE_MINIMUM_DAYS + " days claimed");
@@ -197,36 +221,50 @@ public class LeaveEncashmentService {
             }
         }
 
-        LeaveEntitlementBalance balance = resolveElBalance(employee.getId(), LocalDate.now().getYear());
-        if (request.elDaysClaimed().compareTo(balance.getEncashableAvailable()) > 0) {
-            throw new InsufficientLeaveBalanceException(
-                    "Insufficient encashable EL balance: available " + balance.getEncashableAvailable()
-                            + ", claimed " + request.elDaysClaimed());
-        }
-
-        balance.setEncashableReserved(balance.getEncashableReserved().add(request.elDaysClaimed()));
-        balance.setEncashableAvailable(balance.getEncashableAvailable().subtract(request.elDaysClaimed()));
-        balance.setAvailableBalance(balance.getAvailableBalance().subtract(request.elDaysClaimed()));
-        entitlementBalanceRepository.saveAndFlush(balance);
-
         LeaveEncashmentApplication application = new LeaveEncashmentApplication(
                 employee, request.encashmentType(), request.elDaysClaimed(), request.hplDaysClaimed());
         applyEmolumentsSnapshot(application, employee, request.elDaysClaimed(), LocalDate.now());
+        LeaveType el=leaveTypeRepository.findByCode(EL_CODE).orElseThrow(()->new BusinessRuleViolationException("EL leave type is not configured"));
+        int year=LocalDate.now().getYear();
+        if(statutoryLeaveLedgerService!=null && statutoryLeaveLedgerService.isReconciliationRequired(employee.getId(),el.getId(),year)) throw new BusinessRuleViolationException("LEAVE_RECONCILIATION_REQUIRED");
+        if(statutoryLeaveLedgerService!=null && statutoryLeaveLedgerService.isActive(employee.getId(),el.getId(),year)) {
+            if (request.encashmentType() == EncashmentType.IN_SERVICE_EL) {
+                // Sufficiency first, cap second: a genuinely insufficient balance must still surface as
+                // InsufficientLeaveBalanceException, not be masked by the 50% cap (which is always <= the
+                // balance itself, so it would otherwise fire first for every insufficient-balance case).
+                BigDecimal available = statutoryLeaveLedgerService.unifiedAvailable(employee.getId(), el.getId(), year);
+                if (request.elDaysClaimed().compareTo(available) > 0) {
+                    throw new InsufficientLeaveBalanceException("Insufficient unified EL balance: available " + available + ", claimed " + request.elDaysClaimed());
+                }
+                enforceMaximumEncashment(available, request.elDaysClaimed());
+            }
+            statutoryLeaveLedgerService.reserveEncashment(application,el,year,request.elDaysClaimed());
+        } else {
+            LeaveEntitlementBalance balance = resolveElBalance(employee.getId(), year);
+            if (request.elDaysClaimed().compareTo(balance.getAvailableBalance()) > 0) throw new InsufficientLeaveBalanceException("Insufficient EL balance: available " + balance.getAvailableBalance() + ", claimed " + request.elDaysClaimed());
+            if (request.encashmentType() == EncashmentType.IN_SERVICE_EL) {
+                enforceMaximumEncashment(balance.getAvailableBalance(), request.elDaysClaimed());
+            }
+            balance.setEncashableReserved(balance.getEncashableReserved().add(request.elDaysClaimed()));balance.setEncashableAvailable(balance.getEncashableAvailable().subtract(request.elDaysClaimed()));balance.setAvailableBalance(balance.getAvailableBalance().subtract(request.elDaysClaimed()));entitlementBalanceRepository.saveAndFlush(balance);
+        }
         return LeaveEncashmentResponse.from(encashmentRepository.saveAndFlush(application));
     }
 
     /**
      * Statutory once-per-calendar-year rule for in-service EL encashment: an employee may not have
-     * more than one not-yet-rejected IN_SERVICE_EL application in the same calendar year (by
-     * created_at, in IST - there is no separate "applied date" column). SUPERANNUATION/SEPARATION
-     * encashments are one-time terminal events tied to leaving service, not a recurring yearly
-     * claim, so this rule is scoped to IN_SERVICE_EL only - see the caller.
+     * more than one not-yet-rejected, not-validly-withdrawn IN_SERVICE_EL application in the same
+     * calendar year (by created_at, in IST - there is no separate "applied date" column). A
+     * validly withdrawn application (withdrawn while still PENDING at both gates - see withdraw())
+     * frees up the year exactly like a rejection does; it was never sanctioned and never decided.
+     * SUPERANNUATION/SEPARATION encashments are one-time terminal events tied to leaving service,
+     * not a recurring yearly claim, so this rule is scoped to IN_SERVICE_EL only - see the caller.
      */
     private void enforceOncePerCalendarYear(Employee employee, int year) {
         encashmentRepository.findByEmployeeId(employee.getId()).stream()
                 .filter(a -> a.getEncashmentType() == EncashmentType.IN_SERVICE_EL)
                 .filter(a -> a.getHrApprovalStatus() != ApprovalStatus.REJECTED)
                 .filter(a -> a.getFinanceApprovalStatus() != ApprovalStatus.REJECTED)
+                .filter(a -> !a.isWithdrawn())
                 .filter(a -> a.getCreatedAt().atZone(IST).getYear() == year)
                 .findFirst()
                 .ifPresent(existing -> {
@@ -235,6 +273,21 @@ public class LeaveEncashmentService {
                                     + "A claim (ELE-%d) is already active or sanctioned for %d.",
                             existing.getId(), year));
                 });
+    }
+
+    /**
+     * CONFIRMED JCI rule (E3): an in-service EL encashment request may not exceed 50% of the
+     * authoritative available EL ledger balance at the point of application (frozen at apply() time,
+     * same as the pay snapshot - see applyEmolumentsSnapshot()). Exact fraction, no rounding.
+     */
+    private void enforceMaximumEncashment(BigDecimal availableEl, BigDecimal requestedDays) {
+        BigDecimal maximumEncashable = availableEl.multiply(MAXIMUM_ENCASHMENT_FRACTION);
+        if (requestedDays.compareTo(maximumEncashable) > 0) {
+            throw new BusinessRuleViolationException(
+                    "In-service EL encashment cannot exceed 50% of the authoritative available EL balance: "
+                            + "available " + availableEl + ", maximum encashable " + maximumEncashable
+                            + ", claimed " + requestedDays);
+        }
     }
 
     /**
@@ -257,6 +310,10 @@ public class LeaveEncashmentService {
         application.setDaRateApplied(daRate.getDaPercentage());
         application.setDaEffectiveDate(daRate.getEffectiveFrom());
         application.setGrossAmount(computeGrossAmount(fixation.getBasicPay(), daRate.getDaPercentage(), daysClaimed));
+        // Frozen pay snapshot: the retrospective-arrear engine and the Service Book read THIS, never the current fixation.
+        application.freezePaySnapshot(fixation.getBasicPay(),
+                fixation.getBasicPay().multiply(daRate.getDaPercentage()).divide(HUNDRED, 2, RoundingMode.HALF_UP),
+                DAYS_PER_MONTH.intValue(), LeaveFinancialRevisionService.FORMULA_VERSION, asOfDate);
     }
 
     private BigDecimal computeGrossAmount(BigDecimal basicPay, BigDecimal daPercentage, BigDecimal daysClaimed) {
@@ -268,7 +325,9 @@ public class LeaveEncashmentService {
     @Transactional
     public LeaveEncashmentResponse hrApprove(Long id, EncashmentGateDecisionRequest decision, Long approverEmployeeId) {
         LeaveEncashmentApplication application = findOrThrow(id);
+        requireNotWithdrawn(application);
         requireGateStatus(application.getHrApprovalStatus(), "HR");
+        requireNotApplicant(application, approverEmployeeId);
 
         if (Boolean.TRUE.equals(decision.approve())) {
             application.setHrApprovalStatus(ApprovalStatus.APPROVED);
@@ -285,27 +344,69 @@ public class LeaveEncashmentService {
     @Transactional
     public LeaveEncashmentResponse financeApprove(Long id, EncashmentGateDecisionRequest decision, Long approverEmployeeId) {
         LeaveEncashmentApplication application = findOrThrow(id);
+        requireNotWithdrawn(application);
         if (application.getHrApprovalStatus() != ApprovalStatus.APPROVED) {
             throw new BusinessRuleViolationException(
                     "Encashment application " + id + " requires HR (Gate 1) approval before Finance (Gate 2) can act");
         }
         requireGateStatus(application.getFinanceApprovalStatus(), "Finance");
+        requireNotApplicant(application, approverEmployeeId);
+        if (approverEmployeeId != null && application.getHrApprovedBy() != null && approverEmployeeId.equals(application.getHrApprovedBy().getId())) {
+            throw new BusinessRuleViolationException("FINANCIAL_APPROVAL_CONFLICT: the Finance approver must differ from the HR verifier");
+        }
+        // Finalisation writes related financial and service-book records. They must see the
+        // complete Finance decision (officer, timestamp and remarks), rather than a half-built
+        // application which is only stamped after those records have been created.
+        application.setFinanceApprovedBy(resolveApprover(approverEmployeeId));
+        application.setFinanceApprovedAt(Instant.now());
+        application.setFinanceRemarks(decision.remarks());
 
         if (Boolean.TRUE.equals(decision.approve())) {
+            if (application.getFinanceRecalledAt() != null) application.reopenForFinanceReview();
+            ensurePendingReservation(application);
+            recordFinanceSanction(application, decision);
             application.setFinanceApprovalStatus(ApprovalStatus.APPROVED);
-            finalizeEncashment(application);
+            try {
+                finalizeEncashment(application);
+                // Flush inside this governed operation. This makes a constraint or linked-record
+                // failure rollback here and return a usable Finance message instead of an opaque
+                // HTTP 500 after the controller has already returned.
+                encashmentRepository.saveAndFlush(application);
+            } catch (BusinessRuleViolationException ex) {
+                throw ex;
+            } catch (RuntimeException ex) {
+                throw new BusinessRuleViolationException("Finance concurrence could not be posted; no EL or payment change was saved. " + conciseFailure(ex));
+            }
         } else {
             application.setFinanceApprovalStatus(ApprovalStatus.REJECTED);
             releaseReservation(application);
         }
-        application.setFinanceApprovedBy(resolveApprover(approverEmployeeId));
-        application.setFinanceApprovedAt(Instant.now());
-        application.setFinanceRemarks(decision.remarks());
         return LeaveEncashmentResponse.from(application);
+    }
+
+    private void recordFinanceSanction(LeaveEncashmentApplication application, EncashmentGateDecisionRequest decision) {
+        BigDecimal calculated = application.getGrossAmount();
+        BigDecimal gross = decision.sanctionedGrossAmount() == null ? calculated : decision.sanctionedGrossAmount();
+        BigDecimal tds = decision.tdsAmount() == null ? BigDecimal.ZERO : decision.tdsAmount();
+        if (gross == null || gross.signum() <= 0) throw new BusinessRuleViolationException("FINANCE_SANCTIONED_AMOUNT_REQUIRED");
+        if (tds.signum() < 0 || tds.compareTo(gross) > 0) throw new BusinessRuleViolationException("TDS must be between zero and the sanctioned gross amount.");
+        if (decision.paymentRoute() == null) throw new BusinessRuleViolationException("FINANCE_PAYMENT_ROUTE_REQUIRED");
+        if (decision.paymentRoute() == EncashmentPaymentRoute.PAYROLL && (decision.payrollYear() == null || decision.payrollMonth() == null || decision.payrollMonth() < 1 || decision.payrollMonth() > 12))
+            throw new BusinessRuleViolationException("A valid payroll month and year are required for the payroll payment route.");
+        application.recordFinanceSanction(gross, tds, decision.paymentRoute(), decision.payrollYear(), decision.payrollMonth());
     }
 
     /** Gate 2 approval: debit encashable_current, mark payroll-eligible, and write the digital-service-book entry - all in the same transaction as the Finance decision itself. */
     private void finalizeEncashment(LeaveEncashmentApplication application) {
+        LeaveType el=leaveTypeRepository.findByCode(EL_CODE).orElseThrow(()->new BusinessRuleViolationException("EL leave type is not configured"));
+        if(application.getUnifiedReservedBufferDays()!=null || application.getUnifiedReservedPermanentDays()!=null) {
+            statutoryLeaveLedgerService.finalizeEncashment(application,el,LocalDate.now().getYear(),application.getFinanceApprovedBy());
+            // P3: unified-account arrears are NOT auto-topped-up here; a retrospective revision goes through LeaveFinancialRevisionService (verify/approve/disburse, cumulative, never a leave debit).
+            application.setPayrollEligible(application.getFinancePaymentRoute() == EncashmentPaymentRoute.PAYROLL);
+            if (revisionService != null) revisionService.trackOriginalInService(application, application.getFinanceApprovedBy());
+            application.setServiceBookEntry(writeSanctionServiceBookEntry(application));
+            routeSelectedPayment(application);return;
+        }
         LeaveEntitlementBalance balance = resolveElBalance(application.getEmployee().getId(), LocalDate.now().getYear());
         BigDecimal amount = application.getElDaysClaimed();
 
@@ -321,10 +422,22 @@ public class LeaveEncashmentService {
         LeaveLedgerEntry entry = new LeaveLedgerEntry(application.getEmployee(), balance.getLeaveType(), LocalDate.now(),
                 amount.negate(), "EL encashment debit (" + application.getEncashmentType() + ") - application " + application.getId(),
                 LeaveLedgerSource.EL_ENCASHMENT_DEBIT);
-        leaveLedgerEntryRepository.saveAndFlush(entry);
+        application.setStatutoryDebitEntry(leaveLedgerEntryRepository.saveAndFlush(entry));
 
-        application.setPayrollEligible(true);
+        application.setPayrollEligible(application.getFinancePaymentRoute() == EncashmentPaymentRoute.PAYROLL);
         application.setServiceBookEntry(writeSanctionServiceBookEntry(application));
+        routeSelectedPayment(application);
+    }
+
+    private void routeSelectedPayment(LeaveEncashmentApplication application) {
+        if (application.getFinancePaymentRoute() == EncashmentPaymentRoute.SUPPLEMENTARY_BILL && supplementaryService != null && revisionService != null) {
+            LeaveFinancialEvent event = revisionService.trackOriginalInService(application, application.getFinanceApprovedBy());
+            supplementaryService.createFor(SupplementaryDisbursement.IN_SERVICE_ORIGINAL, application.getId(), "ELE-" + application.getId(), event,
+                    application.getEmployee(), application.getFinanceNetAmount(), application.getFinanceApprovedBy(), false);
+            application.setPayrollEligible(false);
+            return;
+        }
+        routeToSupplementaryIfNonActive(application);
     }
 
     /**
@@ -339,9 +452,9 @@ public class LeaveEncashmentService {
         Employee employee = application.getEmployee();
         LocalDate sanctionDate = LocalDate.now();
         String sanctionRef = "ELE-" + application.getId();
-        BigDecimal basicPay = regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(employee.getId())
-                .map(RegularPayFixation::getBasicPay)
-                .orElse(null);
+        // Frozen snapshot first (V109); the live fixation is only a fallback for pre-V109 rows.
+        BigDecimal basicPay = application.getBasicPayApplied() != null ? application.getBasicPayApplied()
+                : regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(employee.getId()).map(RegularPayFixation::getBasicPay).orElse(null);
         BigDecimal daRate = application.getDaRateApplied();
         BigDecimal daAmount = basicPay != null && daRate != null
                 ? basicPay.multiply(daRate).divide(HUNDRED, 2, RoundingMode.HALF_UP)
@@ -365,6 +478,9 @@ public class LeaveEncashmentService {
         // daysEncashed instead, and render this structured narrative from remarks in full.
         serviceBookEntry.setRemarks(narrative);
         serviceBookEntry.setMigrated(false);
+        Long ledgerEntryId = application.getStatutoryDebitEntry() != null ? application.getStatutoryDebitEntry().getId() : null;
+        Long originalEventId = revisionService != null ? revisionService.trackOriginalInService(application, application.getFinanceApprovedBy()).getId() : null;
+        serviceBookEntry.linkLeaveSource("IN_SERVICE_EL_ENCASHMENT", application.getId(), ledgerEntryId, originalEventId, null);
         return serviceBookRepository.saveAndFlush(serviceBookEntry);
     }
 
@@ -419,11 +535,154 @@ public class LeaveEncashmentService {
     }
 
     private void releaseReservation(LeaveEncashmentApplication application) {
+        if(application.getUnifiedReservedBufferDays()!=null || application.getUnifiedReservedPermanentDays()!=null) {
+            LeaveType el=leaveTypeRepository.findByCode(EL_CODE).orElseThrow(()->new BusinessRuleViolationException("EL leave type is not configured"));statutoryLeaveLedgerService.releaseEncashment(application,el,LocalDate.now().getYear());return;
+        }
         LeaveEntitlementBalance balance = resolveElBalance(application.getEmployee().getId(), LocalDate.now().getYear());
         balance.setEncashableReserved(balance.getEncashableReserved().subtract(application.getElDaysClaimed()));
         balance.setEncashableAvailable(balance.getEncashableAvailable().add(application.getElDaysClaimed()));
         balance.setAvailableBalance(balance.getAvailableBalance().add(application.getElDaysClaimed()));
         entitlementBalanceRepository.saveAndFlush(balance);
+    }
+
+    /**
+     * Post-approval correction (P3): only while nothing has been paid or attached to a payroll run. Posts a linked immutable EL_ENCASHMENT_REVERSAL
+     * (reversal_of = the original debit; the debit row is never touched), returns the days to the same unified pool, withdraws payroll eligibility and
+     * reverses the original payable identity. Once disbursed, correction is a financial recovery, not a leave reversal, and is refused here.
+     */
+    @Transactional
+    public LeaveEncashmentResponse reverseApproved(Long id, String reason, Long actorEmployeeId) {
+        LeaveEncashmentApplication application = findOrThrow(id);
+        if (application.isReversed()) return LeaveEncashmentResponse.from(application);
+        if (application.getFinanceApprovalStatus() != ApprovalStatus.APPROVED || application.getStatutoryDebitEntry() == null) throw new BusinessRuleViolationException("ENCASHMENT_NOT_POSTED");
+        if (application.isPayrollProcessed() || application.getPayrollRun() != null) throw new BusinessRuleViolationException("ENCASHMENT_ALREADY_IN_PAYROLL_REVERSAL_REQUIRES_FINANCIAL_RECOVERY");
+        if (supplementaryService != null && supplementaryService.hasPaidInServiceEncashment(application.getId())) throw new BusinessRuleViolationException("ENCASHMENT_ALREADY_PAID_BY_SUPPLEMENTARY_BILL_REVERSAL_REQUIRES_FINANCIAL_RECOVERY");
+        requireNotApplicant(application, actorEmployeeId);
+        if (application.getFinanceApprovedBy() == null || !application.getFinanceApprovedBy().getId().equals(actorEmployeeId)) throw new BusinessRuleViolationException("Only the Finance official who sanctioned this encashment may recall it.");
+        LeaveType el = leaveTypeRepository.findByCode(EL_CODE).orElseThrow(() -> new BusinessRuleViolationException("EL leave type is not configured"));
+        Employee actor = resolveApprover(actorEmployeeId);
+        LeaveLedgerEntry reversalEntry = (application.getUnifiedReservedBufferDays() != null || application.getUnifiedReservedPermanentDays() != null)
+                ? statutoryLeaveLedgerService.reverseEncashment(application, el, actor) : reverseLegacyEncashment(application, el);
+        application.markReversed(reversalEntry, reason);
+        application.markFinanceRecalled(reason);
+        application.reopenForFinanceReview();
+        // A recalled sanction returns to Finance as an active claim. Recreate its reservation
+        // immediately so the UI's "Under Process (Hold)" and the persisted EL balance agree.
+        // Without this, the next concurrence attempts to consume a zero reservation.
+        reserveForReopenedFinanceReview(application, el);
+        if (revisionService != null) revisionService.reverseOriginalInService(application.getId());
+        // Service Book keeps the original sanction entry and records the reversal as its own compensating entry (same transaction; once per application).
+        if (serviceBookPosting != null && application.getServiceBookEntry() != null) {
+            serviceBookPosting.postEncashmentReversal(application.getServiceBookEntry(), "In-service Earned Leave encashment",
+                    LeaveServiceBookPostingService.IN_SERVICE_ENCASHMENT_REVERSAL_SOURCE, application.getId(), reversalEntry == null ? null : reversalEntry.getId(), reason,
+                    actor == null ? null : actor.getEmployeeCode());
+        }
+        return LeaveEncashmentResponse.from(application);
+    }
+
+    private LeaveLedgerEntry reverseLegacyEncashment(LeaveEncashmentApplication application, LeaveType el) {
+        LeaveEntitlementBalance balance = resolveElBalance(application.getEmployee().getId(), application.getStatutoryDebitEntry().getEntryDate().getYear());
+        BigDecimal amount = application.getElDaysClaimed();
+        balance.setCurrentBalance(balance.getCurrentBalance().add(amount)); balance.setAvailableBalance(balance.getAvailableBalance().add(amount));
+        balance.setEncashableCurrent(balance.getEncashableCurrent().add(amount)); balance.setEncashableAvailable(balance.getEncashableAvailable().add(amount));
+        balance.setEncashableEncashed(balance.getEncashableEncashed().subtract(amount)); balance.setEncashedDays(balance.getEncashedDays().subtract(amount));
+        entitlementBalanceRepository.saveAndFlush(balance);
+        LeaveLedgerEntry reversal = new LeaveLedgerEntry(application.getEmployee(), el, LocalDate.now(), amount, "EL encashment reversal - application " + application.getId(), LeaveLedgerSource.EL_ENCASHMENT_REVERSAL);
+        reversal.setReversalOf(application.getStatutoryDebitEntry());
+        return leaveLedgerEntryRepository.saveAndFlush(reversal);
+    }
+
+    private void reserveForReopenedFinanceReview(LeaveEncashmentApplication application, LeaveType el) {
+        int year = LocalDate.now().getYear();
+        BigDecimal amount = application.getElDaysClaimed();
+        if (application.getUnifiedReservedBufferDays() != null || application.getUnifiedReservedPermanentDays() != null) {
+            statutoryLeaveLedgerService.reserveEncashment(application, el, year, amount);
+            return;
+        }
+        LeaveEntitlementBalance balance = resolveElBalance(application.getEmployee().getId(), year);
+        if (balance.getAvailableBalance().compareTo(amount) < 0) {
+            throw new InsufficientLeaveBalanceException("Insufficient EL balance to hold recalled encashment: available "
+                    + balance.getAvailableBalance() + ", required " + amount);
+        }
+        balance.setEncashableReserved(balance.getEncashableReserved().add(amount));
+        balance.setEncashableAvailable(balance.getEncashableAvailable().subtract(amount));
+        balance.setAvailableBalance(balance.getAvailableBalance().subtract(amount));
+        entitlementBalanceRepository.saveAndFlush(balance);
+    }
+
+    /**
+     * Defensive repair for a claim recalled by an earlier deployment: those rows were returned to
+     * Finance without recreating their EL reservation. New recalls are fixed at recall time above;
+     * this check makes the repair idempotent and lets already-pending claims be concurred safely.
+     */
+    private void ensurePendingReservation(LeaveEncashmentApplication application) {
+        if (application.getUnifiedReservedBufferDays() != null || application.getUnifiedReservedPermanentDays() != null) return;
+        LeaveEntitlementBalance balance = resolveElBalance(application.getEmployee().getId(), LocalDate.now().getYear());
+        BigDecimal amount = application.getElDaysClaimed();
+        BigDecimal reserved = balance.getEncashableReserved();
+        int comparison = reserved.compareTo(amount);
+        if (comparison == 0) return;
+        if (comparison > 0) throw new BusinessRuleViolationException("EL reservation exceeds the encashment claim for application " + application.getId());
+        BigDecimal shortfall = amount.subtract(reserved);
+        if (balance.getAvailableBalance().compareTo(shortfall) < 0) {
+            throw new InsufficientLeaveBalanceException("Insufficient EL balance to restore the pending encashment hold: available "
+                    + balance.getAvailableBalance() + ", required " + shortfall);
+        }
+        balance.setEncashableReserved(reserved.add(shortfall));
+        balance.setEncashableAvailable(balance.getEncashableAvailable().subtract(shortfall));
+        balance.setAvailableBalance(balance.getAvailableBalance().subtract(shortfall));
+        entitlementBalanceRepository.saveAndFlush(balance);
+    }
+
+    /**
+     * Employee-initiated withdrawal (rules E7/E8): only while BOTH gates are still PENDING - once
+     * either HR or Finance has decided it, it's a sanction or a rejection, not a pending request, and
+     * the employee has no unilateral undo (they must ask HR/Finance to reject it instead). Releases
+     * the reserved EL back to the balance/unified pool exactly like a rejection does. Unlike a merely
+     * "active" application, a validly withdrawn one does not block a fresh application in the same
+     * calendar year - see enforceOncePerCalendarYear(). Only the applicant themselves may withdraw
+     * their own application - there is no on-behalf-of-others withdrawal.
+     */
+    @Transactional
+    public LeaveEncashmentResponse withdraw(Long id, String reason, Long callerEmployeeId) {
+        LeaveEncashmentApplication application = findOrThrow(id);
+        if (callerEmployeeId == null || !callerEmployeeId.equals(application.getEmployee().getId())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Not authorized to withdraw another employee's encashment application");
+        }
+        if (application.isWithdrawn()) {
+            return LeaveEncashmentResponse.from(application);
+        }
+        if (application.getHrApprovalStatus() != ApprovalStatus.PENDING
+                || application.getFinanceApprovalStatus() != ApprovalStatus.PENDING) {
+            throw new BusinessRuleViolationException(
+                    "Encashment application " + id + " can no longer be withdrawn - "
+                            + "it has already been decided at the HR or Finance gate");
+        }
+        releaseReservation(application);
+        application.markWithdrawn(reason);
+        return LeaveEncashmentResponse.from(application);
+    }
+
+    /**
+     * CONFIRMED routing: an ACTIVE employee's approved in-service encashment is paid by salary payroll (payroll consumes the approved financial event and
+     * never recalculates leave); a non-active (retired/separated) payee goes to the supplementary disbursement route - no reactivation, no leave effect,
+     * no salary payroll. Idempotent; also called by payroll compute for a payee who separated after approval.
+     */
+    @Transactional
+    public void routeToSupplementaryIfNonActive(LeaveEncashmentApplication application) {
+        if (supplementaryService == null || revisionService == null || application.getGrossAmount() == null
+                || SupplementaryDisbursementService.isPayrollActive(application.getEmployee())) return;
+        LeaveFinancialEvent original = revisionService.trackOriginalInService(application, application.getFinanceApprovedBy());
+        supplementaryService.createFor(SupplementaryDisbursement.IN_SERVICE_ORIGINAL, application.getId(), "ELE-" + application.getId(), original,
+                application.getEmployee(), application.getGrossAmount(), application.getFinanceApprovedBy(), false);
+        application.setPayrollEligible(false);
+    }
+
+    private void requireNotApplicant(LeaveEncashmentApplication application, Long approverEmployeeId) {
+        if (approverEmployeeId != null && approverEmployeeId.equals(application.getEmployee().getId())) {
+            throw new BusinessRuleViolationException("FINANCIAL_APPROVAL_CONFLICT: an employee cannot approve their own encashment claim");
+        }
     }
 
     private void requireGateStatus(ApprovalStatus status, String gateName) {
@@ -432,11 +691,26 @@ public class LeaveEncashmentService {
         }
     }
 
+    private void requireNotWithdrawn(LeaveEncashmentApplication application) {
+        if (application.isWithdrawn()) {
+            throw new BusinessRuleViolationException(
+                    "Encashment application " + application.getId() + " was withdrawn and cannot be approved or rejected");
+        }
+    }
+
     private Employee resolveApprover(Long approverEmployeeId) {
         if (approverEmployeeId == null) {
             return null;
         }
         return employeeRepository.findById(approverEmployeeId).orElse(null);
+    }
+
+    private String conciseFailure(Throwable failure) {
+        Throwable cause = failure;
+        while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
+        String message = cause.getMessage();
+        if (message == null || message.isBlank()) return "Please contact the system administrator with application reference ELE.";
+        return message.length() > 400 ? message.substring(0, 400) : message;
     }
 
     private LeaveEntitlementBalance resolveElBalance(Long employeeId, int year) {
@@ -448,7 +722,7 @@ public class LeaveEncashmentService {
     }
 
     private LeaveEncashmentApplication findOrThrow(Long id) {
-        return encashmentRepository.findById(id)
+        return encashmentRepository.findForUpdate(id)
                 .orElseThrow(() -> new MasterDataNotFoundException("Leave Encashment Application", id));
     }
 }

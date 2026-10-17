@@ -224,6 +224,13 @@ public class EmployeeQualification implements Auditable {
         this.verifiedAt = Instant.now();
     }
 
+    /** PIMS Phase 2B-2: called when an approved QualificationChangeRequest (CORRECT) changes the content of an already-verified qualification - the prior verification no longer attests to the new content, so it is deliberately not carried forward; HR must re-verify via the existing markVerified() action. */
+    public void resetVerification() {
+        this.verified = false;
+        this.verifiedBy = null;
+        this.verifiedAt = null;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

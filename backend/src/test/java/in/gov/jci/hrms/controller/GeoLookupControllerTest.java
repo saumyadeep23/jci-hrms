@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** PIMS_SPEC.md route alias for LookupController's /api/lookups/pincode - see GeoLookupController. */
 @WebMvcTest(GeoLookupController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "EMPLOYEE")
 class GeoLookupControllerTest {
 

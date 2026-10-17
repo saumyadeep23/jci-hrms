@@ -2,6 +2,7 @@ package in.gov.jci.hrms.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -63,6 +64,22 @@ public class LeaveBaselineInitialization {
     @JoinColumn(name = "verified_by")
     private Employee verifiedBy;
 
+    @Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 30)
+    private LeaveBaselineStatus status = LeaveBaselineStatus.APPROVED;
+
+    @Column(name = "entered_by_username", length = 255)
+    private String enteredByUsername;
+
+    @Column(name = "entered_at")
+    private Instant enteredAt;
+
+    @Column(name = "approved_by_username", length = 255)
+    private String approvedByUsername;
+
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
     @Column(name = "is_locked", nullable = false)
     private boolean locked = true;
 
@@ -77,14 +94,12 @@ public class LeaveBaselineInitialization {
     protected LeaveBaselineInitialization() {
     }
 
-    public LeaveBaselineInitialization(Employee employee, LeaveType leaveType, LocalDate asOnDate, BigDecimal openingBalance,
-                                        BigDecimal openingEncashableEl, BigDecimal openingEnjoyableEl) {
+    public LeaveBaselineInitialization(Employee employee, LeaveType leaveType, LocalDate asOnDate, BigDecimal openingBalance) {
         this.employee = employee;
         this.leaveType = leaveType;
         this.asOnDate = asOnDate;
         this.openingBalance = openingBalance;
-        this.openingEncashableEl = openingEncashableEl != null ? openingEncashableEl : BigDecimal.ZERO;
-        this.openingEnjoyableEl = openingEnjoyableEl != null ? openingEnjoyableEl : BigDecimal.ZERO;
+        // openingEncashableEl / openingEnjoyableEl remain at their DB default (0) — the split concept is abolished
     }
 
     public UUID getBaselineId() {
@@ -138,6 +153,17 @@ public class LeaveBaselineInitialization {
     public void setVerifiedBy(Employee verifiedBy) {
         this.verifiedBy = verifiedBy;
     }
+
+    public LeaveBaselineStatus getStatus() { return status; }
+    public void setStatus(LeaveBaselineStatus status) { this.status = status; }
+    public String getEnteredByUsername() { return enteredByUsername; }
+    public void setEnteredByUsername(String enteredByUsername) { this.enteredByUsername = enteredByUsername; }
+    public Instant getEnteredAt() { return enteredAt; }
+    public void setEnteredAt(Instant enteredAt) { this.enteredAt = enteredAt; }
+    public String getApprovedByUsername() { return approvedByUsername; }
+    public void setApprovedByUsername(String approvedByUsername) { this.approvedByUsername = approvedByUsername; }
+    public Instant getApprovedAt() { return approvedAt; }
+    public void setApprovedAt(Instant approvedAt) { this.approvedAt = approvedAt; }
 
     public boolean isLocked() {
         return locked;

@@ -1,10 +1,33 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
+import { Download, Printer } from 'lucide-react'
 import { apiClient } from '../../../api/client'
-import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader } from '../../../components/common/ui'
+import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, SecondaryButton } from '../../../components/common/ui'
 import { EmployeePickerInput } from '../../../components/common/EmployeePickerInput'
 import type { CpfPassbookResponse, EmployeeResponse } from '../../../types/api'
+
+/** CPF Member Statement export - a plain CSV of the currently displayed financial year's ledger entries, same column set as the on-screen table. */
+function exportStatementCsv(employee: EmployeeResponse, finYear: string, data: CpfPassbookResponse) {
+  const headers = [
+    'Month/Year', 'Type', 'EMP', 'JCI', 'VPF', 'CPF Loan', 'NRW EMP', 'NRW JCI', 'NRW VPF', 'Loan Repay Principal',
+    'Loan Repay Interest', 'Running Balance',
+  ]
+  const lines = [headers.join(',')]
+  for (const e of data.entries) {
+    lines.push([
+      e.displayPeriod, e.entryType, e.eeShareCredit, e.erShareCredit, e.vpfCredit, e.sancCpfLoan, e.sancNrwEe,
+      e.sancNrwEr, e.sancNrwVpf, e.loanRepayPrincipal, e.loanRepayInterest, e.runningTotalBalance,
+    ].join(','))
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${employee.employeeCode}-cpf-statement-${finYear}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
 
 function finYearOf(date: Date): string {
   const startYear = date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1
@@ -65,6 +88,18 @@ export function CpfPassbookView() {
       <PageHeader
         title="CPF Passbook"
         description="Member CPF Trust ledger, with an in-year interest projection shown live on every read (nothing is posted until the annual run or an exit settlement crystallizes it)."
+        actions={
+          data && employee ? (
+            <>
+              <SecondaryButton onClick={() => exportStatementCsv(employee, finYear, data)}>
+                <Download size={14} /> Export Statement
+              </SecondaryButton>
+              <SecondaryButton onClick={() => window.print()}>
+                <Printer size={14} /> Print
+              </SecondaryButton>
+            </>
+          ) : undefined
+        }
       />
 
       <Card className="mb-6">

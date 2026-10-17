@@ -1,0 +1,1 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.RpCandidateScore; import org.springframework.data.jpa.repository.JpaRepository; public interface RpCandidateScoreRepository extends JpaRepository<RpCandidateScore,Long>{}

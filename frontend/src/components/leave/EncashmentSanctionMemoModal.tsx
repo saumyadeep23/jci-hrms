@@ -15,6 +15,10 @@ export interface SanctionMemoData {
   arrearAmount: number
   arrearSettled: boolean
   sanctionDate: string
+  hrApprovedByName?: string | null
+  hrApprovedByDesignation?: string | null
+  financeApprovedByName?: string | null
+  financeApprovedByDesignation?: string | null
 }
 
 function formatInr(value: number | null | undefined): string {
@@ -95,8 +99,8 @@ export function EncashmentSanctionMemoModal({ app, onClose }: { app: SanctionMem
         </table>
 
         <div className="grid grid-cols-2 gap-4 pt-8 text-xs">
-          <div className="border-t border-slate-400 pt-1 text-center">HR Sanctioning Authority</div>
-          <div className="border-t border-slate-400 pt-1 text-center">Accounts Officer</div>
+          <div className="border-t border-slate-400 pt-1 text-center">{app.hrApprovedByName ?? 'HR Sanctioning Authority'}{app.hrApprovedByDesignation && <><br />{app.hrApprovedByDesignation}</>}</div>
+          <div className="border-t border-slate-400 pt-1 text-center">{app.financeApprovedByName ?? 'Accounts Officer'}{app.financeApprovedByDesignation && <><br />{app.financeApprovedByDesignation}</>}</div>
         </div>
 
         <div className="border-t border-slate-300 pt-3 text-xs text-slate-600">

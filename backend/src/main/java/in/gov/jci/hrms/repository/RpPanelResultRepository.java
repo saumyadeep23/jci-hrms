@@ -1,0 +1,1 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.RpPanelResult; import org.springframework.data.jpa.repository.JpaRepository; import java.util.UUID; public interface RpPanelResultRepository extends JpaRepository<RpPanelResult,UUID>{ boolean existsByCaseRecord_IdAndPanelTypeAndPanelStatus(UUID caseId, String panelType, String panelStatus); }

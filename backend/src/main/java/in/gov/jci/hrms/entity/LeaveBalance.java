@@ -9,6 +9,9 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Version;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -46,14 +49,28 @@ public class LeaveBalance implements Auditable {
     @Column(name = "year", nullable = false)
     private Integer year;
 
-    @Column(name = "credited_days", nullable = false, precision = 4, scale = 1)
+    @Column(name = "credited_days", nullable = false, precision = 12, scale = 8)
     private BigDecimal creditedDays = BigDecimal.ZERO;
 
-    @Column(name = "used_days", nullable = false, precision = 4, scale = 1)
+    @Column(name = "used_days", nullable = false, precision = 12, scale = 8)
     private BigDecimal usedDays = BigDecimal.ZERO;
 
-    @Column(name = "reserved_days", nullable = false, precision = 4, scale = 1)
+    @Column(name = "reserved_days", nullable = false, precision = 12, scale = 8)
     private BigDecimal reservedDays = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "authority_state", nullable = false, length = 32)
+    private LeaveAuthorityState authorityState = LeaveAuthorityState.LEGACY;
+
+    @Column(name = "buffer_days", nullable = false, precision = 12, scale = 8)
+    private BigDecimal bufferDays = BigDecimal.ZERO;
+
+    @Column(name = "reserved_buffer_days", nullable = false, precision = 12, scale = 8)
+    private BigDecimal reservedBufferDays = BigDecimal.ZERO;
+
+    @Version
+    @Column(name = "projection_version", nullable = false)
+    private Long projectionVersion = 0L;
 
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
@@ -113,6 +130,18 @@ public class LeaveBalance implements Auditable {
         return creditedDays.subtract(usedDays).subtract(reservedDays);
     }
 
+    public BigDecimal getPermanentBalance() { return creditedDays.subtract(usedDays); }
+    public BigDecimal getPermanentAvailable() { return getAvailableDays(); }
+    public LeaveAuthorityState getAuthorityState() { return authorityState; }
+    public void setAuthorityState(LeaveAuthorityState value) { authorityState = value; }
+    public BigDecimal getBufferDays() { return bufferDays; }
+    public void setBufferDays(BigDecimal value) { bufferDays = value; }
+    public BigDecimal getReservedBufferDays() { return reservedBufferDays; }
+    public void setReservedBufferDays(BigDecimal value) { reservedBufferDays = value; }
+    public BigDecimal getAvailableBufferDays() { return bufferDays.subtract(reservedBufferDays); }
+    public BigDecimal getUnifiedAvailableDays() { return getPermanentAvailable().add(getAvailableBufferDays()); }
+    public Long getProjectionVersion() { return projectionVersion; }
+
     public Instant getUpdatedAt() {
         return updatedAt;
     }
@@ -136,6 +165,9 @@ public class LeaveBalance implements Auditable {
         snapshot.put("creditedDays", creditedDays);
         snapshot.put("usedDays", usedDays);
         snapshot.put("reservedDays", reservedDays);
+        snapshot.put("authorityState", authorityState);
+        snapshot.put("bufferDays", bufferDays);
+        snapshot.put("reservedBufferDays", reservedBufferDays);
         return snapshot;
     }
 }

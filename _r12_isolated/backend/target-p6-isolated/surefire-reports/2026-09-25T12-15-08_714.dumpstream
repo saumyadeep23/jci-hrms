@@ -1,0 +1,5 @@
+# Created at 2026-09-25T12:15:08.933
+Boot Manifest-JAR contains absolute paths in classpath 'E:\jci-hrms-dev-env\backend\target-p6-isolated\test-classes'
+Hint: <argLine>-Djdk.net.URLClassPath.disableClassPathURLCheck=true</argLine>
+'other' has different root
+

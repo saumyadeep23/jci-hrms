@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * by role membership - only the permission matters.
  */
 @WebMvcTest(TerminalSettlementController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 class TerminalSettlementControllerSecurityTest {
 
     @Autowired
@@ -73,13 +73,13 @@ class TerminalSettlementControllerSecurityTest {
     void approve_withDisbursementAuthorizePermission_reachesTheService() {
         when(rbac.hasPermission(any(), eq("DISBURSEMENT_AUTHORIZE"))).thenReturn(true);
         TerminalSettlement settlement = mock(TerminalSettlement.class);
-        when(terminalSettlementService.approve(1L)).thenReturn(settlement);
+        when(terminalSettlementService.approve(eq(1L), any())).thenReturn(settlement);
 
         try {
             mockMvc.perform(post("/api/v1/settlements/1/approve"));
         } catch (Exception ignored) {
             // response-building failure, not an authorization failure - see comment above
         }
-        org.mockito.Mockito.verify(terminalSettlementService).approve(1L);
+        org.mockito.Mockito.verify(terminalSettlementService).approve(eq(1L), any());
     }
 }

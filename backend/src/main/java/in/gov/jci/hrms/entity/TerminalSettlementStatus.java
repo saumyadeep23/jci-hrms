@@ -4,5 +4,6 @@ public enum TerminalSettlementStatus {
     DRAFT,
     AUDITED,
     APPROVED,
-    DISBURSED
+    DISBURSED,
+    REVERSED
 }

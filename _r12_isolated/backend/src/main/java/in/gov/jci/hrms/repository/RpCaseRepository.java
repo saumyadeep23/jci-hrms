@@ -1,0 +1,9 @@
+package in.gov.jci.hrms.repository;
+
+import in.gov.jci.hrms.entity.RpCase;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.UUID;
+
+public interface RpCaseRepository extends JpaRepository<RpCase, UUID> {
+    boolean existsByCaseNumber(String caseNumber);
+}

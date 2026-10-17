@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, Trash2 } from 'lucide-react'
 import { apiClient } from '../../api/client'
 import { formatDate } from '../../lib/date'
+import { formatEmployeeName } from '../../lib/employeeName'
 import { useToast } from '../../components/common/ToastProvider'
 import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, PrimaryButton, SecondaryButton } from '../../components/common/ui'
 import type { OnboardingDraftResponse, OnboardingStatus, Page } from '../../types/api'
@@ -77,7 +78,7 @@ export function OnboardingDraftsPage() {
                   <tr key={draft.id} className="border-b border-slate-100">
                     <td className="py-2 pr-3 font-medium">{draft.draftCode}</td>
                     <td className="py-2 pr-3">
-                      {draft.personal ? `${draft.personal.firstName} ${draft.personal.lastName}` : <span className="text-slate-400">Not yet named</span>}
+                      {formatEmployeeName(draft.personal?.firstName, null, draft.personal?.lastName) || <span className="text-slate-400">Not yet named</span>}
                     </td>
                     <td className="py-2 pr-3">
                       <div className="flex items-center gap-2">

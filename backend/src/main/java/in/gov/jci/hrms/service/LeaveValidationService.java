@@ -56,6 +56,11 @@ public class LeaveValidationService {
         this.holidayRepository = holidayRepository;
     }
 
+    /** JCI Leave Policy combination allow-lists (V118): "CL only with Special Casual Leave / Restricted Holidays". Optional so that pure unit tests keep the two-argument constructor. */
+    private LeavePolicyRepository policyRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPolicyRepository(LeavePolicyRepository value) { this.policyRepository = value; }
+
     /**
      * Runs every structural CCS rule (half-day-session eligibility, 5-year
      * continuous-absence cap, contiguous-CL restriction) and returns the
@@ -67,11 +72,18 @@ public class LeaveValidationService {
      */
     public BigDecimal validateAndComputeDebitableDays(Employee employee, LeaveType leaveType, LocalDate startDate,
                                                         LocalDate endDate, LeaveSession leaveSession) {
+        return validateAndComputeDebitableDays(employee, leaveType, startDate, endDate, leaveSession, null);
+    }
+
+    /** @param details the applicant's category details (only the EL 'preparatoryToRetirement' flag is read here). */
+    public BigDecimal validateAndComputeDebitableDays(Employee employee, LeaveType leaveType, LocalDate startDate,
+                                                        LocalDate endDate, LeaveSession leaveSession, java.util.Map<String, Object> details) {
         if (endDate.isBefore(startDate)) {
             throw new BusinessRuleViolationException("endDate must not be before startDate");
         }
         validateHalfDaySessionRestrictedToCl(leaveType, leaveSession, startDate, endDate);
         validateMaxContinuousAbsence(startDate, endDate);
+        validateEarnedLeaveSpellLimit(leaveType, startDate, endDate, details != null && Boolean.TRUE.equals(details.get("preparatoryToRetirement")));
         validateNoContiguousClAndStatutoryLeave(employee, leaveType, startDate, endDate);
 
         return computeDebitableDays(leaveType, startDate, endDate, leaveSession);
@@ -106,6 +118,14 @@ public class LeaveValidationService {
         }
     }
 
+    /** Policy 4.2.2(vii)/(viii): EL up to 180 days at a time; up to 300 days when taken as leave preparatory to retirement (subject to the authority's approval). */
+    private void validateEarnedLeaveSpellLimit(LeaveType leaveType, LocalDate startDate, LocalDate endDate, boolean preparatoryToRetirement) {
+        long calendarDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
+        if ("EL".equals(leaveType.getCode()) && calendarDays > (preparatoryToRetirement ? 300 : 180)) {
+            throw new BusinessRuleViolationException("EL_EXTENDED_SPELL_REQUIRES_AUTHORISED_EXCEPTION: normal EL is limited to 180 days per spell");
+        }
+    }
+
     /**
      * CL cannot be applied contiguously (no gap) immediately before or after
      * EL, HPL, or CCL - checked in both directions, against currently
@@ -114,6 +134,11 @@ public class LeaveValidationService {
      */
     private void validateNoContiguousClAndStatutoryLeave(Employee employee, LeaveType leaveType, LocalDate startDate,
                                                            LocalDate endDate) {
+        if (policyRepository != null && !policyRepository.combinationAllowlist(leaveType.getId()).isEmpty()
+                || policyRepository != null && anyAdjacentTypeHasAllowlist(employee, startDate, endDate)) {
+            validateAgainstAllowlists(employee, leaveType, startDate, endDate);
+            return;
+        }
         boolean newIsCl = "CL".equals(leaveType.getCode());
         boolean newIsRestricted = CONTIGUOUS_RESTRICTED_CODES.contains(leaveType.getCode());
         if (!newIsCl && !newIsRestricted) {
@@ -133,6 +158,36 @@ public class LeaveValidationService {
             }
             if (newIsRestricted && "CL".equals(existingCode)) {
                 throw new BusinessRuleViolationException(leaveType.getCode() + " cannot be applied contiguously before/after CL");
+            }
+        }
+    }
+
+    private List<LeaveApplication> adjacentApproved(Employee employee, LocalDate startDate, LocalDate endDate) {
+        List<LeaveApplication> adjacent = new ArrayList<>();
+        adjacent.addAll(leaveApplicationRepository.findByEmployeeIdAndStatusAndEndDate(employee.getId(), LeaveApplicationStatus.APPROVED, startDate.minusDays(1)));
+        adjacent.addAll(leaveApplicationRepository.findByEmployeeIdAndStatusAndStartDate(employee.getId(), LeaveApplicationStatus.APPROVED, endDate.plusDays(1)));
+        return adjacent;
+    }
+
+    private boolean anyAdjacentTypeHasAllowlist(Employee employee, LocalDate startDate, LocalDate endDate) {
+        return adjacentApproved(employee, startDate, endDate).stream().anyMatch(a -> !policyRepository.combinationAllowlist(a.getLeaveType().getId()).isEmpty());
+    }
+
+    /** Two leaves that meet without a gap are permitted only if every type carrying an allow-list lists the other (a type is always combinable with itself). */
+    private void validateAgainstAllowlists(Employee employee, LeaveType leaveType, LocalDate startDate, LocalDate endDate) {
+        Set<Long> own = policyRepository.combinationAllowlist(leaveType.getId());
+        for (LeaveApplication existing : adjacentApproved(employee, startDate, endDate)) {
+            LeaveType other = existing.getLeaveType();
+            if (other.getId().equals(leaveType.getId())) continue;
+            Set<Long> theirs = policyRepository.combinationAllowlist(other.getId());
+            boolean ownBlocks = !own.isEmpty() && !own.contains(other.getId());
+            boolean theirBlocks = !theirs.isEmpty() && !theirs.contains(leaveType.getId());
+            if (ownBlocks || theirBlocks) {
+                String restricted = ownBlocks ? leaveType.getCode() : other.getCode();
+                String counterpart = ownBlocks ? other.getCode() : leaveType.getCode();
+                throw new in.gov.jci.hrms.exception.IncompatibleLeaveCombinationException(
+                        ownBlocks ? leaveType.getCode() + " cannot be applied contiguously before/after " + counterpart + " (leave policy 4.2.1(iii): " + restricted + " may be combined only with Special Casual Leave / Restricted Holidays)"
+                                  : leaveType.getCode() + " cannot be applied contiguously before/after " + counterpart + " (leave policy 4.2.1(iii): " + restricted + " may be combined only with Special Casual Leave / Restricted Holidays)");
             }
         }
     }

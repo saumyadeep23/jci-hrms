@@ -38,16 +38,22 @@ public class SecurityConfig {
     private final String issuerUri;
     private final String localDevSecret;
     private final String authMode;
+    private final List<String> corsAllowedOrigins;
     private final Environment environment;
+    private final CookieBearerTokenResolver bearerTokenResolver;
 
     public SecurityConfig(@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:}") String issuerUri,
                            @Value("${security.jwt.local-dev-secret}") String localDevSecret,
                            @Value("${security.auth.mode:local-dev}") String authMode,
-                           Environment environment) {
+                           @Value("#{'${hrms.cors.allowed-origins}'.split(',')}") List<String> corsAllowedOrigins,
+                           Environment environment,
+                           CookieBearerTokenResolver bearerTokenResolver) {
         this.issuerUri = issuerUri;
         this.localDevSecret = localDevSecret;
         this.authMode = authMode;
+        this.corsAllowedOrigins = corsAllowedOrigins.stream().map(String::trim).filter(value -> !value.isEmpty()).toList();
         this.environment = environment;
+        this.bearerTokenResolver = bearerTokenResolver;
     }
 
     @Bean
@@ -71,8 +77,14 @@ public class SecurityConfig {
                         // design. Token validity/expiry/single-use is enforced entirely inside
                         // UserOnboardingService.activate(), not by authentication.
                         .requestMatchers(HttpMethod.POST, "/api/public/activation").permitAll()
+                        // Password login/logout and the setup/reset flow are all pre-auth by design -
+                        // see AuthController and PublicPasswordController's own class javadoc.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/public/password/**").permitAll()
                         .anyRequest().authenticated())
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .bearerTokenResolver(bearerTokenResolver)
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
         return http.build();
     }
 
@@ -84,28 +96,14 @@ public class SecurityConfig {
      * same-origin behind the reverse proxy. This bean remains as a fallback for anyone who bypasses the
      * proxy and calls this API directly from browser JS on a different origin (e.g. ad-hoc testing
      * against a raw http://localhost:8080 target) - it is no longer load-bearing for the primary dev/
-     * prod request path, so a LAN IP outside the two wildcarded subnets below no longer breaks normal
-     * usage the way it used to. Origins are listed explicitly (not "*") because allowCredentials(true)
-     * requires it.
+     * prod request path. Origins are supplied as environment configuration and are exact (not "*")
+     * because allowCredentials(true) requires it. The local default is localhost only; LAN/device
+     * testing should use the proxy rather than broadening a backend allowlist.
      */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of(
-                "http://localhost:5173",
-                "http://127.0.0.1:5173",
-                "https://localhost:5173",
-                "https://127.0.0.1:5173",
-                "http://localhost:3000",
-                // Fallback only (see class javadoc above) for direct, non-proxied LAN access - a wildcard
-                // pattern for the whole home/office subnet rather than one hardcoded dev machine IP, since
-                // that IP changes across networks/DHCP leases. HTTPS only: mixed content would block API
-                // calls from an HTTPS frontend page anyway once server.ssl.enabled is turned on for this.
-                // Add this machine's own subnet here only if you have a specific reason to call this API
-                // directly instead of through the Vite proxy - the proxy path (the default, recommended
-                // flow) does not need an entry here at all, on any subnet.
-                "https://192.168.31.*:5173",
-                "https://192.168.137.*:5173"));
+        configuration.setAllowedOrigins(corsAllowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"));
         // Without this, the browser JS can't read these response headers cross-origin -

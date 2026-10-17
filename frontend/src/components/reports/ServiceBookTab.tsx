@@ -9,6 +9,7 @@ import { Modal } from '../common/Modal'
 import { FormErrorBanner } from '../common/FormErrorBanner'
 import { EmptyState, ErrorState, FieldError, LoadingState, PrimaryButton, SecondaryButton, errorInputClass } from '../common/ui'
 import { DepartmentFilter } from './DepartmentFilter'
+import { LeaveSourceTrace } from '../leave/LeaveSourceTrace'
 import type { CareerEventType, DesignationResponse, GradeScaleMasterResponse, Page, RegionalOfficeResponse, ServiceBookEventRequest, ServiceBookEventResponse } from '../../types/api'
 
 const EVENT_TYPES: CareerEventType[] = ['PROMOTION', 'TRANSFER', 'MACP', 'PAY_REVISION', 'PENALTY_WITHHOLD_INCREMENT', 'PENALTY_CENSUROUS', 'EOL_LWP']
@@ -111,6 +112,7 @@ export function ServiceBookTab({ employeeId }: { employeeId: number }) {
                 </p>
               )}
               {event.remarks && <p className="mt-1 text-xs text-slate-500">{event.remarks}</p>}
+              <LeaveSourceTrace event={event} />
             </li>
           ))}
         </ul>

@@ -5,5 +5,6 @@ public enum MaritalStatus {
     MARRIED,
     WIDOWED,
     DIVORCED,
+    LEGALLY_SEPARATED,
     OTHER
 }

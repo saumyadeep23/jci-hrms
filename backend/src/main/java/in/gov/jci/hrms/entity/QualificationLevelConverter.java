@@ -25,6 +25,7 @@ public class QualificationLevelConverter implements AttributeConverter<Qualifica
             case POST_GRADUATION -> "POST_GRADUATION";
             case DOCTORATE_PHD -> "DOCTORATE_PHD";
             case PROFESSIONAL_CERTIFICATION -> "PROFESSIONAL_CERTIFICATION";
+            case CA_CMA_CS -> "CA_CMA_CS";
             case OTHER -> "OTHER";
         };
     }
@@ -42,6 +43,7 @@ public class QualificationLevelConverter implements AttributeConverter<Qualifica
             case "POST_GRADUATION" -> QualificationLevel.POST_GRADUATION;
             case "DOCTORATE_PHD" -> QualificationLevel.DOCTORATE_PHD;
             case "PROFESSIONAL_CERTIFICATION" -> QualificationLevel.PROFESSIONAL_CERTIFICATION;
+            case "CA_CMA_CS" -> QualificationLevel.CA_CMA_CS;
             case "OTHER" -> QualificationLevel.OTHER;
             default -> throw new IllegalArgumentException("Unknown qualification_level value: " + dbData);
         };

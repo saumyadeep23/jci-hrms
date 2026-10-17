@@ -39,12 +39,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * SEC-002 (docs/security/SEC_001_002_REMEDIATION.md): the ownership-related
- * tests here (marked below) directly regression-cover the fix - a punch for
- * an employeeId other than the caller's own now requires HR_ADMIN/SUPER_ADMIN,
- * where it previously required only isAuthenticated().
+ * tests here (marked below) directly regression-cover the fix - identity always comes
+ * from the JWT employee_id claim; a punch naming another employee is rejected for every
+ * role (no on-behalf path), and a principal without an employee identity cannot punch.
  */
 @WebMvcTest(MobilePunchController.class)
-@Import({SecurityConfig.class, AttendanceAggregationSecurity.class})
+@Import({WebMvcSecuritySliceConfig.class, AttendanceAggregationSecurity.class})
 @WithMockUser(roles = "HR_ADMIN")
 class MobilePunchControllerTest {
 
@@ -56,6 +56,11 @@ class MobilePunchControllerTest {
 
     @MockBean
     private MobilePunchService mobilePunchService;
+
+    /** A caller whose identity (employee_id claim) is server-resolved, as in production. */
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor caller(long employeeId, String role) {
+        return jwt().jwt(b -> b.claim("employee_id", String.valueOf(employeeId))).authorities(new SimpleGrantedAuthority("ROLE_" + role));
+    }
 
     private MobilePunchRequest validRequest() {
         return new MobilePunchRequest(1L, Instant.parse("2026-08-23T09:00:00Z"), PunchType.IN,
@@ -76,7 +81,8 @@ class MobilePunchControllerTest {
 
         mockMvc.perform(post("/api/attendance/punch")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(caller(1, "EMPLOYEE")))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/attendance/punch/1"))
                 .andExpect(jsonPath("$.reviewStatus").value("VALID"));
@@ -90,7 +96,8 @@ class MobilePunchControllerTest {
 
         mockMvc.perform(post("/api/attendance/punch")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(caller(1, "EMPLOYEE")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.reviewStatus").value("FLAGGED_FOR_REVIEW"))
                 .andExpect(jsonPath("$.isWithinGeofence").value(false));
@@ -125,7 +132,8 @@ class MobilePunchControllerTest {
 
         mockMvc.perform(post("/api/attendance/punch")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(caller(1, "EMPLOYEE")))
                 .andExpect(status().isNotFound());
     }
 
@@ -223,29 +231,55 @@ class MobilePunchControllerTest {
 
     /** Same cross-employee attempt from a non-HR admin-tier role (FINANCE_ADMIN) - also denied; only HR_ADMIN/SUPER_ADMIN may act on another employee's behalf. */
     @Test
-    @WithMockUser(roles = "FINANCE_ADMIN")
     void create_asFinanceAdminForAnotherEmployeeId_returns403() throws Exception {
-        MobilePunchRequest forSomeoneElse = validRequest(); // employeeId = 1L; @WithMockUser carries no employee_id claim
+        MobilePunchRequest forSomeoneElse = validRequest(); // employeeId = 1L, caller is employee 3
 
         mockMvc.perform(post("/api/attendance/punch")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(forSomeoneElse)))
+                        .content(objectMapper.writeValueAsString(forSomeoneElse))
+                        .with(caller(3, "FINANCE_ADMIN")))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(mobilePunchService);
     }
 
-    /** The legitimate privileged workflow the endpoint's javadoc always described ("an HR tool"), now actually enforced. Class-level @WithMockUser(roles = "HR_ADMIN") applies here. */
+    /** Contract (Attendance Engine acceptance): the self-service punch endpoint has no on-behalf path for any role - HR_ADMIN included. Corrections go through regularization. */
     @Test
-    void create_asHrAdminForAnotherEmployeeId_returns201() throws Exception {
+    void create_asHrAdminForAnotherEmployeeId_returns403_andServiceIsNeverInvoked() throws Exception {
+        MobilePunchRequest request = validRequest(); // employeeId = 1L, caller is employee 2
+
+        mockMvc.perform(post("/api/attendance/punch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(caller(2, "HR_ADMIN")))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(mobilePunchService);
+    }
+
+    /** SEC-002: identity is only the principal - the service is invoked with the principal's id and onBehalf=false. */
+    @Test
+    void create_alwaysInvokesTheServiceWithThePrincipalsEmployeeIdAndNoOnBehalf() throws Exception {
         MobilePunchRequest request = validRequest();
-        when(mobilePunchService.create(any(MobilePunchRequest.class), any(), anyBoolean()))
+        when(mobilePunchService.create(any(MobilePunchRequest.class), org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.eq(false)))
                 .thenReturn(responseFor(1L, request, ReviewStatus.VALID));
 
         mockMvc.perform(post("/api/attendance/punch")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(caller(1, "HR_ADMIN")))
                 .andExpect(status().isCreated());
+    }
+
+    /** A principal with no employee identity (e.g. a service/admin account) cannot punch at all. */
+    @Test
+    void create_asPrincipalWithoutEmployeeIdentity_returns400_andServiceIsNeverInvoked() throws Exception {
+        mockMvc.perform(post("/api/attendance/punch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validRequest())))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(mobilePunchService);
     }
 
     /** Service-layer defense-in-depth (SEC-002 remediation doc, "another API path" scenario): even if authorization were somehow bypassed, the service itself rejects a mismatched target. */
@@ -257,7 +291,8 @@ class MobilePunchControllerTest {
 
         mockMvc.perform(post("/api/attendance/punch")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
+                        .content(objectMapper.writeValueAsString(request))
+                        .with(caller(1, "EMPLOYEE")))
                 .andExpect(status().isForbidden());
     }
 }

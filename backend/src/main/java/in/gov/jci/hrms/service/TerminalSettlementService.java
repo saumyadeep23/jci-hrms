@@ -3,6 +3,8 @@ package in.gov.jci.hrms.service;
 import in.gov.jci.hrms.dto.TerminalSettlementBeneficiaryRequest;
 import in.gov.jci.hrms.dto.TerminalSettlementCalculation;
 import in.gov.jci.hrms.entity.BankAccountStatus;
+import in.gov.jci.hrms.entity.TerminalLeaveVerificationCertificate;
+import in.gov.jci.hrms.entity.LeaveLedgerEntry;
 import in.gov.jci.hrms.entity.BeneficiaryType;
 import in.gov.jci.hrms.entity.CpfBalanceLedger;
 import in.gov.jci.hrms.entity.Employee;
@@ -13,6 +15,7 @@ import in.gov.jci.hrms.entity.ExitClearanceItemStatus;
 import in.gov.jci.hrms.entity.ExitClearanceRequest;
 import in.gov.jci.hrms.entity.GradeScaleMaster;
 import in.gov.jci.hrms.entity.LeaveBalance;
+import in.gov.jci.hrms.entity.LeaveAuthorityState;
 import in.gov.jci.hrms.entity.LeaveEntitlementBalance;
 import in.gov.jci.hrms.entity.LeaveLedgerEntry;
 import in.gov.jci.hrms.entity.LeaveLedgerSource;
@@ -26,6 +29,8 @@ import in.gov.jci.hrms.entity.TerminalSettlementStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.DaRateNotFoundException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
+import in.gov.jci.hrms.exception.EmployeeNotFoundException;
+import in.gov.jci.hrms.exception.TerminalLeaveBalanceChangedException;
 import in.gov.jci.hrms.repository.CpfBalanceLedgerRepository;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
 import in.gov.jci.hrms.repository.EmployeeBankAccountRepository;
@@ -42,6 +47,7 @@ import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import in.gov.jci.hrms.repository.TerminalSettlementBeneficiaryRepository;
 import in.gov.jci.hrms.repository.TerminalSettlementRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -90,6 +96,7 @@ public class TerminalSettlementService {
     private final LeaveLedgerEntryRepository leaveLedgerEntryRepository;
     private final TerminalSettlementRepository terminalSettlementRepository;
     private final TerminalSettlementBeneficiaryRepository beneficiaryRepository;
+    private StatutoryLeaveLedgerService statutoryLeaveLedgerService;
 
     public TerminalSettlementService(EmployeeRepository employeeRepository,
                                       RegularPayFixationRepository regularPayFixationRepository,
@@ -125,6 +132,12 @@ public class TerminalSettlementService {
         this.beneficiaryRepository = beneficiaryRepository;
     }
 
+    @Autowired void setStatutoryLeaveLedgerService(StatutoryLeaveLedgerService value){this.statutoryLeaveLedgerService=value;}
+    private TerminalLeaveVerificationService leaveVerification;
+    @Autowired void setTerminalLeaveVerificationService(TerminalLeaveVerificationService value){this.leaveVerification=value;}
+    private LeaveServiceBookPostingService serviceBookPosting;
+    @Autowired(required = false) void setLeaveServiceBookPostingService(LeaveServiceBookPostingService value){this.serviceBookPosting=value;}
+
     /** GET /api/v1/settlements/preview/:employeeId - never persists anything. */
     public TerminalSettlementCalculation preview(Long employeeId, SeparationType separationType, LocalDate separationDate,
                                                   Long clearanceRequestId, BigDecimal cpfAccruedInterestOverride) {
@@ -142,7 +155,15 @@ public class TerminalSettlementService {
     @Transactional
     public TerminalSettlement generate(Long employeeId, SeparationType separationType, LocalDate separationDate,
                                         Long clearanceRequestId, BigDecimal cpfAccruedInterestOverride) {
+        return generate(employeeId, separationType, separationDate, clearanceRequestId, cpfAccruedInterestOverride, null);
+    }
+
+    /** As above, recording the preparer (maker) and freezing the statutory EL/HPL ledger boundary the candidate is calculated against (read BEFORE the calculation). */
+    @Transactional
+    public TerminalSettlement generate(Long employeeId, SeparationType separationType, LocalDate separationDate,
+                                        Long clearanceRequestId, BigDecimal cpfAccruedInterestOverride, Long preparedByEmployeeId) {
         Employee employee = findEmployeeOrThrow(employeeId);
+        TerminalLeaveVerificationService.Boundary boundary = leaveVerification.currentBoundary(employeeId, separationDate.getYear());
         TerminalSettlementCalculation c = calculate(employee, separationType, separationDate, clearanceRequestId, cpfAccruedInterestOverride);
 
         ExitClearanceRequest clearanceRequest = clearanceRequestId != null
@@ -157,6 +178,7 @@ public class TerminalSettlementService {
                 c.leaveEncashmentHplAmount(), c.totalLeaveEncashment(), c.gratuityAmount(), c.isDeathGratuity(),
                 c.cpfEmployeeBalance(), c.cpfEmployerBalance(), c.cpfVpfBalance(), c.cpfAccruedInterest(),
                 c.totalCpfPayable(), c.grossTerminalDues(), c.totalRecoveriesDeductions(), c.netTerminalPayable());
+        settlement.recordPreparation(preparedByEmployeeId == null ? null : employeeRepository.findById(preparedByEmployeeId).orElse(null), boundary.ledgerEntryId(), boundary.elVersion(), boundary.hplVersion());
         settlement = terminalSettlementRepository.save(settlement);
 
         if (separationType == SeparationType.DECEASED) {
@@ -214,7 +236,8 @@ public class TerminalSettlementService {
     /** POST /api/v1/settlements/:id/beneficiaries - replaces the whole list; rejects a split that doesn't sum to 100% share / net payable. */
     @Transactional
     public List<TerminalSettlementBeneficiary> replaceBeneficiaries(Long settlementId, List<TerminalSettlementBeneficiaryRequest> requests) {
-        TerminalSettlement settlement = getById(settlementId);
+        TerminalSettlement settlement = terminalSettlementRepository.findForUpdate(settlementId)
+                .orElseThrow(() -> new MasterDataNotFoundException("TerminalSettlement", settlementId));
         validateAllocation(requests, settlement.getNetTerminalPayable());
 
         beneficiaryRepository.deleteBySettlementId(settlementId);
@@ -226,20 +249,25 @@ public class TerminalSettlementService {
     }
 
     /**
-     * POST /api/v1/settlements/:id/approve - requires a valid (100% share,
-     * sum == net payable, every row's bank details on file) beneficiary
-     * allocation already on file. Also debits the EL/HPL days this
-     * settlement encashed and writes the matching leave_ledger_entries
-     * audit rows (source = TERMINAL_ENCASHMENT) - the one point where this
-     * settlement actually touches live leave balances, so it must never
-     * run twice for the same settlement.
+     * Final financial approval - atomic. Order: lock settlement -> maker/checker -> beneficiary allocation -> lock EL then HPL projection and require a
+     * live Leave Account verification certificate over an unchanged statutory boundary (stale => certificate revoked, TERMINAL_LEAVE_BALANCE_CHANGED) ->
+     * aggregate EL+HPL <= 300 -> post terminal EL debit -> post terminal HPL debit -> consume certificate -> payable identity + Service Book -> APPROVED.
+     * Any failure other than the (deliberately committed) revocation rolls back everything: no partial EL-only/HPL-only settlement.
      */
-    @Transactional
-    public TerminalSettlement approve(Long settlementId) {
-        TerminalSettlement settlement = getById(settlementId);
-        if (settlement.getStatus() == TerminalSettlementStatus.APPROVED || settlement.getStatus() == TerminalSettlementStatus.DISBURSED) {
-            throw new BusinessRuleViolationException("Settlement " + settlementId + " is already " + settlement.getStatus());
+    @Transactional(noRollbackFor = TerminalLeaveBalanceChangedException.class)
+    public TerminalSettlement approve(Long settlementId, Long actorEmployeeId) {
+        if (actorEmployeeId == null) throw new BusinessRuleViolationException("ACTOR_EMPLOYEE_REQUIRED");
+        TerminalSettlement settlement = terminalSettlementRepository.findForUpdate(settlementId)
+                .orElseThrow(() -> new MasterDataNotFoundException("TerminalSettlement", settlementId));
+        if (settlement.getStatus() == TerminalSettlementStatus.APPROVED || settlement.getStatus() == TerminalSettlementStatus.DISBURSED
+                || settlement.getStatus() == TerminalSettlementStatus.REVERSED) {
+            throw new BusinessRuleViolationException("TERMINAL_SETTLEMENT_ALREADY_APPROVED: Settlement " + settlementId + " is already " + settlement.getStatus());
         }
+        if (actorEmployeeId.equals(settlement.getEmployee().getId())
+                || (settlement.getPreparedBy() != null && actorEmployeeId.equals(settlement.getPreparedBy().getId()))) {
+            throw new BusinessRuleViolationException("FINANCIAL_APPROVAL_CONFLICT: the approver must differ from the settlement subject and its preparer");
+        }
+        Employee approver = employeeRepository.findById(actorEmployeeId).orElseThrow(() -> new EmployeeNotFoundException(actorEmployeeId));
         List<TerminalSettlementBeneficiary> existing = beneficiaryRepository.findBySettlementId(settlementId);
         if (existing.isEmpty()) {
             throw new BusinessRuleViolationException("Settlement " + settlementId + " has no beneficiary allocation on file");
@@ -254,10 +282,75 @@ public class TerminalSettlementService {
                         "Beneficiary \"" + beneficiary.getBeneficiaryName() + "\" is missing bank account/IFSC details");
             }
         }
+        TerminalLeaveVerificationCertificate certificate = leaveVerification.requireValidVerification(settlement);
+        if (settlement.getElDaysEncashed().add(settlement.getHplDaysEncashed()).compareTo(EL_ANNUAL_CAP_DAYS) > 0) {
+            throw new BusinessRuleViolationException("TERMINAL_AGGREGATE_CEILING_EXCEEDED: EL + HPL terminal encashment cannot exceed " + EL_ANNUAL_CAP_DAYS + " days");
+        }
+        if (certificate.getVerifier().getId().equals(actorEmployeeId)) {
+            throw new BusinessRuleViolationException("FINANCIAL_APPROVAL_CONFLICT: the approver must differ from the Leave Account verifier");
+        }
 
-        debitEncashedLeave(settlement);
-
+        LeaveLedgerEntry[] debits = debitEncashedLeave(settlement);
+        leaveVerification.consume(certificate);
+        leaveVerification.postApprovalTrace(settlement, debits[0], debits[1], certificate, approver);
         settlement.setStatus(TerminalSettlementStatus.APPROVED);
+        return settlement;
+    }
+
+    /** Original terminal disbursement: idempotent on the payment reference; only an APPROVED settlement can be disbursed; disburser != preparer/subject. */
+    @Transactional
+    public TerminalSettlement disburse(Long settlementId, String paymentReference, Long actorEmployeeId) {
+        if (actorEmployeeId == null) throw new BusinessRuleViolationException("ACTOR_EMPLOYEE_REQUIRED");
+        if (paymentReference == null || paymentReference.isBlank()) throw new BusinessRuleViolationException("PAYMENT_REFERENCE_REQUIRED");
+        TerminalSettlement settlement = terminalSettlementRepository.findForUpdate(settlementId)
+                .orElseThrow(() -> new MasterDataNotFoundException("TerminalSettlement", settlementId));
+        if (settlement.getStatus() == TerminalSettlementStatus.DISBURSED) {
+            if (paymentReference.equals(settlement.getPaymentReference())) return settlement;   // retry: no second payable
+            throw new BusinessRuleViolationException("TERMINAL_SETTLEMENT_ALREADY_DISBURSED");
+        }
+        if (settlement.getStatus() != TerminalSettlementStatus.APPROVED) throw new BusinessRuleViolationException("TERMINAL_SETTLEMENT_NOT_APPROVED");
+        if (actorEmployeeId.equals(settlement.getEmployee().getId())
+                || (settlement.getPreparedBy() != null && actorEmployeeId.equals(settlement.getPreparedBy().getId()))) {
+            throw new BusinessRuleViolationException("FINANCIAL_APPROVAL_CONFLICT: the disburser must differ from the settlement subject and its preparer");
+        }
+        leaveVerification.requireLeaveDisbursementPaid(settlement);
+        settlement.recordDisbursement(employeeRepository.findById(actorEmployeeId).orElseThrow(() -> new EmployeeNotFoundException(actorEmployeeId)), paymentReference);
+        settlement.setStatus(TerminalSettlementStatus.DISBURSED);
+        leaveVerification.markPayableDisbursed(settlement);
+        return settlement;
+    }
+
+    /**
+     * Post-approval correction (before disbursement): linked immutable reversals of the EL and HPL terminal debits (original rows untouched), payable
+     * reversed, settlement REVERSED. A settlement that was already disbursed needs a financial recovery instead - refused here.
+     */
+    @Transactional
+    public TerminalSettlement reverseApproved(Long settlementId, String reason, Long actorEmployeeId) {
+        if (actorEmployeeId == null) throw new BusinessRuleViolationException("ACTOR_EMPLOYEE_REQUIRED");
+        TerminalSettlement settlement = terminalSettlementRepository.findForUpdate(settlementId)
+                .orElseThrow(() -> new MasterDataNotFoundException("TerminalSettlement", settlementId));
+        if (settlement.getStatus() == TerminalSettlementStatus.REVERSED) return settlement;
+        if (settlement.getStatus() == TerminalSettlementStatus.DISBURSED) throw new BusinessRuleViolationException("TERMINAL_SETTLEMENT_DISBURSED_REVERSAL_REQUIRES_FINANCIAL_RECOVERY");
+        if (settlement.getStatus() != TerminalSettlementStatus.APPROVED) throw new BusinessRuleViolationException("TERMINAL_SETTLEMENT_NOT_APPROVED");
+        if (actorEmployeeId.equals(settlement.getEmployee().getId())) throw new BusinessRuleViolationException("FINANCIAL_APPROVAL_CONFLICT: the subject cannot reverse their own settlement");
+        Employee actor = employeeRepository.findById(actorEmployeeId).orElseThrow(() -> new EmployeeNotFoundException(actorEmployeeId));
+        LeaveLedgerEntry elReversal = null, hplReversal = null;
+        if (settlement.getElLedgerEntryId() != null) {
+            elReversal = statutoryLeaveLedgerService.reverseTerminal(leaveLedgerEntryRepository.findById(settlement.getElLedgerEntryId()).orElseThrow(), leaveTypeRepository.findByCode("EL").orElseThrow(), actor);
+        }
+        if (settlement.getHplLedgerEntryId() != null) {
+            hplReversal = statutoryLeaveLedgerService.reverseTerminal(leaveLedgerEntryRepository.findById(settlement.getHplLedgerEntryId()).orElseThrow(), leaveTypeRepository.findByCode("HPL").orElseThrow(), actor);
+        }
+        leaveVerification.reverseSupplementary(settlement, reason, actorEmployeeId);
+        leaveVerification.reversePayable(settlement);
+        settlement.recordReversal(reason);
+        settlement.setStatus(TerminalSettlementStatus.REVERSED);
+        // Service Book keeps the original settlement entry and records the reversal as its own compensating entry (same transaction; once per settlement).
+        if (serviceBookPosting != null) {
+            LeaveLedgerEntry anchor = elReversal != null ? elReversal : hplReversal;
+            serviceBookPosting.postEncashmentReversal(settlement.getServiceBookEntryId(), "Terminal leave encashment", LeaveServiceBookPostingService.TERMINAL_SETTLEMENT_REVERSAL_SOURCE,
+                    settlement.getId(), anchor == null ? null : anchor.getId(), reason, actor.getEmployeeCode());
+        }
         return settlement;
     }
 
@@ -266,13 +359,18 @@ public class TerminalSettlementService {
     }
 
     /** Debits exactly what this settlement already computed and froze (elDaysEncashed/hplDaysEncashed) - never recomputed against the live balance, so a balance that moved between generate() and approve() can't silently change what gets debited. */
-    private void debitEncashedLeave(TerminalSettlement settlement) {
+    private LeaveLedgerEntry[] debitEncashedLeave(TerminalSettlement settlement) {
+        LeaveLedgerEntry elDebit = null, hplDebit = null;
         Long employeeId = settlement.getEmployee().getId();
         int year = settlement.getSeparationDate().getYear();
 
         if (settlement.getElDaysEncashed().compareTo(BigDecimal.ZERO) > 0) {
             LeaveType elType = leaveTypeRepository.findByCode("EL")
                     .orElseThrow(() -> new MasterDataNotFoundException("LeaveType", "EL"));
+            Optional<LeaveBalance> unified=statutoryLeaveLedgerService==null?Optional.empty():leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(employeeId,elType.getId(),year);
+            if(unified.isPresent()&&unified.get().getAuthorityState()==LeaveAuthorityState.UNIFIED_ACTIVE&&statutoryLeaveLedgerService!=null){
+                elDebit=statutoryLeaveLedgerService.debitTerminal(settlement.getEmployee(),elType,year,settlement.getElDaysEncashed(),settlement.getSeparationDate(),"TERMINAL-"+settlement.getId());
+            } else {
             LeaveEntitlementBalance balance = leaveEntitlementBalanceRepository
                     .findByEmployeeIdAndLeaveTypeIdAndYear(employeeId, elType.getId(), year)
                     .orElseThrow(() -> new BusinessRuleViolationException(
@@ -288,9 +386,10 @@ public class TerminalSettlementService {
             balance.setCurrentBalance(balance.getCurrentBalance().subtract(amount));
             leaveEntitlementBalanceRepository.save(balance);
 
-            leaveLedgerEntryRepository.save(new LeaveLedgerEntry(settlement.getEmployee(), elType, settlement.getSeparationDate(),
+            elDebit=leaveLedgerEntryRepository.save(new LeaveLedgerEntry(settlement.getEmployee(), elType, settlement.getSeparationDate(),
                     amount.negate(), amount + " EL days debited - terminal settlement #" + settlement.getId(),
                     LeaveLedgerSource.TERMINAL_ENCASHMENT));
+            }
         }
 
         if (settlement.getHplDaysEncashed().compareTo(BigDecimal.ZERO) > 0) {
@@ -301,13 +400,16 @@ public class TerminalSettlementService {
                     .orElseThrow(() -> new BusinessRuleViolationException(
                             "Employee " + employeeId + " has no HPL balance for " + year + " to debit against"));
             BigDecimal amount = settlement.getHplDaysEncashed();
-            balance.setUsedDays(balance.getUsedDays().add(amount));
-            leaveBalanceRepository.save(balance);
-
-            leaveLedgerEntryRepository.save(new LeaveLedgerEntry(settlement.getEmployee(), hplType, settlement.getSeparationDate(),
+            if(balance.getAuthorityState()==LeaveAuthorityState.UNIFIED_ACTIVE&&statutoryLeaveLedgerService!=null){
+                hplDebit=statutoryLeaveLedgerService.debitTerminal(settlement.getEmployee(),hplType,year,amount,settlement.getSeparationDate(),"TERMINAL-"+settlement.getId());
+            } else {
+                balance.setUsedDays(balance.getUsedDays().add(amount));leaveBalanceRepository.save(balance);
+                hplDebit=leaveLedgerEntryRepository.save(new LeaveLedgerEntry(settlement.getEmployee(), hplType, settlement.getSeparationDate(),
                     amount.negate(), amount + " HPL days debited (DoPT Rule 39 shortfall top-up) - terminal settlement #" + settlement.getId(),
                     LeaveLedgerSource.TERMINAL_ENCASHMENT));
+            }
         }
+        return new LeaveLedgerEntry[]{elDebit, hplDebit};
     }
 
     private void validateAllocation(List<TerminalSettlementBeneficiaryRequest> requests, BigDecimal netPayable) {
@@ -474,10 +576,10 @@ public class TerminalSettlementService {
         // getAvailableBalance()), matching LeaveEncashmentService.
         // finalizeEncashment()'s exact precedent for what an EL encashment
         // draws against - approve() below debits the same fields.
-        BigDecimal elBalance = leaveEntitlementBalanceRepository
-                .findByEmployeeIdAndLeaveTypeIdAndYear(employeeId, elType.getId(), year)
-                .map(LeaveEntitlementBalance::getEncashableAvailable)
-                .orElse(BigDecimal.ZERO);
+        Optional<LeaveBalance> unifiedEl=statutoryLeaveLedgerService==null?Optional.empty():leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(employeeId,elType.getId(),year);
+        BigDecimal elBalance = unifiedEl.filter(b->b.getAuthorityState()==LeaveAuthorityState.UNIFIED_ACTIVE)
+                .map(LeaveBalance::getUnifiedAvailableDays)
+                .orElseGet(()->leaveEntitlementBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(employeeId,elType.getId(),year).map(LeaveEntitlementBalance::getEncashableAvailable).orElse(BigDecimal.ZERO));
         BigDecimal hplBalance = leaveBalanceRepository
                 .findByEmployeeIdAndLeaveTypeIdAndYear(employeeId, hplType.getId(), year)
                 .map(LeaveBalance::getAvailableDays)

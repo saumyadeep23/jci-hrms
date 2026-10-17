@@ -33,7 +33,6 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/v1/payroll/trust/interest/runs")
-@PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN')")
 public class CpfInterestRunController {
 
     private final CpfInterestRunService interestRunService;
@@ -43,32 +42,37 @@ public class CpfInterestRunController {
     }
 
     @GetMapping("/years")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfInterestFinancialYearStatusResponse> financialYearStatuses() {
         return interestRunService.listFinancialYearStatuses();
     }
 
     @GetMapping
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfAnnualInterestRunResponse> listRuns() {
         return interestRunService.listRuns();
     }
 
     @GetMapping("/{runId}")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfAnnualInterestRunResponse getRun(@PathVariable Long runId) {
         return interestRunService.getRun(runId);
     }
 
     @GetMapping("/{runId}/members")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfInterestMemberBreakdown> runMemberBreakdown(@PathVariable Long runId) {
         return interestRunService.previewMembersForRun(runId);
     }
 
     @GetMapping("/member/{employeeId}")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfAnnualInterestRunResponse> memberRunHistory(@PathVariable Long employeeId) {
         return interestRunService.memberRunHistory(employeeId);
     }
 
     @PostMapping("/calculate")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_INTEREST_RUN')")
     public ResponseEntity<CpfInterestCalculationPreviewResponse> calculate(@Valid @RequestBody CpfInterestCalculateRequest request,
                                                                             Authentication authentication) {
         Long officerId = SecurityUtils.currentEmployeeId(authentication);
@@ -77,7 +81,7 @@ public class CpfInterestRunController {
     }
 
     @PostMapping("/{runId}/post")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_INTEREST_POST')")
     public CpfAnnualInterestRunResponse post(@PathVariable Long runId, @Valid @RequestBody CpfInterestPostRequest request,
                                               Authentication authentication) {
         Long officerId = SecurityUtils.currentEmployeeId(authentication);
@@ -85,7 +89,7 @@ public class CpfInterestRunController {
     }
 
     @PostMapping("/{runId}/reverse")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_INTEREST_REVERSE')")
     public CpfAnnualInterestRunResponse reverse(@PathVariable Long runId, @Valid @RequestBody CpfInterestReverseRequest request,
                                                  Authentication authentication) {
         Long officerId = SecurityUtils.currentEmployeeId(authentication);

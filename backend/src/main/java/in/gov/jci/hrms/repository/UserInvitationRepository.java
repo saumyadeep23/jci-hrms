@@ -12,4 +12,6 @@ public interface UserInvitationRepository extends JpaRepository<UserInvitation, 
     Optional<UserInvitation> findByTokenHashAndStatus(String tokenHash, InvitationStatus status);
 
     List<UserInvitation> findByUser_IdAndStatus(Long userId, InvitationStatus status);
+
+    Optional<UserInvitation> findTopByUser_IdOrderByIssuedAtDesc(Long userId);
 }

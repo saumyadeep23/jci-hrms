@@ -55,7 +55,7 @@ import { Step8Review } from './steps/Step8Review'
 import { Step9CompanyAccommodation } from './steps/Step9CompanyAccommodation'
 
 const STEP_LABELS = [
-  'Personal & Bio-Data',
+  'Personal Details',
   'Address',
   'Banking',
   'Qualifications',
@@ -237,7 +237,7 @@ export function OnboardingWizardPage() {
         {step === 5 && <Step5PastService value={pastServiceRecords} onChange={setPastServiceRecords} />}
         {step === 6 && <Step6Employment value={employment} onChange={setEmployment} />}
         {step === 7 && (
-          <Step7Family value={family} onChange={setFamily} socialProfile={socialProfile} onSocialProfileChange={setSocialProfile} />
+          <Step7Family value={family} onChange={setFamily} />
         )}
         {step === 8 && <Step9CompanyAccommodation />}
         {step === 9 && (

@@ -3,25 +3,22 @@ package in.gov.jci.hrms.service;
 import in.gov.jci.hrms.dto.DailyAttendanceSummaryResponse;
 import in.gov.jci.hrms.dto.MobilePunchRequest;
 import in.gov.jci.hrms.dto.MobilePunchResponse;
-import in.gov.jci.hrms.entity.Employee;
+import in.gov.jci.hrms.dto.PunchOutcome;
+import in.gov.jci.hrms.dto.PunchSubmission;
 import in.gov.jci.hrms.entity.MobilePunch;
 import in.gov.jci.hrms.entity.PunchType;
 import in.gov.jci.hrms.entity.ReviewStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
-import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
-import in.gov.jci.hrms.repository.EmployeeRepository;
+import in.gov.jci.hrms.exception.PunchRejectedException;
 import in.gov.jci.hrms.repository.MobilePunchRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -36,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -45,51 +43,42 @@ public class MobilePunchService {
     /** All employees are physically in India (ap-south-1/JCI's own offices) - punches are grouped/displayed in IST regardless of which UTC offset the submitting device's clock happened to be in. */
     private static final ZoneId DISPLAY_ZONE = ZoneId.of("Asia/Kolkata");
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final Logger log = LoggerFactory.getLogger(MobilePunchService.class);
 
     private final MobilePunchRepository mobilePunchRepository;
-    private final EmployeeRepository employeeRepository;
-    private final GeofenceService geofenceService;
-    private final AttendanceAggregationService attendanceAggregationService;
+    private final PunchSubmissionService punchSubmissionService;
+    private final AttendancePolicyService policyService;
     private final Clock clock;
 
     /**
-     * @Autowired is required here, not optional - with two constructors and
-     * neither marked, Spring can't pick one and falls back to looking for a
-     * no-arg constructor, which doesn't exist (NoSuchMethodException:
-     * MobilePunchService.<init>() at boot). None of this class's Mockito
-     * unit tests catch that, since they all construct the service directly
-     * with `new`, never going through Spring's DI container.
+     * @Autowired is required here, not optional - with two constructors and neither marked, Spring can't pick one and falls back to looking for a no-arg constructor.
      */
     @Autowired
-    public MobilePunchService(MobilePunchRepository mobilePunchRepository, EmployeeRepository employeeRepository,
-                               GeofenceService geofenceService, AttendanceAggregationService attendanceAggregationService) {
-        this(mobilePunchRepository, employeeRepository, geofenceService, attendanceAggregationService, Clock.system(DISPLAY_ZONE));
+    public MobilePunchService(MobilePunchRepository mobilePunchRepository, PunchSubmissionService punchSubmissionService, AttendancePolicyService policyService) {
+        this(mobilePunchRepository, punchSubmissionService, policyService, Clock.system(DISPLAY_ZONE));
     }
 
     /** Package-visible so tests can pin "today" - getMyHistory's day-enumeration is otherwise genuinely wall-clock-dependent. */
-    MobilePunchService(MobilePunchRepository mobilePunchRepository, EmployeeRepository employeeRepository,
-                        GeofenceService geofenceService, AttendanceAggregationService attendanceAggregationService, Clock clock) {
+    MobilePunchService(MobilePunchRepository mobilePunchRepository, PunchSubmissionService punchSubmissionService, AttendancePolicyService policyService, Clock clock) {
         this.mobilePunchRepository = mobilePunchRepository;
-        this.employeeRepository = employeeRepository;
-        this.geofenceService = geofenceService;
-        this.attendanceAggregationService = attendanceAggregationService;
+        this.punchSubmissionService = punchSubmissionService;
+        this.policyService = policyService;
         this.clock = clock;
     }
 
     /**
-     * SEC-002 remediation (docs/security/SEC_001_002_REMEDIATION.md):
-     * callerEmployeeId/onBehalfOfOthersPermitted are the authoritative
-     * identity and authorization decision the controller already resolved
-     * from the JWT/role check - this method re-derives and re-checks
-     * ownership from them itself (rather than trusting request.employeeId()
-     * as-is) so a future caller of this method through some other API path
-     * can't silently record attendance for an employee the caller isn't
-     * entitled to act for.
+     * SEC-002 (docs/security/SEC_001_002_REMEDIATION.md): callerEmployeeId is the identity the controller resolved from the JWT. A request that names ANOTHER employee is
+     * refused (AccessDenied) unless the caller is explicitly permitted to act on behalf of others - which the self-service endpoint never is. The punch itself is then run
+     * through the single pipeline (PunchIngestService): idempotency, device, clock, face, duplicate, geofence, attribution. A refused punch is stored as REJECTED evidence
+     * and surfaced as a stable PunchRejectedException code; this method does NOT roll that evidence back.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public MobilePunchResponse create(MobilePunchRequest request, Long callerEmployeeId, boolean onBehalfOfOthersPermitted) {
-        Long targetEmployeeId = request.employeeId() != null ? request.employeeId() : callerEmployeeId;
+        if (!onBehalfOfOthersPermitted && request.employeeId() != null && callerEmployeeId != null
+                && !request.employeeId().equals(callerEmployeeId)) {
+            throw new AccessDeniedException(
+                    "Not authorized to record attendance for employee " + request.employeeId() + " on behalf of another employee");
+        }
+        Long targetEmployeeId = onBehalfOfOthersPermitted && request.employeeId() != null ? request.employeeId() : callerEmployeeId;
         if (targetEmployeeId == null) {
             throw new BusinessRuleViolationException(
                     "employeeId was not supplied and could not be resolved from the caller's identity");
@@ -99,71 +88,57 @@ public class MobilePunchService {
                     "Not authorized to record attendance for employee " + targetEmployeeId + " on behalf of another employee");
         }
 
-        Employee employee = employeeRepository.findById(targetEmployeeId)
-                .orElseThrow(() -> new EmployeeNotFoundException(targetEmployeeId));
-
-        boolean withinGeofence = geofenceService.isWithinGeofence(employee, request.latitude(), request.longitude());
-        ReviewStatus reviewStatus = withinGeofence ? ReviewStatus.VALID : ReviewStatus.FLAGGED_FOR_REVIEW;
-
-        MobilePunch punch = new MobilePunch(employee, request.punchTime(), request.punchType(),
-                request.latitude(), request.longitude(), withinGeofence, reviewStatus);
-        punch.setAccuracyMeters(request.accuracyMeters());
-        punch.setDeviceId(request.deviceId());
-        punch.setPhotoS3Key(request.photoS3Key());
-
-        MobilePunch saved = mobilePunchRepository.saveAndFlush(punch);
-        scheduleDailyAttendanceSync(employee.getId(), request.punchTime());
-        return MobilePunchResponse.from(saved);
-    }
-
-    /**
-     * Upserts daily_attendance for the punch's day immediately, rather than
-     * leaving that day's row to only be created/refreshed whenever someone
-     * next happens to view the attendance history table. Best-effort: a
-     * failure here must never roll back or fail the punch itself (the punch
-     * write above is what matters; daily_attendance is a derived, re-runnable
-     * projection of it - see AttendanceAggregationService's class javadoc).
-     *
-     * Deferred to run in an afterCommit() synchronization, in its own
-     * (REQUIRES_NEW) transaction, rather than being called inline from this
-     * still-open transaction: evaluateDay() re-reads today's punches from
-     * the database to compute its result, and under READ COMMITTED a
-     * separate transaction started before this one commits can't see the
-     * punch just saveAndFlush()'d above - it would always fail with
-     * "no punches recorded for today" for the day's first punch. Running
-     * after commit guarantees evaluateDay() sees this punch; the try/catch
-     * inside stays there so a sync failure still never escapes to the
-     * caller, even post-commit.
-     *
-     * Falls back to running immediately, inline, when no Spring transaction
-     * synchronization is active - registerSynchronization() requires one and
-     * throws IllegalStateException otherwise. Only relevant when create() is
-     * invoked outside its normal @Transactional proxy (e.g. this class's own
-     * Mockito unit tests construct it with `new`, bypassing the proxy
-     * entirely); in real use through Spring, synchronization is always
-     * active here.
-     */
-    private void scheduleDailyAttendanceSync(Long employeeId, Instant punchTime) {
-        LocalDate punchDate = punchTime.atZone(DISPLAY_ZONE).toLocalDate();
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            syncDailyAttendance(employeeId, punchDate);
-            return;
+        // A browser camera/photo or face embedding is never sufficient evidence for biometric
+        // attendance. These must go through BiometricPunchController, which enforces approved
+        // enrolment, approved mobile device, a signed one-time challenge, PAD/liveness, face
+        // match and platform attestation. Keeping this guard at the legacy/general endpoint
+        // prevents a client from bypassing that gate by posting facial evidence here.
+        if (hasText(request.photoS3Key()) || hasText(request.faceProbe())) {
+            throw new BusinessRuleViolationException(
+                    "BIOMETRIC_PUNCH_REQUIRES_SECURE_MOBILE_APP: facial attendance requires approved biometric registration and the HRMS mobile app");
         }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                syncDailyAttendance(employeeId, punchDate);
-            }
-        });
+
+        UUID clientUuid = parseClientUuid(request.clientUuid());
+        PunchSubmission submission = new PunchSubmission(clientUuid != null ? clientUuid : UUID.randomUUID(), request.punchTime(), request.punchType(),
+                request.latitude(), request.longitude(), request.accuracyMeters(), request.deviceId(), request.photoS3Key(), request.deviceSequence(),
+                request.utcOffsetMinutes(), request.faceProbe());
+        PunchOutcome outcome = punchSubmissionService.submit(targetEmployeeId, submission, false, policyService.current());
+        if (outcome.status() == PunchOutcome.Status.REJECTED) {
+            throw new PunchRejectedException(outcome.code(), rejectionMessage(outcome.code()));
+        }
+        return MobilePunchResponse.from(outcome.punch());
     }
 
-    private void syncDailyAttendance(Long employeeId, LocalDate punchDate) {
+    static UUID parseClientUuid(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
         try {
-            attendanceAggregationService.evaluateDay(employeeId, punchDate);
-        } catch (RuntimeException e) {
-            log.warn("Could not sync daily_attendance for employee {} on {} after punch: {}",
-                    employeeId, punchDate, e.getMessage());
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessRuleViolationException("CLIENT_UUID_INVALID: the client idempotency key must be a UUID");
         }
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    /** Client-safe explanations; deliberately generic for identity refusals (no hint about what a template or another employee's device looks like). */
+    static String rejectionMessage(String code) {
+        return switch (code) {
+            case "EMPLOYEE_INACTIVE" -> "This employee is not currently in service, so attendance cannot be recorded.";
+            case "DEVICE_REVOKED" -> "This device has been revoked. Register a device and have it approved.";
+            case "DEVICE_NOT_APPROVED" -> "This device is not yet approved for attendance.";
+            case "DEVICE_NOT_REGISTERED", "DEVICE_REQUIRED" -> "Attendance must be recorded from a device registered to you.";
+            case "CLIENT_CLOCK_AHEAD" -> "The device clock is ahead of the server; correct the device time and retry.";
+            case "FACE_MISMATCH" -> "Face verification failed.";
+            case "FACE_TEMPLATE_MISSING" -> "No face template is enrolled for you. Enrol before punching.";
+            case "FACE_VERIFICATION_REQUIRED" -> "Face verification is required for attendance.";
+            case "FACE_PROBE_INVALID" -> "The face verification data was not usable.";
+            case "BIOMETRIC_PUNCH_REQUIRES_SECURE_MOBILE_APP" -> "Facial attendance requires approved biometric registration and the HRMS mobile app.";
+            default -> "The punch was refused.";
+        };
     }
 
     public MobilePunchResponse getById(Long id) {
@@ -175,15 +150,9 @@ public class MobilePunchService {
     }
 
     /**
-     * Aggregates a month's raw punches into one row per calendar day, from
-     * day 1 through today (a future month/day hasn't happened yet, so it's
-     * simply not included rather than being marked ABSENT). A day with no
-     * punches at all is ABSENT - note this has no idea which days are
-     * weekly-offs or holidays, since no working-day/leave calendar is
-     * reachable from here, so Saturdays/Sundays currently show as ABSENT
-     * too. Each present day uses first IN and last OUT (regardless of how
-     * many IN/OUT pairs happened - e.g. a lunch break produces extra
-     * punches that don't change the headline in/out).
+     * Aggregates a month's raw punches into one row per calendar day, from day 1 through today (a future month/day hasn't happened yet, so it's simply not included rather than
+     * being marked ABSENT). This is a descriptive, non-authoritative personal view; the authoritative daily result is daily_attendance. Rejected punches are excluded. Each present day
+     * uses first IN and last OUT.
      */
     public List<DailyAttendanceSummaryResponse> getMyHistory(Long employeeId, int year, int month) {
         YearMonth yearMonth;
@@ -204,7 +173,9 @@ public class MobilePunchService {
         Instant end = yearMonth.plusMonths(1).atDay(1).atStartOfDay(DISPLAY_ZONE).toInstant();
 
         List<MobilePunch> punches =
-                mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(employeeId, start, end);
+                mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(employeeId, start, end).stream()
+                        .filter(p -> p.getReviewStatus() != ReviewStatus.REJECTED)
+                        .toList();
 
         Map<LocalDate, List<MobilePunch>> byDate = punches.stream()
                 .collect(Collectors.groupingBy(
@@ -238,9 +209,7 @@ public class MobilePunchService {
             String serviceHours = String.format("%.2f Hrs (%dh %dm)", hours, worked.toHours(), worked.toMinutesPart());
             return new DailyAttendanceSummaryResponse(date, inTime, outTime, serviceHours, "PRESENT");
         }
-        // Punched in but not out yet (or, as an edge case, only an orphan OUT
-        // with no IN that day) - either way there's no complete pair to
-        // compute a duration from.
+        // Punched in but not out yet (or, as an edge case, only an orphan OUT with no IN that day) - there's no complete pair to compute a duration from.
         return new DailyAttendanceSummaryResponse(date, inTime, outTime, "In Progress", "IN_PROGRESS");
     }
 

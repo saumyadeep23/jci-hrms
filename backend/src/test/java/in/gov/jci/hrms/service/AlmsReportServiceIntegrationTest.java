@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * uses (see StateMasterRepositoryTest/AuditLogRepositoryTest).
  */
 @SpringBootTest
-class AlmsReportServiceIntegrationTest {
+class AlmsReportServiceIntegrationTest extends LeavePolicyFixture {
 
     @Autowired
     private AlmsReportService almsReportService;
@@ -67,14 +67,14 @@ class AlmsReportServiceIntegrationTest {
 
     @Test
     void generateCcsForm1_forAnyRealEmployee_doesNotThrow() {
-        Long employeeId = jdbcTemplate.queryForObject("SELECT id FROM employees WHERE deleted_at IS NULL LIMIT 1", Long.class);
-        assertThat(employeeId).as("fixture requires at least one employee row").isNotNull();
+        // self-contained: a synthetic employee (the disposable database holds no genuine employee rows)
+        Long employeeId = regular("ALM", in.gov.jci.hrms.entity.Gender.MALE).getId();
 
         CcsForm1Response response = almsReportService.generateCcsForm1(employeeId, LocalDate.now().getYear());
 
         assertThat(response).isNotNull();
         assertThat(response.employeeId()).isEqualTo(employeeId);
-        assertThat(response.totalBalance()).isEqualByComparingTo(response.closingEnjoyable().add(response.closingEncashable()));
+        assertThat(response.totalElCredit()).isEqualByComparingTo(response.closingElCredit().add(response.separateElCredit()));
     }
 
     @Test

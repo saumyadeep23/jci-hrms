@@ -1,19 +1,24 @@
 package in.gov.jci.hrms.service;
 
 import in.gov.jci.hrms.entity.AssignmentType;
-import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.EmployeeFunctionalRoleAssignment;
+import in.gov.jci.hrms.entity.Employee;
+import in.gov.jci.hrms.entity.PostAuthorityType;
 import in.gov.jci.hrms.entity.PostIncumbency;
 import in.gov.jci.hrms.entity.PostMaster;
-import in.gov.jci.hrms.repository.EmployeeFunctionalRoleAssignmentRepository;
+import in.gov.jci.hrms.exception.PostAuthorityResolutionException;
 import in.gov.jci.hrms.repository.EmployeeRepository;
+import in.gov.jci.hrms.repository.EmployeeFunctionalRoleAssignmentRepository;
 import in.gov.jci.hrms.repository.PostIncumbencyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -36,38 +41,57 @@ import java.util.Set;
  * different, unrelated resolver (PIMS ALMS Phase 2 Section 6's DOA circular
  * routing), not used by either of those two workflows. So the "route to the
  * designated HOD before falling back to the hierarchy walk" requirement
- * lives here: resolveSupervisor() first checks for an active HOD functional
- * role assignment on the applicant's department and, if one exists and
- * isn't the applicant themselves, routes straight to that officer - only
- * falling through to the ordinary Substantive -> Additional Charge post
- * hierarchy walk when no such assignment is configured.
+ * lives here: resolveSupervisor() first checks the applicant's department
+ * for an effective POST-08 HOD authority configuration (PostAuthorityResolver
+ * - never Functional Role, since V147/POST-08). Three outcomes:
+ * <ul>
+ *   <li>RESOLVED and not the applicant's own case - routes straight to that post's current
+ *       incumbent.</li>
+ *   <li>No HOD authority is configured for the department at all ({@link
+ *       PostAuthorityResolver.Resolution#isNoConfiguration()}), or it is the applicant's own
+ *       case - the shortcut simply does not apply here; falls through to the ordinary
+ *       Substantive -&gt; Additional Charge post hierarchy walk, exactly as if POST-08 did not
+ *       exist for this department.</li>
+ *   <li>A HOD authority IS configured for the department but currently resolves to nothing
+ *       usable - VACANT with a configuration on record ({@link
+ *       PostAuthorityResolver#REASON_NO_ELIGIBLE_INCUMBENT}) or AMBIGUOUS - fails closed with
+ *       {@link PostAuthorityResolutionException} instead. Once HR has taken over routing for a
+ *       department, a broken configuration must block and be fixed, never silently fall back to
+ *       the hierarchy walk.</li>
+ * </ul>
  */
 @Service
 @Transactional(readOnly = true)
 public class SupervisorResolutionService {
 
     private static final int MAX_HIERARCHY_DEPTH = 20;
-    private static final String HOD_ROLE_CODE = "HOD";
 
     private final PostIncumbencyRepository postIncumbencyRepository;
     private final EmployeeRepository employeeRepository;
-    private final EmployeeFunctionalRoleAssignmentRepository functionalRoleAssignmentRepository;
+    private final EmployeeFunctionalRoleAssignmentRepository functionalRoleAssignments;
+    private final PostAuthorityResolver postAuthorityResolver;
 
     public SupervisorResolutionService(PostIncumbencyRepository postIncumbencyRepository,
                                         EmployeeRepository employeeRepository,
-                                        EmployeeFunctionalRoleAssignmentRepository functionalRoleAssignmentRepository) {
+                                        EmployeeFunctionalRoleAssignmentRepository functionalRoleAssignments,
+                                        PostAuthorityResolver postAuthorityResolver) {
         this.postIncumbencyRepository = postIncumbencyRepository;
         this.employeeRepository = employeeRepository;
-        this.functionalRoleAssignmentRepository = functionalRoleAssignmentRepository;
+        this.functionalRoleAssignments = functionalRoleAssignments;
+        this.postAuthorityResolver = postAuthorityResolver;
     }
 
     public record SupervisorResolution(Employee employee, PostMaster post) {
     }
 
     public Optional<SupervisorResolution> resolveSupervisor(Long employeeId) {
-        Optional<SupervisorResolution> functionalHod = resolveFunctionalHod(employeeId);
-        if (functionalHod.isPresent()) {
-            return functionalHod;
+        Optional<SupervisorResolution> cvo = resolveCvoForVigilance(employeeId);
+        if (cvo.isPresent()) {
+            return cvo;
+        }
+        Optional<SupervisorResolution> postHod = resolvePostHod(employeeId);
+        if (postHod.isPresent()) {
+            return postHod;
         }
 
         Optional<PostMaster> currentPost = currentPost(employeeId);
@@ -97,28 +121,77 @@ public class SupervisorResolutionService {
     }
 
     /**
-     * The applicant's own department's active HOD assignment, if any -
-     * excluding the applicant themselves (an HOD's own regularization/leave
-     * request must not "route to" themselves; it falls through to the
-     * ordinary hierarchy walk instead). Returned with a null post: no
-     * PostMaster seat backs a functional-role assignment, and every
-     * existing caller of resolveSupervisor() already handles Optional
-     * results whose SupervisorResolution.post() may be null downstream
-     * (LeaveApplication.approverPost / AttendanceRegularizationApplication
-     * have no NOT NULL constraint on their approver-post columns).
+     * Regularization requests from Vigilance route to the effective CVO functional-role holder.
+     * HoDs remain post-master authorities; CVO is deliberately not represented as a sanctioned
+     * post. A missing or ambiguous CVO assignment fails closed instead of falling back to a HoD.
      */
-    private Optional<SupervisorResolution> resolveFunctionalHod(Long employeeId) {
+    private Optional<SupervisorResolution> resolveCvoForVigilance(Long employeeId) {
+        Employee applicant = employeeRepository.findById(employeeId).orElse(null);
+        if (applicant == null || applicant.getDepartment() == null || !isVigilance(applicant.getDepartment().getName())) {
+            return Optional.empty();
+        }
+
+        Map<Long, Employee> holders = new LinkedHashMap<>();
+        for (EmployeeFunctionalRoleAssignment assignment : functionalRoleAssignments
+                .findActiveByRoleCode("CHIEF_VIGILANCE_OFFICER", LocalDate.now())) {
+            if (assignment.getRole().isActive() && assignment.getEmployee().getStatus() == in.gov.jci.hrms.entity.EmployeeStatus.ACTIVE) {
+                holders.putIfAbsent(assignment.getEmployee().getId(), assignment.getEmployee());
+            }
+        }
+        if (holders.isEmpty()) {
+            throw new PostAuthorityResolutionException("CVO_NOT_CONFIGURED", "Vigilance regularization requires one active CVO functional-role assignment");
+        }
+        if (holders.size() != 1) {
+            throw new PostAuthorityResolutionException("CVO_AMBIGUOUS", "Vigilance regularization requires exactly one active CVO functional-role assignment");
+        }
+        Employee cvo = holders.values().iterator().next();
+        if (cvo.getId().equals(employeeId)) {
+            // A CVO's own case follows the normal reporting hierarchy; self-approval is never allowed.
+            return Optional.empty();
+        }
+        return Optional.of(new SupervisorResolution(cvo, null));
+    }
+
+    private static boolean isVigilance(String departmentName) {
+        return departmentName != null && departmentName.toLowerCase(Locale.ROOT).contains("vigilance");
+    }
+
+    /**
+     * The applicant's own department's effective POST-08 HOD authority, if resolvable - excluding
+     * the applicant themselves (an HOD's own regularization/leave request must not "route to"
+     * themselves; it falls through to the ordinary hierarchy walk instead). Never Functional Role
+     * (V147/POST-08 - see PostAuthorityResolver).
+     *
+     * <p>Safe-fallback rule: only a genuinely unconfigured department ({@link
+     * PostAuthorityResolver.Resolution#isNoConfiguration()}) falls through to the hierarchy walk -
+     * that is "HR has not taken over routing for this department yet," a normal state. A department
+     * that IS configured but currently resolves to nothing usable (VACANT-with-configuration or
+     * AMBIGUOUS) fails closed instead: see the class javadoc.
+     */
+    private Optional<SupervisorResolution> resolvePostHod(Long employeeId) {
         Employee applicant = employeeRepository.findById(employeeId).orElse(null);
         if (applicant == null || applicant.getDepartment() == null) {
             return Optional.empty();
         }
 
-        List<EmployeeFunctionalRoleAssignment> activeHods = functionalRoleAssignmentRepository
-                .findActiveByRoleCodeAndDepartment(HOD_ROLE_CODE, applicant.getDepartment().getId(), LocalDate.now());
-        return activeHods.stream()
-                .filter(assignment -> !assignment.getEmployee().getId().equals(employeeId))
-                .findFirst()
-                .map(assignment -> new SupervisorResolution(assignment.getEmployee(), null));
+        PostAuthorityResolver.Resolution resolution = postAuthorityResolver.resolve(
+                PostAuthorityType.HOD,
+                PostAuthorityResolver.ScopeKey.department(applicant.getDepartment().getId()),
+                LocalDate.now());
+
+        if (resolution.status() == PostAuthorityResolver.ResolutionStatus.RESOLVED) {
+            if (resolution.holder().getId().equals(employeeId)) {
+                return Optional.empty(); // the HoD's own case: fall through to the hierarchy walk.
+            }
+            return Optional.of(new SupervisorResolution(resolution.holder(), resolution.post()));
+        }
+
+        if (resolution.isNoConfiguration()) {
+            return Optional.empty(); // legitimately unconfigured department: the shortcut does not apply.
+        }
+
+        // Configured-but-VACANT or AMBIGUOUS: fail closed, never silently fall through.
+        throw new PostAuthorityResolutionException(resolution.reasonCode(), resolution.message());
     }
 
     private Optional<PostMaster> currentPost(Long employeeId) {

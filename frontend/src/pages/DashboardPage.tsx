@@ -7,7 +7,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useMyEmploymentCategory } from '../auth/useMyEmploymentCategory'
 import { Card, PageHeader } from '../components/common/ui'
 import { HolidayCalendarCard } from '../components/dashboard/HolidayCalendarCard'
-import { flatNavItemsForRoles } from '../components/layout/nav-config'
+import { dashboardNavItemsForRoles } from '../components/layout/nav-config'
 import type { Page } from '../types/api'
 
 function LiveClock() {
@@ -57,13 +57,12 @@ function MetricCard({
 }
 
 export function DashboardPage() {
-  const { roles, subject, hasRole } = useAuth()
+  const { roles, subject, hasRole, me } = useAuth()
   const employmentCategory = useMyEmploymentCategory()
-  // Some routes now appear twice in the flattened nav (e.g. /attendance and /leaves are
-  // both a flat ESS link and the first child of an HR-admin sidebar group covering the
-  // same page) - de-duplicated by destination so quick-action tiles aren't shown twice.
+  // A route can be available through more than one permitted workspace or administration
+  // entry, so de-duplicate by destination before rendering dashboard action tiles.
   const seenPaths = new Set<string>()
-  const items = flatNavItemsForRoles(roles, employmentCategory).filter((item) => {
+  const items = dashboardNavItemsForRoles([...roles, ...((me?.roles ?? []) as typeof roles)], employmentCategory, me?.permissions ?? []).filter((item) => {
     if (item.to === '/' || seenPaths.has(item.to)) return false
     seenPaths.add(item.to)
     return true
@@ -98,21 +97,23 @@ export function DashboardPage() {
         )}
       </div>
 
-      <div className="mb-6">
-        <HolidayCalendarCard />
-      </div>
-
-      {/* Quick-action cards */}
-      <h2 className="mb-3 text-sm font-semibold text-slate-500">Quick Actions</h2>
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-        {items.map((item) => (
-          <Link key={item.to} to={item.to}>
-            <Card className="flex h-full flex-col items-center gap-2 text-center transition-shadow hover:shadow-md">
-              <item.icon className="text-brand-forest" size={26} />
-              <span className="text-sm font-medium text-slate-700">{item.label}</span>
-            </Card>
-          </Link>
-        ))}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        <section>
+          <h2 className="mb-3 text-sm font-semibold text-slate-500">Employee Workspace</h2>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {items.map((item) => (
+              <Link key={item.to} to={item.to} title={item.description ?? `Open ${item.label}`}>
+                <Card className="flex h-full flex-col items-center gap-2 text-center transition-shadow hover:shadow-md">
+                  <item.icon className="text-brand-forest" size={26} />
+                  <span className="text-sm font-medium text-slate-700">{item.label}</span>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        </section>
+        <aside className="xl:sticky xl:top-4">
+          <HolidayCalendarCard />
+        </aside>
       </div>
     </div>
   )

@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Employee NPS Declaration Desk & HR Compliance Dashboard - supersedes the old /api/v1/payroll/masters/nps-declarations endpoints. */
 @RestController
 @RequestMapping("/api/v1/payroll/declarations/nps")
-@PreAuthorize("hasAnyRole('HR_ADMIN', 'BILL_SUPERVISOR', 'FINANCE_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_BILL', 'BILL_SUPERVISOR', 'FINANCE_ADMIN') or @rbac.hasPermission(authentication, 'PAYROLL_MASTER_APPROVE')")
 public class NpsDeclarationController {
 
     private final NpsDeclarationService npsDeclarationService;

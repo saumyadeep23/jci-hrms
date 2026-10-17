@@ -4,7 +4,8 @@ import { apiClient } from '../../api/client'
 import { formatDate } from '../../lib/date'
 import { Badge, ErrorState, LoadingState } from '../common/ui'
 import { Modal } from '../common/Modal'
-import type { LeaveApplicationResponse, LeaveRoutingActionResponse } from '../../types/api'
+import { LeaveDecisionSupport } from './LeaveDecisionSupport'
+import type { LinkOfficerHistory as LinkOfficerHistoryData, LeaveApplicationResponse, LeaveRoutingActionResponse } from '../../types/api'
 
 const WORKFLOW_STAGE_TONE: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
   SUBMITTED: 'warning',
@@ -89,7 +90,7 @@ function buildSteps(application: LeaveApplicationResponse, history: LeaveRouting
  * submitted before that log existed (V65) falls back to the application's own createdAt/employee
  * for the "Applied" step, since it has no SUBMIT action row.
  */
-export function LeaveRoutingModal({ applicationId, onClose }: { applicationId: number; onClose: () => void }) {
+export function LeaveRoutingModal({ applicationId, onClose, decisionSupport = false }: { applicationId: number; onClose: () => void; decisionSupport?: boolean }) {
   const applicationQuery = useQuery({
     queryKey: ['leave-application', applicationId],
     queryFn: async () => (await apiClient.get<LeaveApplicationResponse>(`/leave-applications/${applicationId}`)).data,
@@ -106,7 +107,7 @@ export function LeaveRoutingModal({ applicationId, onClose }: { applicationId: n
   const history = historyQuery.data
 
   return (
-    <Modal title={`Routing History - Application #${applicationId}`} onClose={onClose} maxWidthClassName="max-w-lg">
+    <Modal title={`Routing History - Application #${applicationId}`} onClose={onClose} maxWidthClassName={decisionSupport ? 'max-w-2xl' : 'max-w-lg'}>
       {isLoading && <LoadingState label="Loading routing history..." />}
       {isError && <ErrorState message="Could not load the routing history for this application." />}
 
@@ -152,8 +153,39 @@ export function LeaveRoutingModal({ applicationId, onClose }: { applicationId: n
               </li>
             ))}
           </ol>
+          <LinkOfficerHistory applicationId={applicationId} />
+          {decisionSupport && <LeaveDecisionSupport application={application} />}
         </>
       )}
     </Modal>
+  )
+}
+
+/**
+ * Link Officer (work-continuity cover) for this application - deliberately a SEPARATE section from the routing timeline above: the Link Officer is not part
+ * of the sanction route. Visible to the same people the backend allows (HR, the applicant, the officer holding the file); silently absent for anyone else.
+ */
+function LinkOfficerHistory({ applicationId }: { applicationId: number }) {
+  const history = useQuery({
+    queryKey: ['link-officer-history', applicationId],
+    retry: false,
+    queryFn: async () => (await apiClient.get<LinkOfficerHistoryData>(`/v1/leave-workbench/leaves/${applicationId}/link-officer/history`)).data,
+  })
+  if (history.isLoading || history.isError || !history.data || history.data.assignments.length === 0) return null
+  const live = history.data.assignments.find((a) => a.status === 'ACTIVE' || a.status === 'REVALIDATION_REQUIRED')
+  return (
+    <div className="mt-6 border-t border-slate-200 pt-4">
+      <p className="text-sm font-semibold text-slate-700">Link Officer (work-continuity cover)</p>
+      <p className="mb-2 text-xs text-slate-500">Not part of the sanction route; has no sanctioning or reporting authority.</p>
+      {live ? (
+        <p className="text-sm text-slate-700">
+          {live.linkOfficerName} · {formatDate(live.effectiveFrom)} to {formatDate(live.effectiveTo)} ·{' '}
+          {live.status === 'REVALIDATION_REQUIRED' ? 'revalidation required' : live.acknowledgedAt ? 'acknowledged' : 'awaiting acknowledgement'}
+        </p>
+      ) : <p className="text-sm text-slate-500">No current assignment.</p>}
+      <ul className="mt-2 space-y-1 text-xs text-slate-500">
+        {history.data.events.map((e, i) => <li key={i}>{formatDate(e.at)} · {e.eventType.replace(/_/g, ' ').toLowerCase()}{e.detail ? ` - ${e.detail}` : ''}</li>)}
+      </ul>
+    </div>
   )
 }

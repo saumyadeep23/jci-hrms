@@ -29,7 +29,10 @@ public record PostMasterResponse(
         boolean isBudgeted,
         boolean active,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String postNumber,
+        String businessPostCode,
+        String legacyPostCode
 ) {
     public static PostMasterResponse from(PostMaster post) {
         RegionalOffice regionalOffice = post.getRegionalOffice();
@@ -60,7 +63,10 @@ public record PostMasterResponse(
                 post.isBudgeted(),
                 post.isActive(),
                 post.getCreatedAt(),
-                post.getUpdatedAt()
+                post.getUpdatedAt(),
+                post.getPostNumber(),
+                post.getBusinessPostCode(),
+                post.getLegacyPostCode()
         );
     }
 }

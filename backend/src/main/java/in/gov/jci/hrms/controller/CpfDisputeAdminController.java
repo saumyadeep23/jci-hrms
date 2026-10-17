@@ -41,7 +41,6 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/v1/payroll/trust/cpf/disputes")
-@PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN')")
 public class CpfDisputeAdminController {
 
     private final CpfTransactionDisputeService disputeService;
@@ -51,6 +50,7 @@ public class CpfDisputeAdminController {
     }
 
     @GetMapping
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public Page<CpfDisputeSummaryResponse> search(@RequestParam(required = false) String disputeNumber,
                                                    @RequestParam(required = false) Long employeeId,
                                                    @RequestParam(required = false) CpfDisputeCategory category,
@@ -60,50 +60,53 @@ public class CpfDisputeAdminController {
     }
 
     @GetMapping("/dashboard-counts")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public Map<CpfDisputeStatus, Long> dashboardCounts() {
         return disputeService.dashboardCounts();
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfDisputeAdminResponse get(@PathVariable Long id) {
         return disputeService.getForAdmin(id);
     }
 
     @GetMapping("/{id}/history")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfDisputeHistoryEntryResponse> history(@PathVariable Long id) {
         return disputeService.history(id);
     }
 
     @PostMapping("/{id}/assign")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_PREPARE')")
     public CpfDisputeAdminResponse assign(@PathVariable Long id, @Valid @RequestBody CpfDisputeAssignRequest request,
                                            Authentication authentication) {
         return disputeService.assign(id, request.assigneeEmployeeId(), request.expectedVersion(), actorId(authentication));
     }
 
     @PostMapping("/{id}/start-review")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_SANCTION')")
     public CpfDisputeAdminResponse startReview(@PathVariable Long id, @Valid @RequestBody CpfDisputeStartReviewRequest request,
                                                 Authentication authentication) {
         return disputeService.startReview(id, request.expectedVersion(), actorId(authentication));
     }
 
     @PostMapping("/{id}/request-clarification")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_SANCTION')")
     public CpfDisputeAdminResponse requestClarification(@PathVariable Long id, @Valid @RequestBody CpfDisputeReviewActionRequest request,
                                                          Authentication authentication) {
         return disputeService.requestClarification(id, request.remarks(), request.expectedVersion(), actorId(authentication));
     }
 
     @PostMapping("/{id}/resolve")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_SANCTION')")
     public CpfDisputeAdminResponse resolve(@PathVariable Long id, @Valid @RequestBody CpfDisputeReviewActionRequest request,
                                             Authentication authentication) {
         return disputeService.resolve(id, request.remarks(), request.expectedVersion(), actorId(authentication));
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasRole('CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_REJECT')")
     public CpfDisputeAdminResponse reject(@PathVariable Long id, @Valid @RequestBody CpfDisputeReviewActionRequest request,
                                            Authentication authentication) {
         return disputeService.reject(id, request.remarks(), request.expectedVersion(), actorId(authentication));

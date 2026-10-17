@@ -24,7 +24,7 @@ import java.net.URI;
 
 @RestController
 @RequestMapping({"/api/designations", "/api/v1/admin/masters/designations"})
-@PreAuthorize("hasRole('HR_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS')")
 public class DesignationController {
 
     private final DesignationService designationService;

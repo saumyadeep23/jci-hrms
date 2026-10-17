@@ -5,6 +5,7 @@ import in.gov.jci.hrms.dto.CcsForm1Response;
 import in.gov.jci.hrms.dto.EncashmentRegisterRow;
 import in.gov.jci.hrms.dto.MusterRollRow;
 import in.gov.jci.hrms.dto.PayrollCutoffFeedRow;
+import in.gov.jci.hrms.dto.AttendanceHistoryReportRow;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -41,10 +42,11 @@ import java.util.stream.Collectors;
  *
  * Two structural gaps in the underlying schema, flagged rather than
  * papered over:
- *  - attendance_payroll_cutoff rows are never created by any service in this
- *    codebase (no freeze-trigger endpoint exists yet), so generatePayrollFeed
- *    computes its cycle window on the fly from the requested dates and only
- *    reports isLocked=true if a matching cutoff row happens to exist.
+ *  - attendance_payroll_cutoff is now written by AttendancePeriodService when a
+ *    payroll attendance period is finalised (V120). generatePayrollFeed is still a
+ *    PRELIMINARY reporting estimate computed on the fly from the requested dates - it
+ *    is NOT a Payroll input (Payroll consumes only the finalised snapshot through
+ *    PayrollAttendanceGateway) - and reports isLocked=true once the period is frozen.
  *  - There is no encashment pay-rate rule anywhere in this codebase;
  *    EncashmentRegisterRow.estimatedAmount is a rough illustrative figure
  *    (daysClaimed * regularBasicPay / 30), not an authoritative computation.
@@ -67,6 +69,42 @@ public class AlmsReportService {
     }
 
     // -------------------------------------------------------------------
+    // 0. HR Attendance History (the all-employee counterpart to ESS history)
+    // -------------------------------------------------------------------
+    public Page<AttendanceHistoryReportRow> generateAttendanceHistory(LocalDate startDate, LocalDate endDate, Long officeId, String search, Pageable pageable) {
+        if (endDate.isBefore(startDate)) throw new BusinessRuleViolationException("endDate must not be before startDate");
+        String searchPattern = search == null || search.isBlank() ? null : "%" + search.trim().toLowerCase() + "%";
+        String employeeFilter = " FROM employees e WHERE e.deleted_at IS NULL AND e.data_classification = 'GENUINE' "
+                + "AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) "
+                + "AND (CAST(? AS TEXT) IS NULL OR LOWER(e.employee_code) LIKE ? OR LOWER(CONCAT_WS(' ', e.first_name, e.last_name)) LIKE ?) ";
+        Long employeeCount = jdbcTemplate.queryForObject("SELECT COUNT(*)" + employeeFilter, Long.class,
+                officeId, officeId, officeId, searchPattern, searchPattern, searchPattern);
+        long days = ChronoUnit.DAYS.between(startDate, endDate) + 1;
+        long total = (employeeCount == null ? 0 : employeeCount) * days;
+        List<AttendanceHistoryReportRow> rows = jdbcTemplate.query(
+                "SELECT e.id, e.employee_code, concat_ws(' ', NULLIF(btrim(e.first_name), ''), NULLIF(btrim(e.last_name), '')) AS employee_name, COALESCE(dpc.dpc_name, ro.ro_name, 'Head Office') AS office_name, "
+                        + "calendar.attendance_date, da.in_time AT TIME ZONE 'Asia/Kolkata' AS in_time, da.out_time AT TIME ZONE 'Asia/Kolkata' AS out_time, "
+                        + "da.total_working_hours, COALESCE(da.detail_status::text, 'NOT_EVALUATED') AS detail_status, "
+                        + "COALESCE(da.remarks, 'No daily attendance decision has been generated') AS remarks, da.result_source, "
+                        + "COALESCE(da.unresolved_reason, CASE WHEN da.id IS NULL THEN 'DAY_NOT_EVALUATED' END) AS unresolved_reason, COALESCE(da.is_regularized, false) AS is_regularized "
+                        + "FROM (SELECT e.id, e.employee_code, e.first_name, e.last_name, e.ro_id, e.dpc_id " + employeeFilter + ") e "
+                        + "CROSS JOIN generate_series(CAST(? AS date), CAST(? AS date), interval '1 day') AS calendar(attendance_date) "
+                        + "LEFT JOIN daily_attendance da ON da.employee_id = e.id AND da.attendance_date = calendar.attendance_date::date "
+                        + "LEFT JOIN ro_master ro ON ro.id = e.ro_id LEFT JOIN dpc_master dpc ON dpc.id = e.dpc_id "
+                        + "ORDER BY calendar.attendance_date DESC, e.employee_code LIMIT ? OFFSET ?",
+                (rs, rowNum) -> new AttendanceHistoryReportRow(
+                        rs.getLong("id"), rs.getString("employee_code"), rs.getString("employee_name"), rs.getString("office_name"),
+                        rs.getDate("attendance_date").toLocalDate(),
+                        rs.getTimestamp("in_time") == null ? null : rs.getTimestamp("in_time").toLocalDateTime(),
+                        rs.getTimestamp("out_time") == null ? null : rs.getTimestamp("out_time").toLocalDateTime(),
+                        rs.getBigDecimal("total_working_hours"), rs.getString("detail_status"), rs.getString("remarks"),
+                        rs.getString("result_source"), rs.getString("unresolved_reason"), rs.getBoolean("is_regularized")),
+                officeId, officeId, officeId, searchPattern, searchPattern, searchPattern,
+                startDate, endDate, pageable.getPageSize(), pageable.getOffset());
+        return new PageImpl<>(rows, pageable, total);
+    }
+
+    // -------------------------------------------------------------------
     // 1. Statutory Muster Roll (Form II)
     // -------------------------------------------------------------------
     public Page<MusterRollRow> generateMusterRoll(LocalDate startDate, LocalDate endDate, Long officeId, String cadre, Pageable pageable) {
@@ -78,7 +116,7 @@ public class AlmsReportService {
         long total = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM employees e "
                         + "LEFT JOIN employee_employment_categories cat ON cat.employee_id = e.id AND cat.deleted_at IS NULL "
-                        + "WHERE e.deleted_at IS NULL AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) "
+                        + "WHERE e.deleted_at IS NULL AND e.data_classification = 'GENUINE' AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) "
                         + "AND (CAST(? AS VARCHAR) IS NULL OR cat.employment_category = ?)",
                 Long.class, officeId, officeId, officeId, cadreFilter, cadreFilter);
 
@@ -90,7 +128,7 @@ public class AlmsReportService {
                         + "LEFT JOIN ro_master ro ON ro.id = e.ro_id "
                         + "LEFT JOIN dpc_master dpc ON dpc.id = e.dpc_id "
                         + "LEFT JOIN employee_employment_categories cat ON cat.employee_id = e.id AND cat.deleted_at IS NULL "
-                        + "WHERE e.deleted_at IS NULL AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) "
+                        + "WHERE e.deleted_at IS NULL AND e.data_classification = 'GENUINE' AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) "
                         + "AND (CAST(? AS VARCHAR) IS NULL OR cat.employment_category = ?) "
                         + "ORDER BY e.employee_code LIMIT ? OFFSET ?",
                 officeId, officeId, officeId, cadreFilter, cadreFilter, pageable.getPageSize(), pageable.getOffset());
@@ -126,15 +164,9 @@ public class AlmsReportService {
                     return null;
                 }, startDate, endDate);
 
+        Map<Long, BigDecimal[]> latePenalty = latePenaltyGrossAndReversed(idList, startDate, endDate);
         Map<Long, BigDecimal> penaltyDaysByEmployee = new LinkedHashMap<>();
-        jdbcTemplate.query(
-                "SELECT employee_id, SUM(ABS(delta_days)) AS total FROM leave_ledger_entries "
-                        + "WHERE employee_id IN (" + idList + ") AND source = 'AUTO_LATE_DEDUCTION' AND entry_date BETWEEN ? AND ? "
-                        + "GROUP BY employee_id",
-                (rs, i) -> {
-                    penaltyDaysByEmployee.put(rs.getLong("employee_id"), rs.getBigDecimal("total"));
-                    return null;
-                }, startDate, endDate);
+        latePenalty.forEach((k, v) -> penaltyDaysByEmployee.put(k, v[0].subtract(v[1]).max(BigDecimal.ZERO)));   // NET of validated reversals
 
         int totalCycleDays = (int) ChronoUnit.DAYS.between(startDate, endDate) + 1;
         List<MusterRollRow> rows = new ArrayList<>();
@@ -145,6 +177,7 @@ public class AlmsReportService {
 
             Map<String, String> dailyPunches = new LinkedHashMap<>();
             int present = 0, paidLeave = 0, weeklyOffHoliday = 0, lwp = 0, absent = 0;
+            Set<String> unpaidLeaveCodes = unpaidLeaveCodes();
             for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
                 String[] detail = attendance.get(date);
                 String code = toMusterCode(detail != null ? detail[0] : null, detail != null ? detail[1] : null, lwpDates.contains(date));
@@ -154,7 +187,7 @@ public class AlmsReportService {
                     case "WO", "GH" -> weeklyOffHoliday++;
                     case "LWP" -> lwp++;
                     case "ABS" -> absent++;
-                    default -> paidLeave++; // CL, RH, EL, HPL, COMM, or an unlisted leave-type code
+                    default -> { if (unpaidLeaveCodes.contains(code)) lwp++; else paidLeave++; } // CL, RH, EL, HPL, COMM ...; a category the leave policy declares UNPAID (EOL, Educational) is loss of pay
                 }
             }
             BigDecimal penaltyDays = penaltyDaysByEmployee.getOrDefault(empId, BigDecimal.ZERO);
@@ -165,7 +198,8 @@ public class AlmsReportService {
                     empId, (String) emp.get("employee_code"),
                     ((String) emp.get("first_name")) + " " + ((String) emp.get("last_name")),
                     (String) emp.get("designation"), (String) emp.get("office_name"), (String) emp.get("state"),
-                    dailyPunches, totalCycleDays, present, paidLeave, weeklyOffHoliday, lwp, penaltyDeductionDays, netPayableDays));
+                    dailyPunches, totalCycleDays, present, paidLeave, weeklyOffHoliday, lwp, penaltyDeductionDays, netPayableDays,
+                    latePenalty.getOrDefault(empId, ZERO_PAIR)[0], latePenalty.getOrDefault(empId, ZERO_PAIR)[1]));
         }
         return new PageImpl<>(rows, pageable, total);
     }
@@ -197,6 +231,23 @@ public class AlmsReportService {
         };
     }
 
+    /** Leave-type codes whose active policy rule declares the pay consequence UNPAID (JCI leave policy: Extraordinary, Educational). */
+    private Set<String> unpaidLeaveCodes() {
+        return new java.util.HashSet<>(jdbcTemplate.queryForList(
+                "SELECT DISTINCT t.code FROM leave_category_rules r JOIN leave_types t ON t.id = r.leave_type_id "
+                        + "WHERE r.status = 'ACTIVE' AND r.pay_consequence = 'UNPAID' AND r.effective_from <= CURRENT_DATE AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE)", String.class));
+    }
+
+    /** Calendar days of the period covered by sanctioned leave whose (snapshotted) pay consequence is UNPAID - published to Payroll as loss-of-pay days. */
+    private Map<Long, Long> unpaidLeaveDays(String idList, LocalDate periodStart, LocalDate periodEnd) {
+        Map<Long, Long> out = new LinkedHashMap<>();
+        jdbcTemplate.query("SELECT a.employee_id, SUM(LEAST(a.end_date, ?) - GREATEST(a.start_date, ?) + 1) AS c FROM leave_applications a "
+                        + "WHERE a.employee_id IN (" + idList + ") AND a.status = 'APPROVED' AND a.deleted_at IS NULL AND a.pay_consequence = 'UNPAID' "
+                        + "AND a.start_date <= ? AND a.end_date >= ? GROUP BY a.employee_id",
+                rs -> { out.put(rs.getLong(1), rs.getLong(2)); }, periodEnd, periodStart, periodEnd, periodStart);
+        return out;
+    }
+
     // -------------------------------------------------------------------
     // 2. 25th Payroll Cutoff Disbursal Feed
     // -------------------------------------------------------------------
@@ -211,7 +262,7 @@ public class AlmsReportService {
 
         List<Map<String, Object>> employees = jdbcTemplate.queryForList(
                 "SELECT e.id, e.employee_code, e.first_name, e.last_name FROM employees e "
-                        + "WHERE e.deleted_at IS NULL AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) ORDER BY e.employee_code",
+                        + "WHERE e.deleted_at IS NULL AND e.data_classification = 'GENUINE' AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) ORDER BY e.employee_code",
                 officeId, officeId, officeId);
         if (employees.isEmpty()) return List.of();
         String idList = employees.stream().map(e -> String.valueOf(((Number) e.get("id")).longValue())).collect(Collectors.joining(","));
@@ -221,15 +272,15 @@ public class AlmsReportService {
                         + "JOIN leave_types lt ON lt.id = lle.leave_type_id "
                         + "WHERE lle.employee_id IN (" + idList + ") AND lt.code = 'LWP' AND lle.entry_date BETWEEN ? AND ? GROUP BY lle.employee_id",
                 periodStart, periodEnd);
+        Map<Long, Long> unpaidLeave = unpaidLeaveDays(idList, periodStart, periodEnd);
         Map<Long, Long> absentDays = countByEmployee(
                 "SELECT employee_id, COUNT(*) AS c FROM daily_attendance "
                         + "WHERE employee_id IN (" + idList + ") AND attendance_date BETWEEN ? AND ? AND detail_status IN ('ABSENT', 'HALF_DAY_ABSENT') "
                         + "GROUP BY employee_id",
                 periodStart, periodEnd);
-        Map<Long, BigDecimal> penaltyDays = sumByEmployee(
-                "SELECT employee_id, SUM(ABS(delta_days)) AS s FROM leave_ledger_entries "
-                        + "WHERE employee_id IN (" + idList + ") AND source = 'AUTO_LATE_DEDUCTION' AND entry_date BETWEEN ? AND ? GROUP BY employee_id",
-                periodStart, periodEnd);
+        Map<Long, BigDecimal[]> latePenalty = latePenaltyGrossAndReversed(idList, periodStart, periodEnd);
+        Map<Long, BigDecimal> penaltyDays = new LinkedHashMap<>();
+        latePenalty.forEach((k, v) -> penaltyDays.put(k, v[0].subtract(v[1]).max(BigDecimal.ZERO)));   // NET of validated reversals
         Map<Long, BigDecimal> approvedElDays = sumByEmployee(
                 "SELECT employee_id, SUM(el_days_claimed) AS s FROM leave_encashment_application "
                         + "WHERE employee_id IN (" + idList + ") AND encashment_type = 'IN_SERVICE_EL' "
@@ -240,14 +291,15 @@ public class AlmsReportService {
         List<PayrollCutoffFeedRow> rows = new ArrayList<>();
         for (Map<String, Object> emp : employees) {
             Long id = ((Number) emp.get("id")).longValue();
-            BigDecimal lwp = BigDecimal.valueOf(lwpDays.getOrDefault(id, 0L));
+            BigDecimal lwp = BigDecimal.valueOf(lwpDays.getOrDefault(id, 0L) + unpaidLeave.getOrDefault(id, 0L));
             int absent = absentDays.getOrDefault(id, 0L).intValue();
             BigDecimal penalty = penaltyDays.getOrDefault(id, BigDecimal.ZERO);
             BigDecimal payable = BigDecimal.valueOf(totalCycleDays).subtract(lwp).subtract(BigDecimal.valueOf(absent)).subtract(penalty);
             rows.add(new PayrollCutoffFeedRow(id, (String) emp.get("employee_code"),
                     ((String) emp.get("first_name")) + " " + ((String) emp.get("last_name")),
                     periodStart, periodEnd, totalCycleDays, payable, lwp, absent, penalty,
-                    approvedElDays.getOrDefault(id, BigDecimal.ZERO), null, locked));
+                    approvedElDays.getOrDefault(id, BigDecimal.ZERO), null, locked,
+                    latePenalty.getOrDefault(id, ZERO_PAIR)[0], latePenalty.getOrDefault(id, ZERO_PAIR)[1]));
         }
         return rows;
     }
@@ -262,7 +314,7 @@ public class AlmsReportService {
         List<Map<String, Object>> employees = jdbcTemplate.queryForList(
                 "SELECT e.id, e.employee_code, e.first_name, e.last_name, COALESCE(dpc.dpc_name, ro.ro_name, 'Head Office') AS office_name "
                         + "FROM employees e LEFT JOIN ro_master ro ON ro.id = e.ro_id LEFT JOIN dpc_master dpc ON dpc.id = e.dpc_id "
-                        + "WHERE e.deleted_at IS NULL AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) ORDER BY e.employee_code",
+                        + "WHERE e.deleted_at IS NULL AND e.data_classification = 'GENUINE' AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) ORDER BY e.employee_code",
                 officeId, officeId, officeId);
         if (employees.isEmpty()) return List.of();
         String idList = employees.stream().map(e -> String.valueOf(((Number) e.get("id")).longValue())).collect(Collectors.joining(","));
@@ -271,10 +323,7 @@ public class AlmsReportService {
                 "SELECT employee_id, COUNT(*) AS c FROM daily_attendance "
                         + "WHERE employee_id IN (" + idList + ") AND attendance_date BETWEEN ? AND ? AND detail_status = 'GRACE_APPLIED' GROUP BY employee_id",
                 monthStart, monthEnd);
-        Map<Long, BigDecimal> penaltyByEmployee = sumByEmployee(
-                "SELECT employee_id, SUM(ABS(delta_days)) AS s FROM leave_ledger_entries "
-                        + "WHERE employee_id IN (" + idList + ") AND source = 'AUTO_LATE_DEDUCTION' AND entry_date BETWEEN ? AND ? GROUP BY employee_id",
-                monthStart, monthEnd);
+        Map<Long, BigDecimal[]> latePenalty = latePenaltyGrossAndReversed(idList, monthStart, monthEnd);
 
         Map<Long, long[]> lateEarlyStrikeCounts = new LinkedHashMap<>(); // [lateCount, earlyCount, unauthorizedCount]
         jdbcTemplate.query(
@@ -302,7 +351,8 @@ public class AlmsReportService {
             rows.add(new Circular53ComplianceRow(id, (String) emp.get("employee_code"),
                     ((String) emp.get("first_name")) + " " + ((String) emp.get("last_name")), (String) emp.get("office_name"),
                     monthLabel, graceCounts.getOrDefault(id, 0L), strikes[0], strikes[1], strikes[2],
-                    penaltyByEmployee.getOrDefault(id, BigDecimal.ZERO)));
+                    latePenalty.getOrDefault(id, ZERO_PAIR)[0], latePenalty.getOrDefault(id, ZERO_PAIR)[1],
+                    latePenalty.getOrDefault(id, ZERO_PAIR)[0].subtract(latePenalty.getOrDefault(id, ZERO_PAIR)[1]).max(BigDecimal.ZERO)));
         }
         return rows;
     }
@@ -323,17 +373,14 @@ public class AlmsReportService {
         Integer elCapDays = jdbcTemplate.queryForObject("SELECT max_accumulation_days FROM leave_types WHERE code = 'EL'", Integer.class);
 
         Map<String, Object> entitlement = jdbcTemplate.queryForList(
-                "SELECT opening_balance, encashable_opening, enjoyable_opening, encashable_credited, enjoyable_credited, "
-                        + "encashable_current, enjoyable_current FROM leave_entitlement_balance "
+                "SELECT opening_balance, current_balance, credited_days, encashable_credited, separate_account_opening, separate_account_current FROM leave_entitlement_balance "
                         + "WHERE employee_id = ? AND leave_type_id = ? AND year = ?",
                 employeeId, elTypeId, year).stream().findFirst().orElse(Map.of());
 
-        BigDecimal openingEncashable = asDecimal(entitlement.get("encashable_opening"));
-        BigDecimal openingEnjoyable = asDecimal(entitlement.get("enjoyable_opening"));
-        BigDecimal advanceEncashable = asDecimal(entitlement.get("encashable_credited"));
-        BigDecimal advanceEnjoyable = asDecimal(entitlement.get("enjoyable_credited"));
-        BigDecimal closingEncashable = asDecimal(entitlement.get("encashable_current"));
-        BigDecimal closingEnjoyable = asDecimal(entitlement.get("enjoyable_current"));
+        BigDecimal openingElCredit = asDecimal(entitlement.get("opening_balance"));
+        BigDecimal advanceElCredit = asDecimal(entitlement.get("credited_days"));
+        BigDecimal closingElCredit = asDecimal(entitlement.get("current_balance"));
+        BigDecimal separateAccountCurrent = asDecimal(entitlement.get("separate_account_current"));
 
         BigDecimal eolDeduction = jdbcTemplate.queryForList(
                         "SELECT SUM(ABS(delta_days)) AS s FROM leave_ledger_entries "
@@ -364,15 +411,12 @@ public class AlmsReportService {
                 }, employeeId, year);
         transactions.sort((a, b) -> a.fromDate().compareTo(b.fromDate()));
 
-        BigDecimal totalBalance = closingEncashable.add(closingEnjoyable);
-        BigDecimal surplusBuffer = elCapDays != null
-                ? closingEncashable.subtract(BigDecimal.valueOf(elCapDays)).max(BigDecimal.ZERO)
-                : BigDecimal.ZERO;
+        BigDecimal totalElCredit = closingElCredit.add(separateAccountCurrent);
 
         return new CcsForm1Response(employeeId, (String) employee.get("employee_code"),
                 ((String) employee.get("first_name")) + " " + ((String) employee.get("last_name")), (String) employee.get("designation"),
-                year, openingEnjoyable, openingEncashable, advanceEnjoyable, advanceEncashable, eolDeduction, transactions,
-                closingEnjoyable, closingEncashable, totalBalance, surplusBuffer);
+                year, openingElCredit, advanceElCredit, eolDeduction, transactions,
+                closingElCredit, separateAccountCurrent, totalElCredit);
     }
 
     // -------------------------------------------------------------------
@@ -429,6 +473,29 @@ public class AlmsReportService {
             result.put(rs.getLong("employee_id"), rs.getLong("c"));
             return null;
         }, args);
+        return result;
+    }
+
+    private static final BigDecimal[] ZERO_PAIR = {BigDecimal.ZERO, BigDecimal.ZERO};
+
+    /**
+     * Per employee: [gross automatic late-attendance penalty, VALIDATED reversal]. Gross = AUTO_LATE_DEDUCTION entries dated in the period. A reversal only nets when it is
+     * LINKED (reversal_of_entry_id) to an original AUTO_LATE_DEDUCTION debit of the SAME employee that falls in the period - the period boundary is the original debit's date,
+     * an unrelated ATTENDANCE_PENALTY_REFUND never nets, and gross activity is never hidden.
+     */
+    Map<Long, BigDecimal[]> latePenaltyGrossAndReversed(String idList, LocalDate from, LocalDate to) {
+        Map<Long, BigDecimal[]> result = new LinkedHashMap<>();
+        jdbcTemplate.query("SELECT employee_id, SUM(ABS(delta_days)) AS s FROM leave_ledger_entries WHERE employee_id IN (" + idList + ") AND source = 'AUTO_LATE_DEDUCTION' "
+                + "AND entry_date BETWEEN ? AND ? GROUP BY employee_id", (rs, i) -> {
+            result.put(rs.getLong("employee_id"), new BigDecimal[]{rs.getBigDecimal(2), BigDecimal.ZERO});
+            return null;
+        }, from, to);
+        jdbcTemplate.query("SELECT o.employee_id, SUM(r.delta_days) AS s FROM leave_ledger_entries r JOIN leave_ledger_entries o ON o.id = r.reversal_of_entry_id "
+                + "WHERE o.employee_id IN (" + idList + ") AND o.source = 'AUTO_LATE_DEDUCTION' AND r.source = 'ATTENDANCE_PENALTY_REFUND' AND r.employee_id = o.employee_id "
+                + "AND r.delta_days > 0 AND o.entry_date BETWEEN ? AND ? GROUP BY o.employee_id", (rs, i) -> {
+            result.computeIfAbsent(rs.getLong(1), k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO})[1] = rs.getBigDecimal(2);
+            return null;
+        }, from, to);
         return result;
     }
 

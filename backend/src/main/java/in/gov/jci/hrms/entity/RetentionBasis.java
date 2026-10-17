@@ -1,0 +1,3 @@
+package in.gov.jci.hrms.entity;
+
+public enum RetentionBasis { UPLOAD_DATE, DOCUMENT_DATE, EFFECTIVE_DATE, EMPLOYEE_SEPARATION_DATE, DOCUMENT_EXPIRY_DATE, SUPERSEDED_DATE }

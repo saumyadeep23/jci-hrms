@@ -40,6 +40,11 @@ public class Designation {
     @JoinColumn(name = "grade_scale_id")
     private GradeScaleMaster gradeScale;
 
+    /** Optional owning department. Used to constrain department-scoped sanctioned-strength combinations. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "department_id")
+    private Department department;
+
     /** "Director" flags this designation for fn_calculate_jci_superannuation_date's 60-year/5-year-tenure rule (V31/V53) instead of the 58-year regular rule - null/anything else is treated as regular. */
     @Column(name = "category_type", length = 50)
     private String categoryType;
@@ -88,6 +93,14 @@ public class Designation {
 
     public void setGradeScale(GradeScaleMaster gradeScale) {
         this.gradeScale = gradeScale;
+    }
+
+    public Department getDepartment() {
+        return department;
+    }
+
+    public void setDepartment(Department department) {
+        this.department = department;
     }
 
     public String getCategoryType() {

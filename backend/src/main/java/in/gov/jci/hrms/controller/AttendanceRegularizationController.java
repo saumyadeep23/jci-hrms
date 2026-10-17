@@ -106,9 +106,9 @@ public class AttendanceRegularizationController {
         return attendanceRegularizationService.findAllDecidedByApprover(employeeId);
     }
 
-    /** HR_ADMIN/SUPER_ADMIN organization-wide visibility - every regularization request, any status, regardless of designated approver. View-only: PATCH .../approve still requires being the actual designated approver on that request. */
+    /** HR administration organization-wide visibility. View-only: PATCH .../approve still requires being the actual designated HoD/CVO approver on that request. */
     @GetMapping("/all")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST')")
     public List<AttendanceRegularizationResponse> all() {
         return attendanceRegularizationService.findAll();
     }

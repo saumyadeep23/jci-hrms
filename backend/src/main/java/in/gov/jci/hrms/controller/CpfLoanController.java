@@ -3,6 +3,7 @@ package in.gov.jci.hrms.controller;
 import in.gov.jci.hrms.dto.CpfLoanApplicationRequest;
 import in.gov.jci.hrms.dto.CpfLoanApplicationResponse;
 import in.gov.jci.hrms.dto.CpfLoanEligibilityResponse;
+import in.gov.jci.hrms.dto.CpfLoanRecoveryHistoryEntryResponse;
 import in.gov.jci.hrms.dto.CpfLoanSanctionRequest;
 import in.gov.jci.hrms.dto.CpfLoanSettlementQuoteResponse;
 import in.gov.jci.hrms.dto.CpfLoanSettlementRequest;
@@ -35,7 +36,6 @@ import java.util.List;
 /** CPF Trust loan/withdrawal origination lifecycle - same authorization convention as CpfTrustController/PfLedgerController. */
 @RestController
 @RequestMapping("/api/v1/payroll/trust/loans")
-@PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN')")
 public class CpfLoanController {
 
     private final CpfLoanApplicationService cpfLoanApplicationService;
@@ -47,12 +47,14 @@ public class CpfLoanController {
     }
 
     @GetMapping("/eligibility/{employeeId}")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfLoanEligibilityResponse eligibility(@PathVariable Long employeeId, @RequestParam CpfLoanType loanType,
                                                     @RequestParam(required = false) String purpose) {
         return cpfLoanApplicationService.checkEligibility(employeeId, loanType, purpose);
     }
 
     @PostMapping("/apply")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_PREPARE')")
     public ResponseEntity<CpfLoanApplicationResponse> apply(@Valid @RequestBody CpfLoanApplicationRequest request, Authentication authentication) {
         Long applicantUserId = SecurityUtils.currentEmployeeId(authentication);
         CpfLoanApplicationResponse created = cpfLoanApplicationService.applyLoan(request, applicantUserId);
@@ -62,17 +64,20 @@ public class CpfLoanController {
     }
 
     @GetMapping("/pending")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfLoanApplicationResponse> pending() {
         return cpfLoanApplicationService.findPending();
     }
 
     @GetMapping("/employee/{employeeId}")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfLoanApplicationResponse> byEmployee(@PathVariable Long employeeId) {
         return cpfLoanApplicationService.findByEmployee(employeeId);
     }
 
     /** Org-wide, any-status listing (not in the original endpoint spec) - see CpfLoanApplicationService.findAll()'s own javadoc for why the queue table/metric cards need this beyond /pending and /employee/{id}. */
     @GetMapping("/all")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public Page<CpfLoanApplicationResponse> all(@RequestParam(required = false) CpfLoanApplicationStatus status, Pageable pageable) {
         return cpfLoanApplicationService.findAll(status, pageable);
     }
@@ -83,7 +88,7 @@ public class CpfLoanController {
     // provide an authorization path around that same boundary. FINANCE_ADMIN/CPF_ADMIN (the class-level's
     // functional roles) are unaffected.
     @PutMapping("/{id}/sanction")
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_SANCTION')")
     public CpfLoanApplicationResponse sanction(@PathVariable Long id, @Valid @RequestBody CpfLoanSanctionRequest request,
                                                  Authentication authentication) {
         Long approvingOfficerId = SecurityUtils.currentEmployeeId(authentication);
@@ -91,27 +96,41 @@ public class CpfLoanController {
     }
 
     @PutMapping("/{id}/disburse")
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_DISBURSE')")
     public CpfLoanApplicationResponse disburse(@PathVariable Long id, Authentication authentication) {
         Long disburseOfficerId = SecurityUtils.currentEmployeeId(authentication);
         return cpfLoanApplicationService.disburseLoan(id, disburseOfficerId);
     }
 
     @PutMapping("/{id}/reject")
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_REJECT')")
     public CpfLoanApplicationResponse reject(@PathVariable Long id, @Valid @RequestBody RejectRemarksRequest request,
                                                Authentication authentication) {
         Long rejectingOfficerId = SecurityUtils.currentEmployeeId(authentication);
         return cpfLoanApplicationService.rejectLoan(id, request.remarks(), rejectingOfficerId);
     }
 
+    @GetMapping("/{id}/recovery-history")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
+    public List<CpfLoanRecoveryHistoryEntryResponse> recoveryHistory(@PathVariable Long id) {
+        return cpfLoanApplicationService.findRecoveryHistory(id);
+    }
+
+    /** CPF Trust Reports & Registers - the Settlement Register's org-wide feed (every direct cash/instrument settlement across every loan). */
+    @GetMapping("/settlements/all")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
+    public Page<CpfLoanSettlementResponse> allSettlements(Pageable pageable) {
+        return cpfLoanSettlementService.findAllSettlements(pageable);
+    }
+
     @GetMapping("/{id}/settlement-quote")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfLoanSettlementQuoteResponse settlementQuote(@PathVariable Long id) {
         return cpfLoanSettlementService.calculateEarlySettlementQuote(id);
     }
 
     @PostMapping("/{id}/settle-cash")
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_SETTLEMENT_APPROVE')")
     public CpfLoanSettlementResponse settleCash(@PathVariable Long id, @Valid @RequestBody CpfLoanSettlementRequest request,
                                                   Authentication authentication) {
         Long receivedByOfficerId = SecurityUtils.currentEmployeeId(authentication);

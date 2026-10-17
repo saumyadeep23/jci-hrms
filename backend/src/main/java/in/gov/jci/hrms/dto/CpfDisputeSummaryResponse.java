@@ -21,7 +21,7 @@ public record CpfDisputeSummaryResponse(
 ) {
     public static CpfDisputeSummaryResponse from(CpfTransactionDispute d) {
         return new CpfDisputeSummaryResponse(d.getId(), d.getDisputeNumber(), d.getEmployee().getId(), d.getEmployee().getEmployeeCode(),
-                (d.getEmployee().getFirstName() + " " + d.getEmployee().getLastName()).trim(), d.getCpfLedgerTransaction().getId(),
+                d.getEmployee().firstAndLastName(), d.getCpfLedgerTransaction().getId(),
                 d.getDisputeCategory(), d.getStatus(), d.getRaisedAt(), d.getAssignedTo() != null ? d.getAssignedTo().getId() : null);
     }
 }

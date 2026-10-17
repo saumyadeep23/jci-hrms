@@ -85,9 +85,9 @@ public class LeaveApplication implements Auditable {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "workflow_stage", nullable = false, length = 20)
-    private LeaveWorkflowStage workflowStage = LeaveWorkflowStage.SUBMITTED;
+    private LeaveWorkflowStage workflowStage = LeaveWorkflowStage.DRAFT;
 
-    /** Links a same-day-split or contiguous CL+RH pair submitted together (CombinedLeaveApplicationService) - null for every ordinary standalone application. */
+    /** Links a contiguous full-day CL+RH pair submitted together (CombinedLeaveApplicationService) - null for every ordinary standalone application. */
     @Column(name = "group_application_id")
     private UUID groupApplicationId;
 
@@ -102,6 +102,87 @@ public class LeaveApplication implements Auditable {
 
     @Column(name = "debited_encashable_days", precision = 5, scale = 2)
     private BigDecimal debitedEncashableDays;
+
+    @Column(name = "debited_buffer_days", precision = 8, scale = 4)
+    private BigDecimal debitedBufferDays;
+
+    @Column(name = "debited_permanent_days", precision = 8, scale = 4)
+    private BigDecimal debitedPermanentDays;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "statutory_debit_entry_id")
+    private LeaveLedgerEntry statutoryDebitEntry;
+
+    @Column(name = "outstation_intent", nullable = false)
+    private boolean outstationIntent;
+
+    @Column(name = "outstation_departure_at")
+    private Instant outstationDepartureAt;
+
+    @Column(name = "outstation_return_at")
+    private Instant outstationReturnAt;
+
+    @Column(name = "outstation_address", length = 500)
+    private String outstationAddress;
+
+    @Column(name = "outstation_contact", length = 100)
+    private String outstationContact;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "commuted_category", length = 40)
+    private CommutedLeaveCategory commutedCategory;
+
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "medical_document_id")
+    private EmployeeDocument medicalDocument;
+    @Column(name = "medical_authority", length = 250) private String medicalAuthority;
+    @Column(name = "medical_document_date") private LocalDate medicalDocumentDate;
+    @Column(name = "medical_submitted_at") private Instant medicalSubmittedAt;
+    @Enumerated(EnumType.STRING) @Column(name = "medical_verification_status", length = 20)
+    private DocumentVerificationStatus medicalVerificationStatus;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "medical_verified_by") private Employee medicalVerifiedBy;
+    @Column(name = "medical_verified_at") private Instant medicalVerifiedAt;
+    @Column(name = "medical_verification_remarks", length = 1000) private String medicalVerificationRemarks;
+
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "fitness_document_id") private EmployeeDocument fitnessDocument;
+    @Enumerated(EnumType.STRING) @Column(name = "fitness_verification_status", length = 20)
+    private DocumentVerificationStatus fitnessVerificationStatus;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "fitness_verified_by") private Employee fitnessVerifiedBy;
+    @Column(name = "fitness_verified_at") private Instant fitnessVerifiedAt;
+    @Column(name = "actual_resumption_date") private LocalDate actualResumptionDate;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "qualifying_parent_leave_id") private LeaveApplication qualifyingParentLeave;
+
+    /** V118 - JCI Leave Policy layer: category details entered by the applicant, the effective rule that governed the application (immutable snapshot) and its accounting / pay consequence. */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON) @Column(name = "category_details", columnDefinition = "jsonb") private Map<String, Object> categoryDetails;
+    @Column(name = "policy_rule_id") private Long policyRuleId;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON) @Column(name = "policy_snapshot", columnDefinition = "jsonb") private Map<String, Object> policySnapshot;
+    @Column(name = "accounting_mode", length = 20) private String accountingMode;
+    @Column(name = "pay_consequence", length = 30) private String payConsequence;
+    @Column(name = "abroad_visit", nullable = false) private boolean abroadVisit;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "personnel_cleared_by") private Employee personnelClearedBy;
+    @Column(name = "personnel_cleared_at") private Instant personnelClearedAt;
+    @Column(name = "personnel_clearance_remarks", length = 1000) private String personnelClearanceRemarks;
+
+    /** Policy 14: the sanctioned application this one was converted from (immutable link). */
+    @Column(name = "converted_from_application_id") private Long convertedFromApplicationId;
+    public Long getConvertedFromApplicationId() { return convertedFromApplicationId; }
+    public void setConvertedFromApplicationId(Long value) { this.convertedFromApplicationId = value; }
+
+    public Map<String, Object> getCategoryDetails() { return categoryDetails; }
+    public void setCategoryDetails(Map<String, Object> value) { this.categoryDetails = value; }
+    public Long getPolicyRuleId() { return policyRuleId; }
+    public Map<String, Object> getPolicySnapshot() { return policySnapshot; }
+    public String getAccountingMode() { return accountingMode; }
+    public String getPayConsequence() { return payConsequence; }
+    /** Recorded once per (re)validation: the rule that governed the application and the consequences it produced. */
+    public void applyPolicy(Long ruleId, Map<String, Object> snapshot, String accountingMode, String payConsequence) {
+        this.policyRuleId = ruleId; this.policySnapshot = snapshot; this.accountingMode = accountingMode; this.payConsequence = payConsequence;
+    }
+    public boolean isAbroadVisit() { return abroadVisit; }
+    public void setAbroadVisit(boolean value) { this.abroadVisit = value; }
+    public Employee getPersonnelClearedBy() { return personnelClearedBy; }
+    public Instant getPersonnelClearedAt() { return personnelClearedAt; }
+    public String getPersonnelClearanceRemarks() { return personnelClearanceRemarks; }
+    public void recordPersonnelClearance(Employee by, String remarks) { this.personnelClearedBy = by; this.personnelClearedAt = Instant.now(); this.personnelClearanceRemarks = remarks; }
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -262,6 +343,54 @@ public class LeaveApplication implements Auditable {
         this.debitedEncashableDays = debitedEncashableDays;
     }
 
+    public BigDecimal getDebitedBufferDays() { return debitedBufferDays; }
+    public void setDebitedBufferDays(BigDecimal value) { debitedBufferDays = value; }
+    public BigDecimal getDebitedPermanentDays() { return debitedPermanentDays; }
+    public void setDebitedPermanentDays(BigDecimal value) { debitedPermanentDays = value; }
+    public LeaveLedgerEntry getStatutoryDebitEntry() { return statutoryDebitEntry; }
+    public void setStatutoryDebitEntry(LeaveLedgerEntry value) { statutoryDebitEntry = value; }
+
+    public boolean isOutstationIntent() { return outstationIntent; }
+    public void setOutstationIntent(boolean value) { outstationIntent = value; }
+    public Instant getOutstationDepartureAt() { return outstationDepartureAt; }
+    public void setOutstationDepartureAt(Instant value) { outstationDepartureAt = value; }
+    public Instant getOutstationReturnAt() { return outstationReturnAt; }
+    public void setOutstationReturnAt(Instant value) { outstationReturnAt = value; }
+    public String getOutstationAddress() { return outstationAddress; }
+    public void setOutstationAddress(String value) { outstationAddress = value; }
+    public String getOutstationContact() { return outstationContact; }
+    public void setOutstationContact(String value) { outstationContact = value; }
+    public CommutedLeaveCategory getCommutedCategory(){return commutedCategory;}
+    public void setCommutedCategory(CommutedLeaveCategory value){commutedCategory=value;}
+    public EmployeeDocument getMedicalDocument(){return medicalDocument;}
+    public void setMedicalDocument(EmployeeDocument value){medicalDocument=value;}
+    public String getMedicalAuthority(){return medicalAuthority;}
+    public void setMedicalAuthority(String value){medicalAuthority=value;}
+    public LocalDate getMedicalDocumentDate(){return medicalDocumentDate;}
+    public void setMedicalDocumentDate(LocalDate value){medicalDocumentDate=value;}
+    public Instant getMedicalSubmittedAt(){return medicalSubmittedAt;}
+    public void setMedicalSubmittedAt(Instant value){medicalSubmittedAt=value;}
+    public DocumentVerificationStatus getMedicalVerificationStatus(){return medicalVerificationStatus;}
+    public void setMedicalVerificationStatus(DocumentVerificationStatus value){medicalVerificationStatus=value;}
+    public Employee getMedicalVerifiedBy(){return medicalVerifiedBy;}
+    public void setMedicalVerifiedBy(Employee value){medicalVerifiedBy=value;}
+    public Instant getMedicalVerifiedAt(){return medicalVerifiedAt;}
+    public void setMedicalVerifiedAt(Instant value){medicalVerifiedAt=value;}
+    public String getMedicalVerificationRemarks(){return medicalVerificationRemarks;}
+    public void setMedicalVerificationRemarks(String value){medicalVerificationRemarks=value;}
+    public EmployeeDocument getFitnessDocument(){return fitnessDocument;}
+    public void setFitnessDocument(EmployeeDocument value){fitnessDocument=value;}
+    public DocumentVerificationStatus getFitnessVerificationStatus(){return fitnessVerificationStatus;}
+    public void setFitnessVerificationStatus(DocumentVerificationStatus value){fitnessVerificationStatus=value;}
+    public Employee getFitnessVerifiedBy(){return fitnessVerifiedBy;}
+    public void setFitnessVerifiedBy(Employee value){fitnessVerifiedBy=value;}
+    public Instant getFitnessVerifiedAt(){return fitnessVerifiedAt;}
+    public void setFitnessVerifiedAt(Instant value){fitnessVerifiedAt=value;}
+    public LocalDate getActualResumptionDate(){return actualResumptionDate;}
+    public void setActualResumptionDate(LocalDate value){actualResumptionDate=value;}
+    public LeaveApplication getQualifyingParentLeave(){return qualifyingParentLeave;}
+    public void setQualifyingParentLeave(LeaveApplication value){qualifyingParentLeave=value;}
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -302,6 +431,9 @@ public class LeaveApplication implements Auditable {
         snapshot.put("approverEmployeeId", approverEmployee != null ? approverEmployee.getId() : null);
         snapshot.put("groupApplicationId", groupApplicationId);
         snapshot.put("rhEntryId", rhEntry != null ? rhEntry.getId() : null);
+        snapshot.put("outstationIntent", outstationIntent);
+        snapshot.put("outstationDepartureAt", outstationDepartureAt);
+        snapshot.put("outstationReturnAt", outstationReturnAt);
         snapshot.put("deletedAt", deletedAt);
         return snapshot;
     }

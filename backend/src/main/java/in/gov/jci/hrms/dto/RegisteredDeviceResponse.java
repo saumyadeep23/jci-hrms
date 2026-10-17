@@ -18,8 +18,17 @@ public record RegisteredDeviceResponse(
         String deviceIdentifier,
         String platform,
         DeviceApprovalStatus status,
+        boolean isMobile,
+        Long replacesDeviceId,
+        String rejectedReason,
+        String suspendedReason,
+        String reviewedByName,
+        Instant reviewedAt,
         String approvedByName,
         Instant approvedAt,
+        boolean credentialIssued,
+        String attestationProvider,
+        String lastAttestationResult,
         Instant createdAt
 ) {
     public static RegisteredDeviceResponse from(RegisteredDevice device) {
@@ -38,8 +47,17 @@ public record RegisteredDeviceResponse(
                 device.getDeviceIdentifier(),
                 device.getPlatform(),
                 device.getStatus(),
+                device.isMobile(),
+                device.getReplacesDevice() != null ? device.getReplacesDevice().getId() : null,
+                device.getRejectedReason(),
+                device.getSuspendedReason(),
+                device.getReviewedBy() != null ? device.getReviewedBy().getFullName() : null,
+                device.getReviewedAt(),
                 device.getApprovedBy() != null ? device.getApprovedBy().getFullName() : null,
                 device.getApprovedAt(),
+                device.getCredentialId() != null,
+                device.getAttestationProvider(),
+                device.getLastAttestationResult(),
                 device.getCreatedAt()
         );
     }

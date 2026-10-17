@@ -4,6 +4,7 @@ import in.gov.jci.hrms.dto.JciEccsFinancialPositionResponse;
 import in.gov.jci.hrms.dto.JciEccsLoanResponse;
 import in.gov.jci.hrms.dto.JciEccsMemberResponse;
 import in.gov.jci.hrms.dto.JciEccsMemberStatusChangeRequest;
+import in.gov.jci.hrms.dto.JciEccsMemberMaintenanceRequest;
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.JciEccsLoanProductCode;
 import in.gov.jci.hrms.entity.JciEccsLoanStatus;
@@ -39,14 +40,26 @@ public class JciEccsMemberService {
         this.lifecycleEventService = lifecycleEventService;
     }
 
-    /** Batch-fetches every referenced Employee (EmployeeRepository.findByIdIn, RO/DPC eager) rather than
-     * one lookup per member, so the directory listing stays a single extra query regardless of size. */
+    /**
+     * Batch-fetches every referenced Employee rather than one lookup per member.  The legacy JCIECCS
+     * import used personnel numbers in employee_id before HRMS employee primary keys existed, so an
+     * unmatched value is also resolved against Employee.employeeCode.  Primary-key matches always win.
+     */
     public List<JciEccsMemberResponse> listMembers() {
         List<JciEccsMember> members = memberRepository.findAll();
+        List<Long> memberEmployeeIds = members.stream().map(JciEccsMember::getEmployeeId).distinct().toList();
         Map<Long, Employee> employeesById = employeeRepository
-                .findByIdIn(members.stream().map(JciEccsMember::getEmployeeId).distinct().toList())
+                .findByIdIn(memberEmployeeIds)
                 .stream().collect(Collectors.toMap(Employee::getId, Function.identity()));
-        return members.stream().map(m -> JciEccsMemberResponse.from(m, employeesById.get(m.getEmployeeId()))).toList();
+
+        Map<String, Employee> employeesByCode = employeeRepository
+                .findByEmployeeCodeIn(memberEmployeeIds.stream()
+                        .filter(id -> !employeesById.containsKey(id))
+                        .map(String::valueOf).toList())
+                .stream().collect(Collectors.toMap(Employee::getEmployeeCode, Function.identity()));
+
+        return members.stream().map(m -> JciEccsMemberResponse.from(m,
+                employeesById.getOrDefault(m.getEmployeeId(), employeesByCode.get(String.valueOf(m.getEmployeeId()))))).toList();
     }
 
     public JciEccsFinancialPositionResponse financialPosition(Long employeeId) {
@@ -101,4 +114,5 @@ public class JciEccsMemberService {
 
         return response;
     }
+    @Transactional public JciEccsMemberResponse maintain(Long memberId,JciEccsMemberMaintenanceRequest request,Long actor){JciEccsMember m=memberRepository.findById(memberId).orElseThrow(()->new MasterDataNotFoundException("JCIECCS Member",memberId));m.setShareBalance(request.shareBalance());m.setFundBalance(request.fundBalance());m.setSecurityBalance(request.securityBalance());m.setThriftMonthlyAmount(request.thriftMonthlyAmount());memberRepository.save(m);Employee e=employeeRepository.findById(m.getEmployeeId()).orElse(null);JciEccsMemberResponse out=JciEccsMemberResponse.from(m,e);lifecycleEventService.record("JCIECCS_MEMBER",m.getId(),"MEMBER_FINANCIAL_FIELDS_UPDATED",null,out,m.getMembershipCode(),actor,"Controlled member maintenance");return out;}
 }

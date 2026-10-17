@@ -5,6 +5,7 @@ import in.gov.jci.hrms.dto.Circular53ComplianceRow;
 import in.gov.jci.hrms.dto.EncashmentRegisterRow;
 import in.gov.jci.hrms.dto.MusterRollRow;
 import in.gov.jci.hrms.dto.PayrollCutoffFeedRow;
+import in.gov.jci.hrms.dto.AttendanceHistoryReportRow;
 import in.gov.jci.hrms.service.AlmsReportExportService;
 import in.gov.jci.hrms.service.AlmsReportService;
 import org.springframework.data.domain.Page;
@@ -36,7 +37,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/v1/reports/alms")
-@PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST', 'FINANCE_ADMIN')")
 public class AlmsReportController {
 
     private final AlmsReportService almsReportService;
@@ -45,6 +46,15 @@ public class AlmsReportController {
     public AlmsReportController(AlmsReportService almsReportService, AlmsReportExportService almsReportExportService) {
         this.almsReportService = almsReportService;
         this.almsReportExportService = almsReportExportService;
+    }
+
+    @GetMapping("/attendance-history")
+    public Page<AttendanceHistoryReportRow> attendanceHistory(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                                                @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+                                                                @RequestParam(required = false) Long officeId,
+                                                                @RequestParam(required = false) String search,
+                                                                Pageable pageable) {
+        return almsReportService.generateAttendanceHistory(startDate, endDate, officeId, search, pageable);
     }
 
     @GetMapping("/muster-roll")

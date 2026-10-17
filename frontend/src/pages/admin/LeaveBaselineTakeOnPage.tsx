@@ -5,21 +5,19 @@ import { apiClient } from '../../api/client'
 import { describeApiError } from '../../lib/apiError'
 import { DateField } from '../../components/common/DateField'
 import { useToast } from '../../components/common/ToastProvider'
+import { useAuth } from '../../auth/AuthContext'
 import { Badge, Card, ErrorState, PageHeader, PrimaryButton, SecondaryButton } from '../../components/common/ui'
 import type { BaselineTakeOnRequest, BaselineTakeOnResponse, EmployeeResponse, LeaveTypeResponse, Page } from '../../types/api'
 
-const EL_CODE = 'EL'
 /** LWP/COMMUTED are system-generated markers, never something HR baselines an opening balance for. */
 const NON_BASELINABLE_CODES = new Set(['LWP', 'COMMUTED'])
-const CSV_HEADER = 'employeeCode,leaveTypeCode,asOnDate,openingBalance,openingEncashableEl,openingEnjoyableEl,physicalServiceBookFolio,verificationOrderRef'
+const CSV_HEADER = 'employeeCode,leaveTypeCode,asOnDate,openingBalance,physicalServiceBookFolio,verificationOrderRef'
 
 type RowStatus = 'idle' | 'pending' | 'success' | 'error'
 
 interface FormRow {
   leaveType: LeaveTypeResponse
   openingBalance: string
-  openingEncashableEl: string
-  openingEnjoyableEl: string
   status: RowStatus
   error: string | null
 }
@@ -30,8 +28,6 @@ interface CsvRow {
   leaveTypeCode: string
   asOnDate: string
   openingBalance: string
-  openingEncashableEl: string
-  openingEnjoyableEl: string
   physicalServiceBookFolio: string
   verificationOrderRef: string
   problems: string[]
@@ -44,7 +40,7 @@ function isTwoDecimal(value: string): boolean {
 }
 
 function downloadTemplate() {
-  const sample = '1001,EL,2026-01-01,100.00,50.00,50.00,SB-FOLIO-12,HR/ORD/2026/001\n1001,CL,2026-01-01,8.00,,,SB-FOLIO-12,HR/ORD/2026/001'
+  const sample = '1001,EL,2026-01-01,164.00,SB-FOLIO-12,HR/ORD/2026/001\n1001,CL,2026-01-01,8.00,SB-FOLIO-12,HR/ORD/2026/001'
   const blob = new Blob([CSV_HEADER + '\n' + sample], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -59,8 +55,8 @@ function parseCsv(text: string): CsvRow[] {
   const dataLines = lines[0]?.toLowerCase().startsWith('employeecode') ? lines.slice(1) : lines
   return dataLines.map((line, index) => {
     const cols = line.split(',').map((c) => c.trim())
-    const [employeeCode = '', leaveTypeCode = '', asOnDate = '', openingBalance = '', openingEncashableEl = '',
-      openingEnjoyableEl = '', physicalServiceBookFolio = '', verificationOrderRef = ''] = cols
+    const [employeeCode = '', leaveTypeCode = '', asOnDate = '', openingBalance = '',
+      physicalServiceBookFolio = '', verificationOrderRef = ''] = cols
 
     const problems: string[] = []
     if (!employeeCode) problems.push('Missing employeeCode')
@@ -70,28 +66,12 @@ function parseCsv(text: string): CsvRow[] {
     if (!verificationOrderRef) problems.push('Missing verificationOrderRef')
     if (!physicalServiceBookFolio) problems.push('Missing physicalServiceBookFolio')
 
-    if (leaveTypeCode === EL_CODE) {
-      if (!openingEncashableEl || !isTwoDecimal(openingEncashableEl)) problems.push('openingEncashableEl required for EL')
-      if (!openingEnjoyableEl || !isTwoDecimal(openingEnjoyableEl)) problems.push('openingEnjoyableEl required for EL')
-      const encashable = Number(openingEncashableEl)
-      const enjoyable = Number(openingEnjoyableEl)
-      const total = Number(openingBalance)
-      if (!Number.isNaN(encashable) && !Number.isNaN(enjoyable) && !Number.isNaN(total)) {
-        if (encashable < 0 || enjoyable < 0) problems.push('Encashable/Enjoyable must be non-negative')
-        if (Math.abs(encashable + enjoyable - total) > 0.01) problems.push('Encashable + Enjoyable != openingBalance')
-        if (encashable > 300) problems.push('Encashable EL exceeds the 300-day statutory encashment cap')
-      }
-      if (!Number.isNaN(total) && total > 300) problems.push('EL opening balance exceeds 300-day cap')
-    }
-
     return {
       lineNumber: index + 2,
       employeeCode,
       leaveTypeCode,
       asOnDate,
       openingBalance,
-      openingEncashableEl,
-      openingEnjoyableEl,
       physicalServiceBookFolio,
       verificationOrderRef,
       problems,
@@ -104,7 +84,20 @@ function parseCsv(text: string): CsvRow[] {
 /** ALMS Phase 3, Section 1 - restricted to hasAnyRole('HR_ADMIN', 'SUPER_ADMIN') at the route level (see App.tsx). */
 export function LeaveBaselineTakeOnPage() {
   const { show } = useToast()
+  const { hasRole } = useAuth()
   const [tab, setTab] = useState<'single' | 'bulk'>('single')
+  const canApprove = hasRole('HR_ADMIN', 'HR_ADMIN_PERS')
+  const historyQuery = useQuery({
+    queryKey: ['leave-baseline-history'],
+    queryFn: async () => (await apiClient.get<BaselineTakeOnResponse[]>('/v1/admin/leave/baseline-takeon')).data,
+  })
+  const approveMutation = useMutation({
+    mutationFn: (baselineId: string) => apiClient.post<BaselineTakeOnResponse>(`/v1/admin/leave/baseline-takeon/${baselineId}/approve`),
+    onSuccess: () => {
+      historyQuery.refetch()
+      show({ tone: 'success', message: 'Leave baseline approved and posted to the employee balance.' })
+    },
+  })
 
   // ---- shared lookups ----
   const employeesQuery = useQuery({
@@ -144,7 +137,7 @@ export function LeaveBaselineTakeOnPage() {
     if (rows === null && leaveTypesQuery.data) {
       setRows(
         baselinableTypes.map<FormRow>((lt) => ({
-          leaveType: lt, openingBalance: '', openingEncashableEl: '', openingEnjoyableEl: '', status: 'idle', error: null,
+          leaveType: lt, openingBalance: '', status: 'idle', error: null,
         })),
       )
     }
@@ -167,8 +160,6 @@ export function LeaveBaselineTakeOnPage() {
             leaveTypeId: row.leaveType.id,
             asOnDate,
             openingBalance: Number(row.openingBalance),
-            openingEncashableEl: row.leaveType.code === EL_CODE ? Number(row.openingEncashableEl || 0) : undefined,
-            openingEnjoyableEl: row.leaveType.code === EL_CODE ? Number(row.openingEnjoyableEl || 0) : undefined,
             physicalServiceBookFolio,
             verificationOrderRef,
           }
@@ -194,22 +185,10 @@ export function LeaveBaselineTakeOnPage() {
     },
   })
 
-  const elRow = rows?.find((r) => r.leaveType.code === EL_CODE)
-  const elSplitValid =
-    !elRow ||
-    elRow.openingBalance.trim() === '' ||
-    (isTwoDecimal(elRow.openingEncashableEl || '0') &&
-      isTwoDecimal(elRow.openingEnjoyableEl || '0') &&
-      Number(elRow.openingEncashableEl || 0) >= 0 &&
-      Number(elRow.openingEnjoyableEl || 0) >= 0 &&
-      Math.abs(Number(elRow.openingEncashableEl || 0) + Number(elRow.openingEnjoyableEl || 0) - Number(elRow.openingBalance || 0)) < 0.01 &&
-      Number(elRow.openingEncashableEl || 0) <= 300 &&
-      Number(elRow.openingBalance || 0) <= 300)
-
   const anyRowFilled = (rows ?? []).some((r) => r.openingBalance.trim() !== '')
   const canSubmit =
     Boolean(employeeId) && Boolean(asOnDate) && verificationOrderRef.trim() !== '' && physicalServiceBookFolio.trim() !== '' &&
-    anyRowFilled && elSplitValid && !locked && !submitMutation.isPending
+    anyRowFilled && !locked && !submitMutation.isPending
 
   function resetForm() {
     setEmployeeSearch('')
@@ -254,8 +233,6 @@ export function LeaveBaselineTakeOnPage() {
           leaveTypeId: leaveType.id,
           asOnDate: row.asOnDate,
           openingBalance: Number(row.openingBalance),
-          openingEncashableEl: row.openingEncashableEl ? Number(row.openingEncashableEl) : undefined,
-          openingEnjoyableEl: row.openingEnjoyableEl ? Number(row.openingEnjoyableEl) : undefined,
           physicalServiceBookFolio: row.physicalServiceBookFolio,
           verificationOrderRef: row.verificationOrderRef,
         }
@@ -389,98 +366,38 @@ export function LeaveBaselineTakeOnPage() {
 
           {baselinableTypes.length > 0 && (
           <div className="mt-5 overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse text-sm">
+            <table className="w-full min-w-[480px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-300 text-left text-slate-500">
                   <th className="py-2 pr-3">Leave Type</th>
-                  <th className="py-2 pr-3">Opening Encashable EL</th>
-                  <th className="py-2 pr-3">Opening Enjoyable EL</th>
-                  <th className="py-2 pr-3">Opening Balance</th>
+                  <th className="py-2 pr-3">Opening Balance (Days)</th>
                   <th className="py-2 pl-3">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {(rows ?? []).map((row) => {
-                  const isEl = row.leaveType.code === EL_CODE
-                  const total = isEl
-                    ? (Number(row.openingEncashableEl || 0) + Number(row.openingEnjoyableEl || 0)).toFixed(2)
-                    : row.openingBalance
-                  return (
-                    <tr key={row.leaveType.id} className="border-b border-slate-100">
-                      <td className="py-2 pr-3 font-medium">{row.leaveType.code} - {row.leaveType.name}</td>
-                      <td className="py-2 pr-3">
-                        {isEl ? (
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            disabled={locked}
-                            value={row.openingEncashableEl}
-                            onChange={(e) => {
-                              const encashableEl = e.target.value
-                              updateRow(row.leaveType.id, {
-                                openingEncashableEl: encashableEl,
-                                openingBalance: (Number(encashableEl || 0) + Number(row.openingEnjoyableEl || 0)).toFixed(2),
-                              })
-                            }}
-                            className="w-24 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50"
-                          />
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                      <td className="py-2 pr-3">
-                        {isEl ? (
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            disabled={locked}
-                            value={row.openingEnjoyableEl}
-                            onChange={(e) => {
-                              const enjoyableEl = e.target.value
-                              updateRow(row.leaveType.id, {
-                                openingEnjoyableEl: enjoyableEl,
-                                openingBalance: (Number(row.openingEncashableEl || 0) + Number(enjoyableEl || 0)).toFixed(2),
-                              })
-                            }}
-                            className="w-24 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50"
-                          />
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                      <td className="py-2 pr-3">
-                        {isEl ? (
-                          <span className="font-medium tabular-nums">{total}</span>
-                        ) : (
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            disabled={locked}
-                            value={row.openingBalance}
-                            onChange={(e) => updateRow(row.leaveType.id, { openingBalance: e.target.value })}
-                            className="w-24 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50"
-                          />
-                        )}
-                      </td>
-                      <td className="py-2 pl-3">
-                        {row.status === 'success' && <Badge tone="success">Recorded</Badge>}
-                        {row.status === 'error' && <Badge tone="danger">{row.error ?? 'Failed'}</Badge>}
-                        {row.status === 'pending' && <Badge tone="warning">Submitting...</Badge>}
-                      </td>
-                    </tr>
-                  )
-                })}
+                {(rows ?? []).map((row) => (
+                  <tr key={row.leaveType.id} className="border-b border-slate-100">
+                    <td className="py-2 pr-3 font-medium">{row.leaveType.code} - {row.leaveType.name}</td>
+                    <td className="py-2 pr-3">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        disabled={locked}
+                        value={row.openingBalance}
+                        onChange={(e) => updateRow(row.leaveType.id, { openingBalance: e.target.value })}
+                        className="w-28 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50"
+                      />
+                    </td>
+                    <td className="py-2 pl-3">
+                      {row.status === 'success' && <Badge tone="success">Recorded</Badge>}
+                      {row.status === 'error' && <Badge tone="danger">{row.error ?? 'Failed'}</Badge>}
+                      {row.status === 'pending' && <Badge tone="warning">Submitting...</Badge>}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
-            {elRow && elRow.openingBalance.trim() !== '' && !elSplitValid && (
-              <p className="mt-2 text-xs font-medium text-red-600">
-                EL: Encashable and Enjoyable must each be non-negative, must sum to the total, Encashable must not
-                exceed 300.00 days (statutory cap), and the total must not exceed 300.00 days.
-              </p>
-            )}
           </div>
           )}
 
@@ -517,15 +434,14 @@ export function LeaveBaselineTakeOnPage() {
 
           {csvRows && (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] border-collapse text-xs">
+              <table className="w-full min-w-[720px] border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-300 text-left text-slate-500">
                     <th className="py-2 pr-2">Line</th>
                     <th className="py-2 pr-2">Employee</th>
                     <th className="py-2 pr-2">Type</th>
                     <th className="py-2 pr-2">As-On</th>
-                    <th className="py-2 pr-2">Opening</th>
-                    <th className="py-2 pr-2">Encashable/Enjoyable</th>
+                    <th className="py-2 pr-2">Opening Balance</th>
                     <th className="py-2 pr-2">Issues</th>
                     <th className="py-2 pl-2">Status</th>
                   </tr>
@@ -538,9 +454,6 @@ export function LeaveBaselineTakeOnPage() {
                       <td className="py-1.5 pr-2">{row.leaveTypeCode}</td>
                       <td className="py-1.5 pr-2">{row.asOnDate}</td>
                       <td className="py-1.5 pr-2 tabular-nums">{row.openingBalance}</td>
-                      <td className="py-1.5 pr-2 tabular-nums">
-                        {row.openingEncashableEl || row.openingEnjoyableEl ? `${row.openingEncashableEl} / ${row.openingEnjoyableEl}` : '—'}
-                      </td>
                       <td className="py-1.5 pr-2 text-red-600">{row.problems.join('; ')}</td>
                       <td className="py-1.5 pl-2">
                         {row.status === 'success' && <CheckCircle2 size={14} className="text-emerald-500" />}
@@ -567,6 +480,26 @@ export function LeaveBaselineTakeOnPage() {
           )}
         </Card>
       )}
+
+      <Card className="mt-6">
+        <h2 className="text-base font-semibold text-slate-800">Baseline entry log</h2>
+        <p className="mt-1 text-sm text-slate-500">Shows the employee record, entry maker, and approval status.</p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead><tr className="border-b text-left text-slate-500"><th className="p-2">Employee</th><th className="p-2">Leave type</th><th className="p-2">Balance</th><th className="p-2">Entered by</th><th className="p-2">Status</th><th className="p-2">Approved by</th><th className="p-2">Action</th></tr></thead>
+            <tbody>
+              {(historyQuery.data ?? []).map((entry) => <tr key={entry.baselineId} className="border-b border-slate-100">
+                <td className="p-2">{entry.employeeCode}</td><td className="p-2">{entry.leaveTypeCode}</td><td className="p-2">{entry.openingBalance}</td>
+                <td className="p-2">{entry.enteredByUsername ?? 'Legacy entry'}</td>
+                <td className="p-2"><Badge tone={entry.status === 'APPROVED' ? 'success' : 'warning'}>{entry.status === 'APPROVED' ? 'Approved' : 'Pending approval'}</Badge></td>
+                <td className="p-2">{entry.approvedByUsername ?? '—'}</td>
+                <td className="p-2">{entry.status === 'PENDING_APPROVAL' && canApprove && <SecondaryButton type="button" disabled={approveMutation.isPending} onClick={() => approveMutation.mutate(entry.baselineId)}>Approve</SecondaryButton>}</td>
+              </tr>)}
+              {!historyQuery.isLoading && (historyQuery.data ?? []).length === 0 && <tr><td className="p-3 text-slate-500" colSpan={7}>No baseline entries recorded.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   )
 }

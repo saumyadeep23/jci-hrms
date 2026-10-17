@@ -1,19 +1,23 @@
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
 import { DatePicker } from '../../../../components/common/DatePicker'
 import { SecondaryButton, errorInputClass } from '../../../../components/common/ui'
-import { emptyDependent, emptyNominee, type LocalFamily, type LocalSocialProfile } from '../onboardingTypes'
+import { emptyDependent, emptyNominee, type LocalFamily } from '../onboardingTypes'
 
-/** PIMS_SPEC.md Onboarding Step 7: Family, Dependents & Nominees (share % must sum to exactly 100 per nomineeFor group). */
+/**
+ * PIMS_SPEC.md Onboarding Step 7: Family, Dependents & Nominees (share %
+ * must sum to exactly 100 per nomineeFor group).
+ *
+ * <p>Ex-Serviceman/EWS used to be captured here - a UI/domain-
+ * boundary defect (PIMS Personal Particulars Phase 2, Spec Section 74-78):
+ * they are employee attributes, not family/nominee ones, and now live under
+ * Step1Personal's Personal Details section instead. Not duplicated here.
+ */
 export function Step7Family({
   value,
   onChange,
-  socialProfile,
-  onSocialProfileChange,
 }: {
   value: LocalFamily
   onChange: (next: LocalFamily) => void
-  socialProfile: LocalSocialProfile
-  onSocialProfileChange: (next: LocalSocialProfile) => void
 }) {
   const shareTotals = new Map<string, number>()
   for (const nominee of value.nominees) {
@@ -66,25 +70,6 @@ export function Step7Family({
           <label className="mb-1 block text-xs font-medium text-slate-600">Spouse Date of Birth</label>
           <DatePicker value={value.spouseDob} onChange={(v) => onChange({ ...value, spouseDob: v })} />
         </div>
-      </div>
-
-      <div className="flex flex-wrap gap-4 rounded-md border border-slate-200 p-3">
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            checked={socialProfile.isExServiceman}
-            onChange={(e) => onSocialProfileChange({ ...socialProfile, isExServiceman: e.target.checked })}
-          />
-          Ex-Serviceman
-        </label>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            checked={socialProfile.isSportsQuota}
-            onChange={(e) => onSocialProfileChange({ ...socialProfile, isSportsQuota: e.target.checked })}
-          />
-          Sports Quota
-        </label>
       </div>
 
       <div>

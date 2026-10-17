@@ -41,7 +41,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/v1/payroll/masters")
-@PreAuthorize("hasAnyRole('HR_ADMIN', 'BILL_SUPERVISOR', 'FINANCE_ADMIN')")
+@PreAuthorize("hasAnyRole('HR_ADMIN', 'BILL_SUPERVISOR', 'FINANCE_ADMIN') or @rbac.hasPermission(authentication, 'PAYROLL_MASTER_APPROVE')")
 public class PayrollMasterController {
 
     private final PayrollMasterService payrollMasterService;

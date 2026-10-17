@@ -1,0 +1,3 @@
+package in.gov.jci.hrms.dto;
+import in.gov.jci.hrms.entity.JciEccsThriftTransaction; import java.math.BigDecimal; import java.time.LocalDate;
+public record JciEccsThriftTransactionResponse(Long id,Long memberId,LocalDate transactionDate,String cycleCode,String transactionType,BigDecimal amount,String source,BigDecimal balanceAfter,String remarks){public static JciEccsThriftTransactionResponse from(JciEccsThriftTransaction t){return new JciEccsThriftTransactionResponse(t.getId(),t.getMember().getId(),t.getTransactionDate(),t.getCycle().getCycleCode(),t.getTransactionType().name(),t.getAmount(),t.getSource().name(),t.getBalanceAfter(),t.getRemarks());}}

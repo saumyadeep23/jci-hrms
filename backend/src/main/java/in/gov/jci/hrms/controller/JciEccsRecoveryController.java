@@ -39,6 +39,7 @@ public class JciEccsRecoveryController {
      * recovery id) instead of one query per recovery row - a real N+1 on this exact page (up to 100 extra
      * queries per load), not a speculative one. */
     @GetMapping
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsRecoveryResponse> list(@RequestParam(required = false) Long memberId, @RequestParam(required = false) Long loanId) {
         List<JciEccsRecovery> recoveries;
         if (loanId != null) {
@@ -57,6 +58,7 @@ public class JciEccsRecoveryController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public JciEccsRecoveryResponse get(@PathVariable Long id) {
         JciEccsRecovery recovery = recoveryRepository.findById(id)
                 .orElseThrow(() -> new in.gov.jci.hrms.exception.MasterDataNotFoundException("JCIECCS Recovery", id));

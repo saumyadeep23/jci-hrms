@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { CheckCircle2, FileText, HelpCircle, MapPin, Plus, XCircle } from 'lucide-react'
+import { CheckCircle2, FileText, HelpCircle, MapPin, XCircle } from 'lucide-react'
 import { apiClient } from '../../../api/client'
 import { describeApiErrorList } from '../../../lib/apiError'
 import { formatDate } from '../../../lib/date'
@@ -9,7 +9,6 @@ import { openPdf } from '../../../lib/pdfDownload'
 import { DatePicker } from '../../../components/common/DatePicker'
 import { Modal } from '../../../components/common/Modal'
 import { FormErrorBanner } from '../../../components/common/FormErrorBanner'
-import { AddMovementOrderModal } from '../../../components/pims/AddMovementOrderModal'
 import {
   Badge,
   Card,
@@ -61,7 +60,7 @@ export function MovementManagementPage() {
 
   return (
     <div>
-      <PageHeader title="Transfers, Promotions & Joining Reports" description="Movement order lifecycle: release, joining verification, and payroll/LPC clearance" />
+      <PageHeader title="Movement Operations" description="Release, joining verification, and payroll/LPC clearance for movement requests. Create all new movements through Post Management → Movement Requests." />
 
       <div className="mb-6 flex gap-1 overflow-x-auto border-b border-slate-200">
         {TABS.map((t) => (
@@ -89,8 +88,6 @@ export function MovementManagementPage() {
 // ==================== Tab 1: Movement Orders ====================
 
 function MovementOrdersTab() {
-  const [drawerOpen, setDrawerOpen] = useState(false)
-
   const { data, isLoading, isError } = useQuery({
     queryKey: ['movement-records'],
     queryFn: async () => (await apiClient.get<Page<EmployeeMovementRecordResponse>>('/v1/pims/movements/records', { params: { size: 200 } })).data,
@@ -98,12 +95,6 @@ function MovementOrdersTab() {
 
   return (
     <div>
-      <div className="mb-4 flex justify-end">
-        <PrimaryButton onClick={() => setDrawerOpen(true)}>
-          <Plus size={15} /> Add Movement Order
-        </PrimaryButton>
-      </div>
-
       <Card>
         {isLoading && <LoadingState label="Loading movement orders..." />}
         {isError && <ErrorState message="Could not load movement orders." />}
@@ -155,7 +146,6 @@ function MovementOrdersTab() {
         )}
       </Card>
 
-      {drawerOpen && <AddMovementOrderModal onClose={() => setDrawerOpen(false)} />}
     </div>
   )
 }

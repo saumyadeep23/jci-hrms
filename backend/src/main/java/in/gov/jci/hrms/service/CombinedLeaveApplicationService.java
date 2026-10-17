@@ -3,6 +3,7 @@ package in.gov.jci.hrms.service;
 import in.gov.jci.hrms.dto.CombinedLeaveApplicationRequest;
 import in.gov.jci.hrms.dto.CombinedLeaveApplicationResponse;
 import in.gov.jci.hrms.dto.LeaveApplicationResponse;
+import in.gov.jci.hrms.dto.HolidayResponse;
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.Holiday;
 import in.gov.jci.hrms.entity.HolidayType;
@@ -27,8 +28,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Combined CL+RH applications (PIMS ALMS Phase 2, Section 3): a same-day
- * split (First Half CL + Second Half RH, or vice versa) or a contiguous
+ * Combined CL+RH applications (PIMS ALMS Phase 2, Section 3): a contiguous
  * multi-day prefix/suffix (RH immediately before/after a CL span). Creates
  * two DRAFT LeaveApplication rows sharing one group_application_id - each
  * leg's own totalDays is computed independently (CL via
@@ -49,33 +49,41 @@ import java.util.UUID;
 public class CombinedLeaveApplicationService {
 
     private static final Set<String> INCOMPATIBLE_WITH_CL = Set.of("EL", "HPL", "CCL");
-    private static final BigDecimal HALF_DAY = new BigDecimal("0.5");
     private static final BigDecimal ONE_DAY = BigDecimal.ONE;
+    /** Canonical/legacy codes accepted for JCI Special Casual Leave; no duplicate leave type is created. */
+    private static final Set<String> RH_COMPATIBLE_LEAVE_CODES = Set.of("CL", "SCL", "SPECIAL_CL");
 
     private final EmployeeRepository employeeRepository;
     private final LeaveTypeRepository leaveTypeRepository;
     private final HolidayRepository holidayRepository;
     private final LeaveApplicationRepository leaveApplicationRepository;
     private final LeaveValidationService leaveValidationService;
+    private final HolidayService holidayService;
+    private final RhApplicationWindowService windowService;
+    private final StationLeaveService stationLeaveService;
 
     public CombinedLeaveApplicationService(EmployeeRepository employeeRepository, LeaveTypeRepository leaveTypeRepository,
                                             HolidayRepository holidayRepository, LeaveApplicationRepository leaveApplicationRepository,
-                                            LeaveValidationService leaveValidationService) {
+                                            LeaveValidationService leaveValidationService, HolidayService holidayService,
+                                            RhApplicationWindowService windowService, StationLeaveService stationLeaveService) {
         this.employeeRepository = employeeRepository;
         this.leaveTypeRepository = leaveTypeRepository;
         this.holidayRepository = holidayRepository;
         this.leaveApplicationRepository = leaveApplicationRepository;
         this.leaveValidationService = leaveValidationService;
+        this.holidayService = holidayService;
+        this.windowService = windowService;
+        this.stationLeaveService = stationLeaveService;
     }
 
     @Transactional
-    public CombinedLeaveApplicationResponse create(CombinedLeaveApplicationRequest request) {
-        Employee employee = employeeRepository.findById(request.employeeId())
-                .orElseThrow(() -> new EmployeeNotFoundException(request.employeeId()));
+    public CombinedLeaveApplicationResponse create(CombinedLeaveApplicationRequest request, Long employeeId) {
+        Employee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new EmployeeNotFoundException(employeeId));
         LeaveType clType = resolveLeaveType(request.clLeaveTypeId());
         LeaveType rhType = resolveLeaveType(request.rhLeaveTypeId());
-        if (!"CL".equals(clType.getCode())) {
-            throw new BusinessRuleViolationException("clLeaveTypeId must resolve to the CL leave type");
+        if (!RH_COMPATIBLE_LEAVE_CODES.contains(clType.getCode())) {
+            throw new BusinessRuleViolationException("Restricted Holiday may be combined only with CL or Special CL");
         }
         if (!"RH".equals(rhType.getCode())) {
             throw new BusinessRuleViolationException("rhLeaveTypeId must resolve to the RH leave type");
@@ -85,15 +93,29 @@ public class CombinedLeaveApplicationService {
         if (rhHoliday.getHolidayType() != HolidayType.RESTRICTED) {
             throw new BusinessRuleViolationException("rhHolidayId must reference a RESTRICTED holiday");
         }
+        if (!rhHoliday.getHolidayDate().equals(request.rhDate())) {
+            throw new BusinessRuleViolationException("rhDate must match the selected notified RH date");
+        }
+        boolean applicable = holidayService.getMyRestrictedHolidays(employee.getId(), request.rhDate().getYear())
+                .stream().map(HolidayResponse::id).anyMatch(rhHoliday.getId()::equals);
+        if (!applicable) {
+            throw new BusinessRuleViolationException("Selected RH is not applicable to the employee's posting location");
+        }
+        windowService.validate(employee.getId(), request.rhDate());
 
         LeaveSession clSession = request.clSession() != null ? request.clSession() : LeaveSession.FULL_DAY;
         LeaveSession rhSession = request.rhSession() != null ? request.rhSession() : LeaveSession.FULL_DAY;
+        // JCI RH is a full-day observance. Historical half-day RH rows are
+        // retained for audit; this gate applies only to newly submitted work.
+        if (rhSession != LeaveSession.FULL_DAY) {
+            throw new BusinessRuleViolationException("Restricted Holiday applications must be full day");
+        }
         validateCombinationShape(request, clSession, rhSession);
         rejectIfClAdjacentToStatutoryLeave(employee, request.clStartDate(), request.clEndDate());
 
         BigDecimal clDebitableDays = leaveValidationService.validateAndComputeDebitableDays(
                 employee, clType, request.clStartDate(), request.clEndDate(), clSession);
-        BigDecimal rhDebitableDays = rhSession == LeaveSession.FULL_DAY ? ONE_DAY : HALF_DAY;
+        BigDecimal rhDebitableDays = ONE_DAY;
 
         UUID groupId = UUID.randomUUID();
 
@@ -105,6 +127,11 @@ public class CombinedLeaveApplicationService {
                 rhDebitableDays, request.reason(), rhSession);
         rhApplication.setGroupApplicationId(groupId);
         rhApplication.setRhEntry(rhHoliday);
+        // One coherent Station Leave permission covers the combined absence and is
+        // linked to the RH leg, so sanctioning both legs cannot create two records.
+        stationLeaveService.applyOutstationDetails(rhApplication, request.outstationIntent(),
+                request.outstationDepartureAt(), request.outstationReturnAt(),
+                request.outstationAddress(), request.outstationContact());
 
         LeaveApplication savedCl = leaveApplicationRepository.saveAndFlush(clApplication);
         LeaveApplication savedRh = leaveApplicationRepository.saveAndFlush(rhApplication);
@@ -113,28 +140,15 @@ public class CombinedLeaveApplicationService {
     }
 
     /**
-     * Either a same-day split (clStartDate == clEndDate == rhDate, with CL
-     * and RH on strictly opposite halves) or a contiguous multi-day span (RH
-     * is exactly one full day immediately before clStartDate or immediately
-     * after clEndDate, and both legs are FULL_DAY).
+     * A contiguous multi-day span: RH is exactly one full day immediately
+     * before clStartDate or after clEndDate, and both legs are FULL_DAY.
      */
     private void validateCombinationShape(CombinedLeaveApplicationRequest request, LeaveSession clSession, LeaveSession rhSession) {
-        boolean sameDaySplit = request.clStartDate().equals(request.clEndDate()) && request.clStartDate().equals(request.rhDate());
-        if (sameDaySplit) {
-            boolean oppositeHalves = (clSession == LeaveSession.FIRST_HALF && rhSession == LeaveSession.SECOND_HALF)
-                    || (clSession == LeaveSession.SECOND_HALF && rhSession == LeaveSession.FIRST_HALF);
-            if (!oppositeHalves) {
-                throw new BusinessRuleViolationException(
-                        "A same-day CL+RH combination requires opposite half-day sessions (First Half + Second Half)");
-            }
-            return;
-        }
-
         boolean rhIsPrefix = request.rhDate().equals(request.clStartDate().minusDays(1));
         boolean rhIsSuffix = request.rhDate().equals(request.clEndDate().plusDays(1));
         if (!rhIsPrefix && !rhIsSuffix) {
             throw new BusinessRuleViolationException(
-                    "RH must be immediately contiguous with the CL span (prefix or suffix), or fall on the same day as a half-day CL split");
+                    "RH must be immediately contiguous with the CL span (prefix or suffix)");
         }
         if (clSession != LeaveSession.FULL_DAY || rhSession != LeaveSession.FULL_DAY) {
             throw new BusinessRuleViolationException("A contiguous multi-day CL+RH combination must use FULL_DAY sessions on both legs");

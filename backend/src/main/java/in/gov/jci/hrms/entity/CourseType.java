@@ -4,5 +4,6 @@ public enum CourseType {
     FULL_TIME,
     PART_TIME,
     DISTANCE_CORRESPONDENCE,
-    ONLINE
+    ONLINE,
+    PRIVATE
 }

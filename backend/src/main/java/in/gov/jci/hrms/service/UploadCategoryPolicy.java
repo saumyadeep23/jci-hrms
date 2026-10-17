@@ -17,6 +17,8 @@ import static in.gov.jci.hrms.entity.UploadCategory.JOINING_REPORT;
 import static in.gov.jci.hrms.entity.UploadCategory.OTHER;
 import static in.gov.jci.hrms.entity.UploadCategory.PAN_CARD;
 import static in.gov.jci.hrms.entity.UploadCategory.PAST_SERVICE_NOC;
+import static in.gov.jci.hrms.entity.UploadCategory.PERSONAL_PARTICULARS_CHANGE_REQUEST_ATTACHMENT;
+import static in.gov.jci.hrms.entity.UploadCategory.PERMANENT_ADDRESS_CHANGE_REQUEST_PROOF;
 import static in.gov.jci.hrms.entity.UploadCategory.PHOTO;
 import static in.gov.jci.hrms.entity.UploadCategory.PWBD_CERT;
 import static in.gov.jci.hrms.entity.UploadCategory.QUALIFICATION;
@@ -55,6 +57,8 @@ public final class UploadCategoryPolicy {
             Map.entry(DISCIPLINARY, new Rule(PDF_MIME_TYPES, PDF_EXTENSIONS, 10 * ONE_MB)),
             Map.entry(CPF_DISPUTE_ATTACHMENT, new Rule(DOC_OR_IMAGE_MIME_TYPES, DOC_OR_IMAGE_EXTENSIONS, 5 * ONE_MB)),
             Map.entry(CPF_WITHDRAWAL_SUPPORTING_DOC, new Rule(DOC_OR_IMAGE_MIME_TYPES, DOC_OR_IMAGE_EXTENSIONS, 5 * ONE_MB)),
+            Map.entry(PERSONAL_PARTICULARS_CHANGE_REQUEST_ATTACHMENT, new Rule(DOC_OR_IMAGE_MIME_TYPES, DOC_OR_IMAGE_EXTENSIONS, 5 * ONE_MB)),
+            Map.entry(PERMANENT_ADDRESS_CHANGE_REQUEST_PROOF, new Rule(DOC_OR_IMAGE_MIME_TYPES, DOC_OR_IMAGE_EXTENSIONS, 5 * ONE_MB)),
             Map.entry(OTHER, new Rule(PDF_MIME_TYPES, PDF_EXTENSIONS, 10 * ONE_MB))
     );
 

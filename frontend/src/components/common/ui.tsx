@@ -49,11 +49,20 @@ export function LoadingState({ label = 'Loading...' }: { label?: string }) {
   )
 }
 
-export function ErrorState({ message }: { message: string }) {
+export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 py-10 text-center">
       <AlertTriangle className="text-red-500" size={22} />
       <p className="text-sm font-medium text-red-700">{message}</p>
+      {retry && (
+        <button
+          type="button"
+          onClick={() => void retry()}
+          className="rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+        >
+          Retry
+        </button>
+      )}
     </div>
   )
 }
@@ -71,12 +80,14 @@ export function PrimaryButton({
   onClick,
   type = 'button',
   disabled,
+  title,
   className = '',
 }: {
   children: ReactNode
   onClick?: () => void
   type?: 'button' | 'submit'
   disabled?: boolean
+  title?: string
   className?: string
 }) {
   return (
@@ -84,6 +95,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className={`inline-flex items-center gap-2 rounded-md bg-brand-forest px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-forest-dark disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
     >
       {children}

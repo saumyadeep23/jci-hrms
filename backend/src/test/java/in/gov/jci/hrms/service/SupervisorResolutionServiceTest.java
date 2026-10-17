@@ -6,11 +6,11 @@ import in.gov.jci.hrms.entity.Designation;
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.EmployeeFunctionalRoleAssignment;
 import in.gov.jci.hrms.entity.FunctionalRoleMaster;
+import in.gov.jci.hrms.entity.PostAuthorityType;
 import in.gov.jci.hrms.entity.PostIncumbency;
 import in.gov.jci.hrms.entity.PostMaster;
-import in.gov.jci.hrms.entity.RoleCategory;
-import in.gov.jci.hrms.repository.EmployeeFunctionalRoleAssignmentRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
+import in.gov.jci.hrms.repository.EmployeeFunctionalRoleAssignmentRepository;
 import in.gov.jci.hrms.repository.PostIncumbencyRepository;
 import in.gov.jci.hrms.service.SupervisorResolutionService.SupervisorResolution;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +27,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,7 +42,10 @@ class SupervisorResolutionServiceTest {
     private EmployeeRepository employeeRepository;
 
     @Mock
-    private EmployeeFunctionalRoleAssignmentRepository functionalRoleAssignmentRepository;
+    private EmployeeFunctionalRoleAssignmentRepository functionalRoleAssignments;
+
+    @Mock
+    private PostAuthorityResolver postAuthorityResolver;
 
     private SupervisorResolutionService supervisorResolutionService;
 
@@ -48,8 +54,8 @@ class SupervisorResolutionServiceTest {
 
     @BeforeEach
     void setUp() {
-        supervisorResolutionService = new SupervisorResolutionService(postIncumbencyRepository, employeeRepository,
-                functionalRoleAssignmentRepository);
+        supervisorResolutionService = new SupervisorResolutionService(postIncumbencyRepository, employeeRepository, functionalRoleAssignments,
+                postAuthorityResolver);
         department = new Department("ENG", "Engineering");
         ReflectionTestUtils.setField(department, "id", 1L);
         designation = new Designation("Manager");
@@ -191,38 +197,77 @@ class SupervisorResolutionServiceTest {
         assertThat(resolved.get().employee().getEmployeeCode()).isEqualTo("EMP-020");
     }
 
-    private EmployeeFunctionalRoleAssignment hodAssignment(Employee hod) {
-        FunctionalRoleMaster hodRole = new FunctionalRoleMaster("HOD", "Head of Department", RoleCategory.FUNCTIONAL);
-        return new EmployeeFunctionalRoleAssignment(hodRole, hod, "JCI/HO/Pers/2026/112",
-                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 1));
+    private PostMaster hodPost(Long id) {
+        PostMaster p = new PostMaster("HOD-POST-" + id, "HOD Post " + id, department, designation, true);
+        ReflectionTestUtils.setField(p, "id", id);
+        return p;
+    }
+
+    private void stubPostHod(Employee hod, PostMaster post) {
+        PostAuthorityResolver.Resolution r = new PostAuthorityResolver.Resolution(
+                PostAuthorityType.HOD, PostAuthorityResolver.ScopeKey.department(1L), LocalDate.now(),
+                PostAuthorityResolver.ResolutionStatus.RESOLVED, null, post, hod, AssignmentType.SUBSTANTIVE, null, null);
+        when(postAuthorityResolver.resolve(eq(PostAuthorityType.HOD), eq(PostAuthorityResolver.ScopeKey.department(1L)), any()))
+                .thenReturn(r);
+    }
+
+    private void stubNoPostHod(PostAuthorityResolver.ResolutionStatus status, String reasonCode) {
+        PostAuthorityResolver.Resolution r = new PostAuthorityResolver.Resolution(
+                PostAuthorityType.HOD, PostAuthorityResolver.ScopeKey.department(1L), LocalDate.now(),
+                status, null, null, null, null, reasonCode, "message");
+        lenient().when(postAuthorityResolver.resolve(eq(PostAuthorityType.HOD), eq(PostAuthorityResolver.ScopeKey.department(1L)), any()))
+                .thenReturn(r);
     }
 
     @Test
-    void resolveSupervisor_routesDirectlyToFunctionalHod_whenActiveAssignmentExistsForApplicantsDepartment() {
+    void resolveSupervisor_routesDirectlyToPostHod_whenAuthorityResolves() {
         Employee applicant = employee(10L, "EMP-010");
         Employee hod = employee(40L, "EMP-040");
+        PostMaster hodSeat = hodPost(99L);
 
         when(employeeRepository.findById(10L)).thenReturn(Optional.of(applicant));
-        when(functionalRoleAssignmentRepository.findActiveByRoleCodeAndDepartment(eq("HOD"), eq(1L), any(LocalDate.class)))
-                .thenReturn(List.of(hodAssignment(hod)));
+        stubPostHod(hod, hodSeat);
 
         Optional<SupervisorResolution> resolved = supervisorResolutionService.resolveSupervisor(10L);
 
         assertThat(resolved).isPresent();
         assertThat(resolved.get().employee().getEmployeeCode()).isEqualTo("EMP-040");
+        assertThat(resolved.get().post()).isEqualTo(hodSeat);
+    }
+
+    @Test
+    void resolveSupervisor_routesVigilanceRegularizationToTheEffectiveCvoFunctionalRoleHolder() {
+        Department vigilance = new Department("VIG", "Vigilance");
+        ReflectionTestUtils.setField(vigilance, "id", 9L);
+        Employee applicant = new Employee("EMP-010", "Applicant", "Vigilance", "applicant@example.com",
+                LocalDate.of(2024, 1, 15), vigilance, designation);
+        ReflectionTestUtils.setField(applicant, "id", 10L);
+        Employee cvo = employee(90L, "EMP-090");
+        EmployeeFunctionalRoleAssignment assignment = mock(EmployeeFunctionalRoleAssignment.class);
+        FunctionalRoleMaster role = mock(FunctionalRoleMaster.class);
+        when(assignment.getRole()).thenReturn(role);
+        when(assignment.getEmployee()).thenReturn(cvo);
+        when(role.isActive()).thenReturn(true);
+        when(employeeRepository.findById(10L)).thenReturn(Optional.of(applicant));
+        when(functionalRoleAssignments.findActiveByRoleCode(eq("CHIEF_VIGILANCE_OFFICER"), any()))
+                .thenReturn(List.of(assignment));
+
+        Optional<SupervisorResolution> resolved = supervisorResolutionService.resolveSupervisor(10L);
+
+        assertThat(resolved).isPresent();
+        assertThat(resolved.get().employee()).isEqualTo(cvo);
         assertThat(resolved.get().post()).isNull();
     }
 
     @Test
-    void resolveSupervisor_skipsFunctionalHodAssignment_whenApplicantIsTheHodThemselves() {
+    void resolveSupervisor_skipsPostHod_whenApplicantIsTheHodThemselves() {
         Employee applicant = employee(40L, "EMP-040");
         PostMaster managerPost = post(2L, null);
         PostMaster staffPost = post(1L, managerPost);
         Employee manager = employee(20L, "EMP-020");
 
         when(employeeRepository.findById(40L)).thenReturn(Optional.of(applicant));
-        when(functionalRoleAssignmentRepository.findActiveByRoleCodeAndDepartment(eq("HOD"), eq(1L), any(LocalDate.class)))
-                .thenReturn(List.of(hodAssignment(applicant)));
+        stubPostHod(applicant, hodPost(99L));
         when(postIncumbencyRepository.findByEmployeeIdAndActiveTrue(40L))
                 .thenReturn(List.of(incumbency(staffPost, applicant, AssignmentType.SUBSTANTIVE)));
         when(postIncumbencyRepository.findByPostIdAndActiveTrue(2L))
@@ -235,15 +280,16 @@ class SupervisorResolutionServiceTest {
     }
 
     @Test
-    void resolveSupervisor_fallsBackToSubstantiveReportingPost_whenNoHodAssignmentIsConfigured() {
+    void resolveSupervisor_fallsBackToSubstantiveReportingPost_whenNoHodAuthorityIsConfigured() {
+        // NO_CONFIGURATION (isNoConfiguration()==true): HR has never approved a HOD configuration
+        // for this department at all - the shortcut simply does not apply, falls through safely.
         Employee applicant = employee(10L, "EMP-010");
         PostMaster managerPost = post(2L, null);
         PostMaster staffPost = post(1L, managerPost);
         Employee manager = employee(20L, "EMP-020");
 
         when(employeeRepository.findById(10L)).thenReturn(Optional.of(applicant));
-        when(functionalRoleAssignmentRepository.findActiveByRoleCodeAndDepartment(eq("HOD"), eq(1L), any(LocalDate.class)))
-                .thenReturn(List.of());
+        stubNoPostHod(PostAuthorityResolver.ResolutionStatus.VACANT, PostAuthorityResolver.REASON_NO_CONFIGURATION);
         when(postIncumbencyRepository.findByEmployeeIdAndActiveTrue(10L))
                 .thenReturn(List.of(incumbency(staffPost, applicant, AssignmentType.SUBSTANTIVE)));
         when(postIncumbencyRepository.findByPostIdAndActiveTrue(2L))
@@ -254,5 +300,32 @@ class SupervisorResolutionServiceTest {
         assertThat(resolved).isPresent();
         assertThat(resolved.get().employee().getEmployeeCode()).isEqualTo("EMP-020");
         assertThat(resolved.get().post().getId()).isEqualTo(2L);
+    }
+
+    @Test
+    void resolveSupervisor_failsClosed_whenHodAuthorityIsConfiguredButVacant() {
+        // A HOD authority IS configured for the department (unlike the "no configuration" case
+        // above), but no eligible incumbent currently occupies that post: HR has taken over
+        // routing for this department, so this must fail closed rather than silently falling
+        // back to the hierarchy walk.
+        Employee applicant = employee(10L, "EMP-010");
+        when(employeeRepository.findById(10L)).thenReturn(Optional.of(applicant));
+        stubNoPostHod(PostAuthorityResolver.ResolutionStatus.VACANT, PostAuthorityResolver.REASON_NO_ELIGIBLE_INCUMBENT);
+
+        assertThatThrownBy(() -> supervisorResolutionService.resolveSupervisor(10L))
+                .isInstanceOf(in.gov.jci.hrms.exception.PostAuthorityResolutionException.class);
+    }
+
+    @Test
+    void resolveSupervisor_failsClosed_whenHodAuthorityIsAmbiguous() {
+        // An ambiguous POST-08 HOD configuration (a data problem HR must fix) must fail closed -
+        // it must never be silently masked by falling through to the hierarchy walk.
+        Employee applicant = employee(10L, "EMP-010");
+
+        when(employeeRepository.findById(10L)).thenReturn(Optional.of(applicant));
+        stubNoPostHod(PostAuthorityResolver.ResolutionStatus.AMBIGUOUS, "DUPLICATE_SUBSTANTIVE_INCUMBENT");
+
+        assertThatThrownBy(() -> supervisorResolutionService.resolveSupervisor(10L))
+                .isInstanceOf(in.gov.jci.hrms.exception.PostAuthorityResolutionException.class);
     }
 }

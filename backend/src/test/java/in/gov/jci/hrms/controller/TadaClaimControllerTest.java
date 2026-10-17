@@ -6,8 +6,8 @@ import in.gov.jci.hrms.dto.TadaClaimResponse;
 import in.gov.jci.hrms.dto.TadaClaimVerifyRequest;
 import in.gov.jci.hrms.entity.CityClass;
 import in.gov.jci.hrms.entity.ReimbursementClaimStatus;
-import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
+import in.gov.jci.hrms.exception.TadaLegacyClaimDataInsufficientException;
 import in.gov.jci.hrms.security.SecurityConfig;
 import in.gov.jci.hrms.service.TadaClaimService;
 import org.junit.jupiter.api.Test;
@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(TadaClaimController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "HR_ADMIN")
 class TadaClaimControllerTest {
 
@@ -95,25 +95,12 @@ class TadaClaimControllerTest {
     }
 
     @Test
-    void verifyByHr_withinCeiling_returns200() throws Exception {
+    void verifyByHr_isPermanentlyRetired_alwaysReturns400() throws Exception {
         TadaClaimVerifyRequest request = new TadaClaimVerifyRequest("hr.verifier", new BigDecimal("4000.00"),
                 new BigDecimal("7"), CityClass.X);
         when(tadaClaimService.verifyByHr(eq(1L), any(TadaClaimVerifyRequest.class)))
-                .thenReturn(responseWithStatus(ReimbursementClaimStatus.VERIFIED_BY_HR));
-
-        mockMvc.perform(post("/api/reimbursements/tada/1/verify")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("VERIFIED_BY_HR"));
-    }
-
-    @Test
-    void verifyByHr_exceedingCeiling_returns400() throws Exception {
-        TadaClaimVerifyRequest request = new TadaClaimVerifyRequest("hr.verifier", new BigDecimal("9000.00"),
-                new BigDecimal("7"), CityClass.X);
-        when(tadaClaimService.verifyByHr(eq(1L), any(TadaClaimVerifyRequest.class)))
-                .thenThrow(new BusinessRuleViolationException("TADA Claim 1 allowed amount exceeds the TADA ceiling of 4050.00"));
+                .thenThrow(new TadaLegacyClaimDataInsufficientException(
+                        "TADA Claim 1 cannot have an automated ceiling computed: ..."));
 
         mockMvc.perform(post("/api/reimbursements/tada/1/verify")
                         .contentType(MediaType.APPLICATION_JSON)

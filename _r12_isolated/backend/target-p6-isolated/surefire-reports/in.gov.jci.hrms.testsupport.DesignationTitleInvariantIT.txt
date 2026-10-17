@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: in.gov.jci.hrms.testsupport.DesignationTitleInvariantIT
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 36.58 s -- in in.gov.jci.hrms.testsupport.DesignationTitleInvariantIT

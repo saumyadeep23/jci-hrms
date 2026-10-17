@@ -47,7 +47,7 @@ function statusTone(status: CpfRuleStatus): 'neutral' | 'success' | 'warning' | 
  */
 export function CpfWithdrawalRulesPage() {
   const { hasRole } = useAuth()
-  const canAct = hasRole('CPF_ADMIN', 'SUPER_ADMIN')
+  const canAct = hasRole('CPF_ADMIN', 'SUPER_ADMIN', 'FIN_ADMIN_CPF')
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<'simulator' | 'rules'>('simulator')
   const [proposeFor, setProposeFor] = useState<CpfWithdrawalPurposeResponse | null>(null)

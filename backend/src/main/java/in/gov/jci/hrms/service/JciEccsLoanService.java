@@ -82,7 +82,7 @@ public class JciEccsLoanService {
     public JciEccsLoanResponse createLoan(JciEccsLoanCreateRequest request, Long performedByEmployeeId, String performedByUsername) {
         Employee employee = employeeRepository.findByEmployeeCode(request.employeeCode())
                 .orElseThrow(() -> new BusinessRuleViolationException("No employee found with code " + request.employeeCode()));
-        JciEccsMember member = memberRepository.findByEmployeeId(employee.getId())
+        JciEccsMember member = findMembership(employee)
                 .orElseThrow(() -> new BusinessRuleViolationException("No JCIECCS membership found for employee " + request.employeeCode()));
         if (member.getMembershipStatus() != JciEccsMembershipStatus.ACTIVE) {
             throw new BusinessRuleViolationException(
@@ -100,6 +100,16 @@ public class JciEccsLoanService {
                 .orElseThrow(() -> new MasterDataNotFoundException("JCIECCS Loan Product", request.productCode()));
         if (!product.isActive()) {
             throw new BusinessRuleViolationException("JCIECCS Loan Product " + product.getProductCode() + " is not active");
+        }
+        // Serialize loan issuance per member before checking the product-specific active-loan rule, so
+        // two near-simultaneous submissions cannot both create the same type of active loan.
+        Long memberId = member.getId();
+        member = memberRepository.findByIdForUpdate(memberId).orElseThrow(() ->
+                new MasterDataNotFoundException("JCIECCS Member", memberId));
+        if (loanRepository.existsByMember_IdAndLoanProduct_ProductCodeAndStatus(member.getId(), product.getProductCode(),
+                JciEccsLoanStatus.ACTIVE)) {
+            throw new BusinessRuleViolationException("Member " + member.getMembershipCode() + " already has an active "
+                    + product.getProductName() + ". Close, settle, restructure, or top-up that loan before creating another one.");
         }
         if (request.sanctionedAmount().compareTo(product.getMaxAmount()) > 0) {
             throw new BusinessRuleViolationException(
@@ -137,6 +147,23 @@ public class JciEccsLoanService {
                 performedByEmployeeId, "Created via POST /api/jcieccs/loans by " + performedByUsername);
 
         return response;
+    }
+
+    /**
+     * Current JCIECCS records reference the HRMS employee primary key.  The historical import instead
+     * stored the numeric personnel code in employee_id, so preserve that compatibility while making
+     * membership validation authoritative for every loan submission.
+     */
+    private java.util.Optional<JciEccsMember> findMembership(Employee employee) {
+        java.util.Optional<JciEccsMember> byHrmsId = memberRepository.findByEmployeeId(employee.getId());
+        if (byHrmsId.isPresent()) {
+            return byHrmsId;
+        }
+        try {
+            return memberRepository.findByEmployeeId(Long.parseLong(employee.getEmployeeCode().trim()));
+        } catch (NumberFormatException ignored) {
+            return java.util.Optional.empty();
+        }
     }
 
     /** Phase 4 - the "Active Loans" list (spec section 56); ACTIVE-only by default since that's what

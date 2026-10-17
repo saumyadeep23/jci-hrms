@@ -14,6 +14,7 @@ import in.gov.jci.hrms.dto.OnboardingEmploymentStepRequest;
 import in.gov.jci.hrms.dto.OnboardingFamilyStepRequest;
 import in.gov.jci.hrms.dto.OnboardingNomineeEntry;
 import in.gov.jci.hrms.dto.OnboardingPersonalDetailsRequest;
+import in.gov.jci.hrms.dto.OnboardingSocialProfileRequest;
 import in.gov.jci.hrms.dto.OnboardingSubmitResponse;
 import in.gov.jci.hrms.dto.PastServiceRecordRequest;
 import in.gov.jci.hrms.dto.QualificationRequest;
@@ -38,12 +39,14 @@ import in.gov.jci.hrms.entity.PostMaster;
 import in.gov.jci.hrms.entity.QualificationLevel;
 import in.gov.jci.hrms.entity.RecruitmentMode;
 import in.gov.jci.hrms.entity.Salutation;
+import in.gov.jci.hrms.entity.SocialCategory;
 import in.gov.jci.hrms.entity.VacancyStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.OnboardingDraftNotFoundException;
 import in.gov.jci.hrms.repository.ContractualEngagementRepository;
 import in.gov.jci.hrms.repository.DepartmentRepository;
 import in.gov.jci.hrms.repository.DesignationRepository;
+import in.gov.jci.hrms.repository.DisabilityTypeMasterRepository;
 import in.gov.jci.hrms.repository.EmployeeAddressRepository;
 import in.gov.jci.hrms.repository.EmployeeBankAccountRepository;
 import in.gov.jci.hrms.repository.EmployeeDependentRepository;
@@ -114,6 +117,7 @@ class EmployeeOnboardingServiceTest {
     @Mock private EmployeeRecruitmentDetailsRepository recruitmentDetailsRepository;
     @Mock private EmployeeDocumentRepository documentRepository;
     @Mock private EmployeeSocialProfileRepository socialProfileRepository;
+    @Mock private DisabilityTypeMasterRepository disabilityTypeMasterRepository;
     @Mock private PostMasterRepository postMasterRepository;
     @Mock private DepartmentRepository departmentRepository;
     @Mock private DesignationRepository designationRepository;
@@ -127,16 +131,17 @@ class EmployeeOnboardingServiceTest {
     @Mock private PostIncumbencyService postIncumbencyService;
 
     private EmployeeOnboardingService onboardingService;
+    private Validator validator;
 
     @BeforeEach
     void setUp() {
         ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+        validator = Validation.buildDefaultValidatorFactory().getValidator();
         onboardingService = new EmployeeOnboardingService(
                 draftRepository, employeeRepository, qualificationRepository, pastServiceRecordRepository,
                 nomineeRepository, dependentRepository, addressRepository, bankAccountRepository,
                 employmentCategoryRepository, salaryBreakdownRepository, familyDetailsRepository,
-                recruitmentDetailsRepository, documentRepository, socialProfileRepository, postMasterRepository,
+                recruitmentDetailsRepository, documentRepository, socialProfileRepository, disabilityTypeMasterRepository, postMasterRepository,
                 departmentRepository, designationRepository, vendorMasterRepository,
                 gradeScaleMasterRepository, regularPayFixationRepository, contractualEngagementRepository,
                 outsourcedDeploymentRepository, employeeCodeGeneratorService, employeeService, postIncumbencyService,
@@ -154,9 +159,17 @@ class EmployeeOnboardingServiceTest {
     }
 
     private OnboardingPersonalDetailsRequest personal() {
+        return personal(null, null);
+    }
+
+    private OnboardingPersonalDetailsRequest personal(Long religionId, Long motherLanguageId) {
+        return personal(religionId, motherLanguageId, null, null, null);
+    }
+
+    private OnboardingPersonalDetailsRequest personal(Long religionId, Long motherLanguageId, Integer heightFeet, Integer heightInches, String personalMark) {
         return new OnboardingPersonalDetailsRequest(
                 Salutation.MS, "Asha", null, "Rao", Gender.FEMALE, LocalDate.of(1990, 5, 1), MaritalStatus.SINGLE, null,
-                "Indian", null, "ABCDE1234F", "CPF00001", null, "123456789012", "asha.rao@example.com", null, "9876543210", null);
+                "Indian", null, "ABCDE1234F", "CPF00001", null, "123456789012", "asha.rao@example.com", null, "9876543210", null, religionId, motherLanguageId, heightFeet, heightInches, personalMark);
     }
 
     private EmployeeAddressRequest address() {
@@ -192,13 +205,167 @@ class EmployeeOnboardingServiceTest {
         return List.of(new OnboardingDocumentEntry(in.gov.jci.hrms.entity.DocumentCategory.PHOTO, "Photo", "s3://photo.jpg", null));
     }
 
+    @Test
+    void personalDetails_rejectsIncompleteHeightPair() {
+        assertThat(validator.validate(personal(null, null, 5, null, null)))
+                .extracting(violation -> violation.getMessage())
+                .contains("heightFeet and heightInches must both be supplied, or both be omitted");
+    }
+
+    // ---- V146: names, Promotion, Disability -------------------------------------------------------------
+
+    private OnboardingPersonalDetailsRequest personalNamed(String first, String middle, String last) {
+        return new OnboardingPersonalDetailsRequest(
+                Salutation.MS, first, middle, last, Gender.TRANSGENDER, LocalDate.of(1990, 5, 1), MaritalStatus.LEGALLY_SEPARATED, null,
+                "Indian", null, "ABCDE1234F", "CPF00001", null, "123456789012", "asha.rao@example.com", null, "9876543210", null, null, null, null, null, null);
+    }
+
+    private OnboardingEmploymentStepRequest employmentWithMode(RecruitmentMode mode) throws Exception {
+        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        var node = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.valueToTree(employmentRegular());
+        node.put("recruitmentMode", mode.name());
+        return mapper.treeToValue(node, OnboardingEmploymentStepRequest.class);
+    }
+
+    private OnboardingSocialProfileRequest disability(boolean pwbd, Long typeId, in.gov.jci.hrms.entity.DisabilityBand band, String udid) {
+        return new OnboardingSocialProfileRequest(SocialCategory.GEN, null, pwbd, null, typeId, null, false, false, band, udid);
+    }
+
+    private OnboardingDraftUpsertRequest onlySocialProfile(Long draftId, OnboardingSocialProfileRequest social) {
+        return new OnboardingDraftUpsertRequest(draftId, null, null, null, null, null, null, null, null, null, null, null, social);
+    }
+
+    @Test
+    void finalize_reportsNameRuleViolationsAsFieldMessages_beforeCreatingAnything() {
+        EmployeeOnboardingDraft draft = newDraft();
+        stubFindDraft(draft);
+        onboardingService.upsert(new OnboardingDraftUpsertRequest(DRAFT_ID, null, personalNamed("Asha1", "Anne-Marie", "O'Rao"), null, null, null, null, null, null, null, null, null, null), null);
+
+        assertThatThrownBy(() -> onboardingService.finalizeOnboarding(DRAFT_ID))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("personal.firstName: First name may contain letters and single spaces only")
+                .hasMessageContaining("personal.middleName: Middle name may contain letters")
+                .hasMessageContaining("personal.lastName: Last name may contain letters");
+        verify(employeeService, never()).create(any(), any());
+    }
+
+    @Test
+    void finalize_doesNotRequireMiddleOrLastName_andTreatsBlankAsAbsent() {
+        EmployeeOnboardingDraft draft = newDraft();
+        stubFindDraft(draft);
+        onboardingService.upsert(new OnboardingDraftUpsertRequest(DRAFT_ID, null, personalNamed("  Saumyadeep ", "   ", null), null, null, null, null, null, null, null, null, null, null), null);
+
+        assertThatThrownBy(() -> onboardingService.finalizeOnboarding(DRAFT_ID))
+                .isInstanceOf(BusinessRuleViolationException.class)          // other groups are still missing ...
+                .hasMessageContaining("presentAddress")
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("personal.firstName").doesNotContain("personal.middleName").doesNotContain("personal.lastName"));
+    }
+
+    @Test
+    void upsert_rejectsPromotionAsANewRecruitmentMode_withAFieldError() throws Exception {
+        // rejected before the draft is even loaded - nothing is written
+        OnboardingEmploymentStepRequest promotion = employmentWithMode(RecruitmentMode.PROMOTION);
+
+        assertThatThrownBy(() -> onboardingService.upsert(new OnboardingDraftUpsertRequest(DRAFT_ID, null, null, null, null, null, null, null, null, promotion, null, null, null), null))
+                .isInstanceOfSatisfying(in.gov.jci.hrms.exception.FieldValidationException.class, e -> {
+                    assertThat(e.getFieldErrors()).extracting(in.gov.jci.hrms.exception.FieldErrorDetail::field).containsExactly("employment.recruitmentMode");
+                    assertThat(e.getMessage()).contains("Post Movement / Promotion workflow");
+                });
+    }
+
+    @Test
+    void upsert_stillAcceptsEveryOtherRecruitmentMode() throws Exception {
+        for (RecruitmentMode mode : List.of(RecruitmentMode.DIRECT_RECRUITMENT, RecruitmentMode.DEPUTATION, RecruitmentMode.COMPASSIONATE, RecruitmentMode.ABSORPTION)) {
+            EmployeeOnboardingDraft draft = newDraft();
+            when(draftRepository.findById(DRAFT_ID)).thenReturn(Optional.of(draft));
+
+            OnboardingDraftResponse response = onboardingService.upsert(new OnboardingDraftUpsertRequest(DRAFT_ID, null, null, null, null, null, null, null, null, employmentWithMode(mode), null, null, null), null);
+
+            assertThat(response.employment().recruitmentMode()).isEqualTo(mode);
+        }
+    }
+
+    @Test
+    void finalize_rejectsPromotionRecruitmentMode_fromAnOlderDraft() throws Exception {
+        // an in-progress draft created before this rule may still hold PROMOTION in its stored JSON
+        EmployeeOnboardingDraft draft = newDraft();
+        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        var root = mapper.createObjectNode();
+        root.set("employment", mapper.valueToTree(employmentWithMode(RecruitmentMode.PROMOTION)));
+        draft.setStepPayloadsJson(mapper.writeValueAsString(root));
+        stubFindDraft(draft);
+
+        assertThatThrownBy(() -> onboardingService.finalizeOnboarding(DRAFT_ID))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("employment.recruitmentMode: Promotion is not a selectable recruitment mode");
+        verify(employeeService, never()).create(any(), any());
+    }
+
+    @Test
+    void finalize_declaredDisabilityWithoutTypeBandOrUdid_reportsEachField_beforeCreatingAnything() {
+        EmployeeOnboardingDraft draft = newDraft();
+        stubFindDraft(draft);
+        onboardingService.upsert(onlySocialProfile(DRAFT_ID, disability(true, null, null, null)), null);
+
+        assertThatThrownBy(() -> onboardingService.finalizeOnboarding(DRAFT_ID))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("socialProfile.disabilityTypeId: Disability type is required")
+                .hasMessageContaining("socialProfile.disabilityBand: Disability percentage band is required")
+                .hasMessageContaining("socialProfile.udid: UDID is required");
+        verify(employeeService, never()).create(any(), any());
+    }
+
+    @Test
+    void finalize_invalidUdid_isReportedWithTheFormatMessage_andNeverEchoed() {
+        EmployeeOnboardingDraft draft = newDraft();
+        stubFindDraft(draft);
+        var type = new in.gov.jci.hrms.entity.DisabilityTypeMaster("VH", "Visually Handicapped (VH)", true);
+        ReflectionTestUtils.setField(type, "id", 1L);
+        when(disabilityTypeMasterRepository.findById(1L)).thenReturn(Optional.of(type));
+        onboardingService.upsert(onlySocialProfile(DRAFT_ID, disability(true, 1L, in.gov.jci.hrms.entity.DisabilityBand.AT_LEAST_40, "AB123")), null);
+
+        assertThatThrownBy(() -> onboardingService.finalizeOnboarding(DRAFT_ID))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("socialProfile.udid: UDID must be 2 letters followed by 16 digits")
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("AB123 "));
+    }
+
+    @Test
+    void finalize_udidHeldByAnotherEmployee_isRejected() {
+        EmployeeOnboardingDraft draft = newDraft();
+        stubFindDraft(draft);
+        var type = new in.gov.jci.hrms.entity.DisabilityTypeMaster("HH", "Hearing Handicapped (HH)", true);
+        ReflectionTestUtils.setField(type, "id", 2L);
+        when(disabilityTypeMasterRepository.findById(2L)).thenReturn(Optional.of(type));
+        when(socialProfileRepository.existsByUdidAndEmployeeIdNot("AB1234567890123456", -1L)).thenReturn(true);
+        onboardingService.upsert(onlySocialProfile(DRAFT_ID, disability(true, 2L, in.gov.jci.hrms.entity.DisabilityBand.BELOW_40, "ab1234567890123456")), null);
+
+        assertThatThrownBy(() -> onboardingService.finalizeOnboarding(DRAFT_ID))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("socialProfile.udid: This UDID is already recorded for another employee.");
+    }
+
+    @Test
+    void finalize_validDisability_isNotReportedAsAnError() {
+        EmployeeOnboardingDraft draft = newDraft();
+        stubFindDraft(draft);
+        var type = new in.gov.jci.hrms.entity.DisabilityTypeMaster("OH", "Orthopedically Handicapped (OH)", true);
+        ReflectionTestUtils.setField(type, "id", 3L);
+        when(disabilityTypeMasterRepository.findById(3L)).thenReturn(Optional.of(type));
+        onboardingService.upsert(onlySocialProfile(DRAFT_ID, disability(true, 3L, in.gov.jci.hrms.entity.DisabilityBand.AT_LEAST_40, "ab1234567890123456")), null);
+
+        assertThatThrownBy(() -> onboardingService.finalizeOnboarding(DRAFT_ID))
+                .isInstanceOf(BusinessRuleViolationException.class)   // the other groups are still missing
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("socialProfile.udid").doesNotContain("socialProfile.disability"));
+    }
+
     private OnboardingDraftUpsertRequest fullUpsertRequest(Long draftId) {
         return new OnboardingDraftUpsertRequest(draftId, null, personal(), address(), null, true, banking(),
                 List.of(new QualificationRequest(QualificationLevel.GRADUATION, "B.Tech", null, "Delhi University",
                         "IIT Delhi", 2015, new BigDecimal("82.50"), null, CourseType.FULL_TIME, true, null)),
                 List.of(new PastServiceRecordRequest("TCS", PastServiceOrganizationType.PRIVATE_SECTOR, "Engineer",
                         LocalDate.of(2018, 1, 1), LocalDate.of(2023, 1, 1), null, null, null, false, null, null, null, null)),
-                employmentRegular(), family(), documents(), null);
+                employmentRegular(), family(), documents(), new OnboardingSocialProfileRequest(SocialCategory.GEN, null, false, null, null, null, false, false));
     }
 
     @Test
@@ -296,6 +463,7 @@ class EmployeeOnboardingServiceTest {
         EmployeeOnboardingDraft draft = newDraft();
         stubFindDraft(draft);
         onboardingService.upsert(fullUpsertRequest(DRAFT_ID), null);
+        onboardingService.upsert(new OnboardingDraftUpsertRequest(DRAFT_ID, 1, personal(71L, 72L, 5, 7, "Small scar on chin"), null, null, null, null, null, null, null, null, null, null), null);
 
         Department department = new Department("ENG", "Engineering");
         ReflectionTestUtils.setField(department, "id", DEPARTMENT_ID);
@@ -313,7 +481,8 @@ class EmployeeOnboardingServiceTest {
                 LocalDate.of(1990, 5, 1), MaritalStatus.SINGLE, null, "Indian", null, "ABCDE1234F", "XXXX-XXXX-9012",
                 "asha.rao@example.com", null, "9876543210", null, LocalDate.of(2026, 1, 15),
                 DEPARTMENT_ID, "Engineering", DESIGNATION_ID, "Backend Developer", null, null, null, null,
-                null, "E1", EmployeeStatus.ACTIVE, false, null, Instant.now(), Instant.now(), null, null, null, null, null, false, false, false, null);
+                null, "E1", EmployeeStatus.ACTIVE, false, null, Instant.now(), Instant.now(), null, null, null, null, null, false, false, false, null,
+                null, null, null, null, null, null, null, null, null, null);
         when(employeeService.create(any(EmployeeRequest.class), eq("0001"))).thenReturn(createdEmployee);
 
         Employee employee = new Employee("0001", Salutation.MS, "Asha", "Rao", Gender.FEMALE, LocalDate.of(1990, 5, 1),
@@ -325,6 +494,14 @@ class EmployeeOnboardingServiceTest {
         OnboardingSubmitResponse response = onboardingService.finalizeOnboarding(DRAFT_ID);
 
         assertThat(response.employeeId()).isEqualTo(100L);
+        ArgumentCaptor<EmployeeRequest> employeeRequest = ArgumentCaptor.forClass(EmployeeRequest.class);
+        verify(employeeService).create(employeeRequest.capture(), eq("0001"));
+        assertThat(employeeRequest.getValue().religionId()).isEqualTo(71L);
+        assertThat(employeeRequest.getValue().motherLanguageId()).isEqualTo(72L);
+        assertThat(employeeRequest.getValue().motherTongue()).isNull();
+        assertThat(employeeRequest.getValue().heightFeet()).isEqualTo(5);
+        assertThat(employeeRequest.getValue().heightInches()).isEqualTo(7);
+        assertThat(employeeRequest.getValue().personalMarkOfIdentification()).isEqualTo("Small scar on chin");
         assertThat(post.getVacancyStatus()).isEqualTo(VacancyStatus.OCCUPIED);
         verify(qualificationRepository).save(any());
         verify(pastServiceRecordRepository).save(any());
@@ -353,7 +530,7 @@ class EmployeeOnboardingServiceTest {
                 LocalDate.of(2026, 1, 15), 2026, RecruitmentMode.DIRECT_RECRUITMENT, "Written Test",
                 null, null, "APT-001", LocalDate.of(2026, 1, 1), null, LocalDate.of(2026, 1, 10));
         onboardingService.upsert(new OnboardingDraftUpsertRequest(
-                DRAFT_ID, null, personal(), address(), null, true, banking(), List.of(), List.of(), employmentWithoutPayScale, family(), documents(), null), null);
+                DRAFT_ID, null, personal(71L, 72L, 5, 7, "Small scar on chin"), address(), null, true, banking(), List.of(), List.of(), employmentWithoutPayScale, family(), documents(), new OnboardingSocialProfileRequest(SocialCategory.GEN, null, false, null, null, null, false, false)), null);
 
         Department department = new Department("ENG", "Engineering");
         ReflectionTestUtils.setField(department, "id", DEPARTMENT_ID);
@@ -371,7 +548,8 @@ class EmployeeOnboardingServiceTest {
                 LocalDate.of(1990, 5, 1), MaritalStatus.SINGLE, null, "Indian", null, "ABCDE1234F", "XXXX-XXXX-9012",
                 "asha.rao@example.com", null, "9876543210", null, LocalDate.of(2026, 1, 15),
                 DEPARTMENT_ID, "Engineering", DESIGNATION_ID, "Backend Developer", null, null, null, null,
-                null, null, EmployeeStatus.ACTIVE, false, null, Instant.now(), Instant.now(), null, null, null, null, null, false, false, false, null);
+                null, null, EmployeeStatus.ACTIVE, false, null, Instant.now(), Instant.now(), null, null, null, null, null, false, false, false, null,
+                null, null, null, null, null, null, null, null, null, null);
         when(employeeService.create(any(EmployeeRequest.class), eq("0001"))).thenReturn(createdEmployee);
 
         Employee employee = new Employee("0001", Salutation.MS, "Asha", "Rao", Gender.FEMALE, LocalDate.of(1990, 5, 1),

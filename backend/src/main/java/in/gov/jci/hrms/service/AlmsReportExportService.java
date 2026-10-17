@@ -5,6 +5,7 @@ import in.gov.jci.hrms.dto.CcsForm1Response;
 import in.gov.jci.hrms.dto.EncashmentRegisterRow;
 import in.gov.jci.hrms.dto.MusterRollRow;
 import in.gov.jci.hrms.dto.PayrollCutoffFeedRow;
+import in.gov.jci.hrms.dto.AttendanceHistoryReportRow;
 import in.gov.jci.hrms.dto.TabularReportResponse;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import org.springframework.data.domain.Page;
@@ -32,7 +33,7 @@ import java.util.Map;
 @Service
 public class AlmsReportExportService {
 
-    public enum AlmsReportType { MUSTER_ROLL, PAYROLL_FEED, CIRCULAR53, CCS_FORM1, ENCASHMENT_REGISTER }
+    public enum AlmsReportType { ATTENDANCE_HISTORY, MUSTER_ROLL, PAYROLL_FEED, CIRCULAR53, CCS_FORM1, ENCASHMENT_REGISTER }
 
     public enum ExportFormat { XLSX, CSV }
 
@@ -47,6 +48,7 @@ public class AlmsReportExportService {
     public byte[] export(AlmsReportType type, ExportFormat format, LocalDate startDate, LocalDate endDate,
                           Long officeId, String cadre, YearMonth yearMonth, Long employeeId, Integer year) {
         TabularReportResponse data = switch (type) {
+            case ATTENDANCE_HISTORY -> attendanceHistoryTable(requireDate(startDate, "startDate"), requireDate(endDate, "endDate"), officeId);
             case MUSTER_ROLL -> musterRollTable(requireDate(startDate, "startDate"), requireDate(endDate, "endDate"), officeId, cadre);
             case PAYROLL_FEED -> payrollFeedTable(requireDate(startDate, "startDate"), requireDate(endDate, "endDate"), officeId);
             case CIRCULAR53 -> circular53Table(requireNonNull(yearMonth, "yearMonth"), officeId);
@@ -57,13 +59,27 @@ public class AlmsReportExportService {
         return format == ExportFormat.XLSX ? xlsxExportService.export(title, data) : toCsv(data);
     }
 
+    private TabularReportResponse attendanceHistoryTable(LocalDate start, LocalDate end, Long officeId) {
+        Page<AttendanceHistoryReportRow> page = almsReportService.generateAttendanceHistory(start, end, officeId, null, PageRequest.of(0, 5000));
+        List<String> columns = List.of("Employee Code", "Employee Name", "Office", "Date", "IN Time", "OUT Time", "Service Hours", "Status", "Remarks", "Result Source", "Unresolved Reason", "Regularized");
+        List<Map<String, Object>> rows = page.getContent().stream().map(r -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("Employee Code", r.employeeCode()); row.put("Employee Name", r.employeeName()); row.put("Office", r.officeName());
+            row.put("Date", r.attendanceDate()); row.put("IN Time", r.inTime()); row.put("OUT Time", r.outTime());
+            row.put("Service Hours", r.totalWorkingHours()); row.put("Status", r.detailStatus()); row.put("Remarks", r.remarks());
+            row.put("Result Source", r.resultSource()); row.put("Unresolved Reason", r.unresolvedReason()); row.put("Regularized", r.regularized());
+            return row;
+        }).toList();
+        return new TabularReportResponse(columns, rows, page.getTotalElements());
+    }
+
     private TabularReportResponse musterRollTable(LocalDate start, LocalDate end, Long officeId, String cadre) {
         Page<MusterRollRow> page = almsReportService.generateMusterRoll(start, end, officeId, cadre, PageRequest.of(0, 5000));
         List<String> dayColumns = new ArrayList<>();
         for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) dayColumns.add(String.valueOf(d.getDayOfMonth()));
         List<String> columns = new ArrayList<>(List.of("Employee Code", "Employee Name", "Designation", "Office", "State"));
         columns.addAll(dayColumns);
-        columns.addAll(List.of("Present", "Paid Leave", "WO/Holiday", "LWP", "Penalty Days", "Net Payable Days"));
+        columns.addAll(List.of("Present", "Paid Leave", "WO/Holiday", "LWP", "Net Penalty Days", "Net Payable Days", "Gross Late Penalty", "Condonation/Reversal"));
 
         List<Map<String, Object>> rows = new ArrayList<>();
         for (MusterRollRow r : page.getContent()) {
@@ -78,7 +94,9 @@ public class AlmsReportExportService {
             row.put("Paid Leave", r.paidLeaveDays());
             row.put("WO/Holiday", r.weeklyOffsAndHolidays());
             row.put("LWP", r.unpaidLwpDays());
-            row.put("Penalty Days", r.penaltyDeductionDays());
+            row.put("Net Penalty Days", r.penaltyDeductionDays());
+            row.put("Gross Late Penalty", r.grossLatePenaltyDays());
+            row.put("Condonation/Reversal", r.latePenaltyReversedDays());
             row.put("Net Payable Days", r.netPayableDays());
             rows.add(row);
         }
@@ -88,7 +106,7 @@ public class AlmsReportExportService {
     private TabularReportResponse payrollFeedTable(LocalDate start, LocalDate end, Long officeId) {
         List<PayrollCutoffFeedRow> data = almsReportService.generatePayrollFeed(start, end, officeId);
         List<String> columns = List.of("Employee Code", "Employee Name", "Period Start", "Period End", "Cycle Days",
-                "Payable Days", "LWP Days", "Absent Days", "Penalty Days", "Approved In-Service EL", "Locked");
+                "Payable Days", "LWP Days", "Absent Days", "Net Penalty Days", "Approved In-Service EL", "Locked", "Gross Late Penalty", "Condonation/Reversal");
         List<Map<String, Object>> rows = data.stream().map(r -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("Employee Code", r.employeeCode());
@@ -99,9 +117,11 @@ public class AlmsReportExportService {
             row.put("Payable Days", r.payableDays());
             row.put("LWP Days", r.lwpDays());
             row.put("Absent Days", r.absentDays());
-            row.put("Penalty Days", r.penaltyDays());
+            row.put("Net Penalty Days", r.penaltyDays());
             row.put("Approved In-Service EL", r.approvedInServiceElDays());
             row.put("Locked", r.isLocked());
+            row.put("Gross Late Penalty", r.grossLatePenaltyDays());
+            row.put("Condonation/Reversal", r.latePenaltyReversedDays());
             return row;
         }).toList();
         return new TabularReportResponse(columns, rows, rows.size());
@@ -110,7 +130,7 @@ public class AlmsReportExportService {
     private TabularReportResponse circular53Table(YearMonth yearMonth, Long officeId) {
         List<Circular53ComplianceRow> data = almsReportService.generateCircular53Report(yearMonth, officeId);
         List<String> columns = List.of("Employee Code", "Employee Name", "Office", "Month", "Flex Grace",
-                "Late Concessions", "Early Concessions", "3rd Strike (Unauthorized)", "Penalty Days Debited");
+                "Late Concessions", "Early Concessions", "3rd Strike (Unauthorized)", "Gross Penalty Days Debited", "Condonation/Reversal", "Net Penalty Days");
         List<Map<String, Object>> rows = data.stream().map(r -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("Employee Code", r.employeeCode());
@@ -121,7 +141,9 @@ public class AlmsReportExportService {
             row.put("Late Concessions", r.concessionLateCount());
             row.put("Early Concessions", r.concessionEarlyCount());
             row.put("3rd Strike (Unauthorized)", r.thirdStrikeUnregularizedCount());
-            row.put("Penalty Days Debited", r.penaltyLeaveDebited());
+            row.put("Gross Penalty Days Debited", r.penaltyLeaveDebited());
+            row.put("Condonation/Reversal", r.penaltyReversed());
+            row.put("Net Penalty Days", r.penaltyNet());
             return row;
         }).toList();
         return new TabularReportResponse(columns, rows, rows.size());
@@ -129,14 +151,13 @@ public class AlmsReportExportService {
 
     private TabularReportResponse ccsForm1Table(Long employeeId, Integer year) {
         CcsForm1Response r = almsReportService.generateCcsForm1(employeeId, year);
-        List<String> columns = List.of("From", "To", "Type", "Enjoyable Debited", "Encashable Debited", "Order Ref");
+        List<String> columns = List.of("From", "To", "Type", "EL Debited", "Order Ref");
         List<Map<String, Object>> rows = r.availedTransactions().stream().map(t -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("From", t.fromDate());
             row.put("To", t.toDate());
             row.put("Type", t.type());
-            row.put("Enjoyable Debited", t.enjoyableDebited());
-            row.put("Encashable Debited", t.encashableDebited());
+            row.put("EL Debited", t.enjoyableDebited().add(t.encashableDebited()));
             row.put("Order Ref", t.orderRef());
             return row;
         }).toList();

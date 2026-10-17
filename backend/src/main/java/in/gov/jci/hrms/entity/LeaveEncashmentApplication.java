@@ -15,6 +15,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -62,9 +63,24 @@ public class LeaveEncashmentApplication {
     private Instant financeApprovedAt;
     @Column(name = "finance_remarks")
     private String financeRemarks;
+    @Column(name = "finance_sanctioned_gross_amount", precision = 12, scale = 2) private BigDecimal financeSanctionedGrossAmount;
+    @Column(name = "finance_tds_amount", nullable = false, precision = 12, scale = 2) private BigDecimal financeTdsAmount = BigDecimal.ZERO;
+    @Column(name = "finance_net_amount", precision = 12, scale = 2) private BigDecimal financeNetAmount;
+    @Enumerated(EnumType.STRING) @Column(name = "finance_payment_route", length = 30) private EncashmentPaymentRoute financePaymentRoute;
+    @Column(name = "scheduled_payroll_year") private Integer scheduledPayrollYear;
+    @Column(name = "scheduled_payroll_month") private Integer scheduledPayrollMonth;
+    @Column(name = "finance_recalled_at") private Instant financeRecalledAt;
+    @Column(name = "finance_recall_reason") private String financeRecallReason;
 
     @Column(name = "is_payroll_eligible", nullable = false)
     private boolean payrollEligible = false;
+
+    @Column(name="unified_reserved_buffer_days",precision=12,scale=8)
+    private BigDecimal unifiedReservedBufferDays;
+    @Column(name="unified_reserved_permanent_days",precision=12,scale=8)
+    private BigDecimal unifiedReservedPermanentDays;
+    @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="statutory_debit_entry_id")
+    private LeaveLedgerEntry statutoryDebitEntry;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "service_book_entry_id")
@@ -252,6 +268,16 @@ public class LeaveEncashmentApplication {
     public void setFinanceRemarks(String financeRemarks) {
         this.financeRemarks = financeRemarks;
     }
+    public BigDecimal getFinanceSanctionedGrossAmount() { return financeSanctionedGrossAmount; }
+    public BigDecimal getFinanceTdsAmount() { return financeTdsAmount; }
+    public BigDecimal getFinanceNetAmount() { return financeNetAmount; }
+    public EncashmentPaymentRoute getFinancePaymentRoute() { return financePaymentRoute; }
+    public Integer getScheduledPayrollYear() { return scheduledPayrollYear; }
+    public Integer getScheduledPayrollMonth() { return scheduledPayrollMonth; }
+    public Instant getFinanceRecalledAt() { return financeRecalledAt; }
+    public String getFinanceRecallReason() { return financeRecallReason; }
+    public void markFinanceRecalled(String reason) { financeRecalledAt = Instant.now(); financeRecallReason = reason; }
+    public void recordFinanceSanction(BigDecimal gross, BigDecimal tds, EncashmentPaymentRoute route, Integer year, Integer month) { financeSanctionedGrossAmount=gross; financeTdsAmount=tds; financeNetAmount=gross.subtract(tds).setScale(0, RoundingMode.HALF_UP); financePaymentRoute=route; scheduledPayrollYear=year; scheduledPayrollMonth=month; }
 
     public boolean isPayrollEligible() {
         return payrollEligible;
@@ -260,6 +286,13 @@ public class LeaveEncashmentApplication {
     public void setPayrollEligible(boolean payrollEligible) {
         this.payrollEligible = payrollEligible;
     }
+
+    public BigDecimal getUnifiedReservedBufferDays(){return unifiedReservedBufferDays;}
+    public void setUnifiedReservedBufferDays(BigDecimal v){unifiedReservedBufferDays=v;}
+    public BigDecimal getUnifiedReservedPermanentDays(){return unifiedReservedPermanentDays;}
+    public void setUnifiedReservedPermanentDays(BigDecimal v){unifiedReservedPermanentDays=v;}
+    public LeaveLedgerEntry getStatutoryDebitEntry(){return statutoryDebitEntry;}
+    public void setStatutoryDebitEntry(LeaveLedgerEntry v){statutoryDebitEntry=v;}
 
     public EmployeeServiceBook getServiceBookEntry() {
         return serviceBookEntry;
@@ -367,5 +400,64 @@ public class LeaveEncashmentApplication {
 
     public DaRateHistory getDaRateHistory() {
         return daRateHistory;
+    }
+
+    /** Frozen pay snapshot (V109) - the inputs grossAmount was computed from; never rewritten by a later pay revision. */
+    @Column(name = "basic_pay_applied", precision = 14, scale = 2)
+    private BigDecimal basicPayApplied;
+    @Column(name = "da_amount_applied", precision = 14, scale = 2)
+    private BigDecimal daAmountApplied;
+    @Column(name = "pay_divisor")
+    private Integer payDivisor;
+    @Column(name = "calc_formula_version", length = 40)
+    private String calcFormulaVersion;
+    @Column(name = "calc_effective_date")
+    private LocalDate calcEffectiveDate;
+
+    public BigDecimal getBasicPayApplied() { return basicPayApplied; }
+    public BigDecimal getDaAmountApplied() { return daAmountApplied; }
+    public Integer getPayDivisor() { return payDivisor; }
+    public String getCalcFormulaVersion() { return calcFormulaVersion; }
+    public LocalDate getCalcEffectiveDate() { return calcEffectiveDate; }
+    public void freezePaySnapshot(BigDecimal basic, BigDecimal daAmount, int divisor, String formulaVersion, LocalDate effectiveDate) {
+        this.basicPayApplied = basic; this.daAmountApplied = daAmount; this.payDivisor = divisor;
+        this.calcFormulaVersion = formulaVersion; this.calcEffectiveDate = effectiveDate;
+    }
+
+    /** V110: linked immutable reversal of the posted statutory debit (the debit row itself is never touched). */
+    @jakarta.persistence.OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reversal_ledger_entry_id")
+    private LeaveLedgerEntry reversalLedgerEntry;
+    @Column(name = "reversed_at")
+    private Instant reversedAt;
+    @Column(name = "reversal_reason", length = 500)
+    private String reversalReason;
+
+    public LeaveLedgerEntry getReversalLedgerEntry() { return reversalLedgerEntry; }
+    public boolean isReversed() { return reversalLedgerEntry != null; }
+    public void markReversed(LeaveLedgerEntry reversal, String reason) {
+        this.reversalLedgerEntry = reversal; this.reversedAt = Instant.now(); this.reversalReason = reason; this.payrollEligible = false;
+    }
+    /** A recalled, unpaid sanction may be resubmitted to Finance; the prior reversal remains in the ledger/audit trail. */
+    public void reopenForFinanceReview() { this.financeApprovalStatus = ApprovalStatus.PENDING; this.payrollEligible = false; this.reversalLedgerEntry = null; this.reversedAt = null; this.reversalReason = null; }
+
+    /**
+     * V125: employee-initiated withdrawal, only ever set while BOTH gates are still PENDING - see
+     * ck_leave_encashment_withdrawal_pre_sanction (DB backstop) and
+     * LeaveEncashmentService.withdraw() (application-level check). A validly withdrawn application
+     * releases its EL reservation exactly like a rejection, but - unlike an active or sanctioned one -
+     * does not block a fresh application in the same calendar year.
+     */
+    @Column(name = "withdrawn_at")
+    private Instant withdrawnAt;
+    @Column(name = "withdrawal_reason", length = 500)
+    private String withdrawalReason;
+
+    public Instant getWithdrawnAt() { return withdrawnAt; }
+    public String getWithdrawalReason() { return withdrawalReason; }
+    public boolean isWithdrawn() { return withdrawnAt != null; }
+    public void markWithdrawn(String reason) {
+        this.withdrawnAt = Instant.now();
+        this.withdrawalReason = reason;
     }
 }

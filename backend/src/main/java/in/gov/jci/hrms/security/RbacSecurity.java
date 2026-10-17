@@ -13,6 +13,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Centralized DB-backed permission/scope evaluator (RBAC_SECURITY_REQUIREMENTS.md "centralized
@@ -42,6 +43,13 @@ import java.util.List;
  */
 @Component("rbac")
 public class RbacSecurity {
+
+    private static final Set<String> HR_DIRECTORY_ROLES = Set.of(
+            ApplicationRole.HR_ADMIN, ApplicationRole.HR_ADMIN_PERS, ApplicationRole.HR_MAKER_PERS,
+            ApplicationRole.HR_ADMIN_BILL, ApplicationRole.HR_MAKER_BILL,
+            ApplicationRole.HR_ADMIN_EST, ApplicationRole.HR_MAKER_EST);
+    private static final Set<String> EMPLOYEE_RECORD_EDIT_ROLES = Set.of(
+            ApplicationRole.HR_ADMIN, ApplicationRole.HR_ADMIN_PERS);
 
     private final UserRoleAssignmentRepository assignmentRepository;
     private final EmployeeRepository employeeRepository;
@@ -77,6 +85,38 @@ public class RbacSecurity {
         return !assignmentRepository.findActiveAssignmentsGrantingPermission(employeeId, permissionCode).isEmpty();
     }
 
+    /** Every operational HR role may search and view the employee directory. */
+    public boolean hasHrDirectoryRole(Authentication authentication) {
+        return activeRoleCodes(authentication).stream().anyMatch(HR_DIRECTORY_ROLES::contains);
+    }
+
+    /** Only HR Admin and HR Admin Personnel may alter another employee's core record. */
+    public boolean mayEditAnotherEmployeeRecord(Authentication authentication, Long targetEmployeeId) {
+        Long callerEmployeeId = SecurityUtils.currentEmployeeId(authentication);
+        return callerEmployeeId != null && targetEmployeeId != null && !callerEmployeeId.equals(targetEmployeeId)
+                && activeRoleCodes(authentication).stream().anyMatch(EMPLOYEE_RECORD_EDIT_ROLES::contains);
+    }
+
+    private Set<String> activeRoleCodes(Authentication authentication) {
+        Long employeeId = SecurityUtils.currentEmployeeId(authentication);
+        if (employeeId == null) return Set.of();
+        return assignmentRepository.findActiveAssignmentsByEmployee(employeeId).stream()
+                .map(UserRoleAssignment::getRoleCode).collect(java.util.stream.Collectors.toSet());
+    }
+
+    /**
+     * Does the caller hold an active role granting this permission at ALL_JCI scope? For organisation-wide (global) governance such as Leave policy configuration, which has no target
+     * employee: an OFFICE / HO / SELF grant, and the inert REGION scope, never authorise it.
+     */
+    public boolean hasPermissionAllJci(Authentication authentication, String permissionCode) {
+        Long employeeId = SecurityUtils.currentEmployeeId(authentication);
+        if (employeeId == null) {
+            return false;
+        }
+        return assignmentRepository.findActiveAssignmentsGrantingPermission(employeeId, permissionCode).stream()
+                .anyMatch(grant -> grant.getScopeType() == ScopeType.ALL_JCI);
+    }
+
     /** Does the caller hold an active role granting this permission, in a scope that covers targetEmployeeId? */
     public boolean hasPermissionInScope(Authentication authentication, String permissionCode, Long targetEmployeeId) {
         Long callerEmployeeId = SecurityUtils.currentEmployeeId(authentication);
@@ -90,6 +130,37 @@ public class RbacSecurity {
             }
         }
         return false;
+    }
+
+    /**
+     * Does the caller hold an active role granting this permission at HO or ALL_JCI scope?
+     * Post catalogue management is organisation-wide by nature; SELF, OFFICE, and the
+     * currently-inert REGION scope are not sufficient to access the sanctioned-seat inventory
+     * or its maker-checker workflow.  This is enforced here (read path) and at assignment time
+     * in UserRoleAssignmentService.assign (write path).
+     */
+    public boolean hasPostManagementPermission(Authentication authentication, String permissionCode) {
+        Long employeeId = SecurityUtils.currentEmployeeId(authentication);
+        if (employeeId == null) {
+            return false;
+        }
+        return !assignmentRepository
+                .findActiveAssignmentsGrantingPermissionAtOrgScope(employeeId, permissionCode)
+                .isEmpty();
+    }
+
+    /**
+     * Employee-facing code variant for diagnostics/search endpoints. The browser never needs to know
+     * a generated database id; the code is resolved server-side before applying the same scope rule.
+     */
+    public boolean hasPermissionInScopeByEmployeeCode(Authentication authentication, String permissionCode, String employeeCode) {
+        if (employeeCode == null || employeeCode.isBlank()) {
+            return false;
+        }
+        return employeeRepository.findByEmployeeCode(employeeCode.trim())
+                .map(Employee::getId)
+                .map(employeeId -> hasPermissionInScope(authentication, permissionCode, employeeId))
+                .orElse(false);
     }
 
     private boolean scopeCovers(UserRoleAssignment grant, Long callerEmployeeId, Long targetEmployeeId) {

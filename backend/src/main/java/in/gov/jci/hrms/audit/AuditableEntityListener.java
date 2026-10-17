@@ -11,7 +11,9 @@ import java.util.Map;
 
 /**
  * Registered via @EntityListeners on Employee/EmployeeDependent/
- * EmployeeNominee. JPA instantiates this class itself (it is not a Spring
+ * EmployeeNominee/CpfTransactionDispute/EmployeeSocialProfile/
+ * PersonalParticularsChangeRequest (and others - see any class implementing
+ * Auditable). JPA instantiates this class itself (it is not a Spring
  * bean), so it resolves AuditLogRecorder through AuditBeanAccessor rather
  * than constructor injection.
  *

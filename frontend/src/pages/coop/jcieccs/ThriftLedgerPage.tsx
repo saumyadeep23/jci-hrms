@@ -1,4 +1,8 @@
-import { PageHeader } from '../../../components/common/ui'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { apiClient } from '../../../api/client'
+import { ErrorState, LoadingState, PageHeader } from '../../../components/common/ui'
+import { describeApiError } from '../../../lib/apiError'
 
 /**
  * Route: /jcieccs/members/thrift-ledger. Per-member thrift transaction history
@@ -9,16 +13,15 @@ import { PageHeader } from '../../../components/common/ui'
  * (or similar) endpoint is added.
  */
 export function ThriftLedgerPage() {
+  const [memberId, setMemberId] = useState('')
+  const members = useQuery({ queryKey: ['jcieccs-members'], queryFn: async () => (await apiClient.get<any[]>('/jcieccs/members')).data })
+  const ledger = useQuery({ queryKey: ['jcieccs-thrift', memberId], queryFn: async () => (await apiClient.get<any[]>(`/jcieccs/members/${memberId}/thrift-ledger`)).data, enabled: !!memberId })
   return (
     <div>
       <PageHeader title="Thrift Fund Ledger" description="Monthly thrift subscription (₹500-₹5,000) contribution history per member" />
-      <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">
-        No backend endpoint exposes the thrift transaction ledger yet. The underlying data
-        (<code className="rounded bg-slate-200 px-1 py-0.5 text-xs">jcieccs_thrift_transaction</code>) is
-        posted correctly by payroll debit confirmation, but nothing serves it to the frontend yet -
-        add a read endpoint on <code className="rounded bg-slate-200 px-1 py-0.5 text-xs">JciEccsMemberController</code> (or a
-        new controller) to complete this page.
-      </div>
+      <select value={memberId} onChange={e => setMemberId(e.target.value)} className="mb-4 w-full max-w-xl rounded border border-slate-300 p-2 text-sm"><option value="">Select a member</option>{(members.data ?? []).map(m => <option key={m.id} value={m.id}>{m.membershipCode} — {m.memberName ?? m.employeeCode}</option>)}</select>
+      {ledger.isLoading && <LoadingState label="Loading thrift ledger..." />}{ledger.isError && <ErrorState message={describeApiError(ledger.error, 'Could not load thrift ledger.')} />}
+      {ledger.data && <div className="overflow-x-auto rounded border border-slate-200 bg-white"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-3">Date</th><th>Cycle</th><th>Type</th><th className="text-right">Amount</th><th className="text-right">Balance</th><th>Source</th><th>Remarks</th></tr></thead><tbody>{ledger.data.map(t => <tr key={t.id} className="border-t"><td className="p-3">{t.transactionDate}</td><td>{t.cycleCode}</td><td>{t.transactionType}</td><td className="text-right">₹{t.amount.toLocaleString('en-IN')}</td><td className="text-right">₹{t.balanceAfter.toLocaleString('en-IN')}</td><td>{t.source}</td><td>{t.remarks ?? '—'}</td></tr>)}{ledger.data.length===0&&<tr><td className="p-6 text-center text-slate-500" colSpan={7}>No thrift transactions are recorded for this member.</td></tr>}</tbody></table></div>}
     </div>
   )
 }

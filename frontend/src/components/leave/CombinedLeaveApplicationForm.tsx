@@ -4,6 +4,8 @@ import { isAxiosError } from 'axios'
 import { apiClient } from '../../api/client'
 import { DateField } from '../common/DateField'
 import { Card, ErrorState, PrimaryButton } from '../common/ui'
+import { OutstationDetailsFields } from './OutstationDetailsFields'
+import { outstationComplete, outstationPayload, type OutstationDetailsValue } from './outstationDetails'
 import type {
   CombinedLeaveApplicationRequest,
   CombinedLeaveApplicationResponse,
@@ -13,7 +15,6 @@ import type {
   Page,
 } from '../../types/api'
 
-type CombinedMode = 'contiguous' | 'same-day'
 type RhPlacement = 'prefix' | 'suffix'
 
 /**
@@ -44,26 +45,25 @@ function addDays(iso: string, days: number): string {
  * EL/HPL/CCL application, which the backend rejects and this form surfaces
  * as an inline alert.
  */
-export function CombinedLeaveApplicationForm({ employeeId, onSaved }: { employeeId: number; onSaved: () => void }) {
+export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void }) {
   const leaveTypesQuery = useQuery({
     queryKey: ['leave-types'],
     queryFn: async () => (await apiClient.get<Page<LeaveTypeResponse>>('/leave-types', { params: { size: 50 } })).data.content,
   })
-  const clType = leaveTypesQuery.data?.find((lt) => lt.code === 'CL')
+  const compatibleTypes = leaveTypesQuery.data?.filter((lt) => ['CL', 'SCL', 'SPECIAL_CL'].includes(lt.code)) ?? []
+  const [compatibleLeaveTypeId, setCompatibleLeaveTypeId] = useState('')
+  const clType = compatibleTypes.find((lt) => String(lt.id) === compatibleLeaveTypeId) ?? compatibleTypes[0]
   const rhType = leaveTypesQuery.data?.find((lt) => lt.code === 'RH')
 
-  const [mode, setMode] = useState<CombinedMode>('contiguous')
   const [placement, setPlacement] = useState<RhPlacement>('suffix')
   const [clStartDate, setClStartDate] = useState('')
   const [clEndDate, setClEndDate] = useState('')
-  const [sameDayDate, setSameDayDate] = useState('')
-  const [clSession, setClSession] = useState<LeaveSession>('FIRST_HALF')
   const [rhHolidayId, setRhHolidayId] = useState('')
   const [reason, setReason] = useState('')
+  const [outstation, setOutstation] = useState<OutstationDetailsValue>({ outstationIntent: false, departureAt: '', returnAt: '', address: '', contact: '' })
 
-  const rhDate =
-    mode === 'same-day' ? sameDayDate : placement === 'prefix' ? addDays(clStartDate, -1) : addDays(clEndDate, 1)
-  const rhSession: LeaveSession = mode === 'same-day' ? (clSession === 'FIRST_HALF' ? 'SECOND_HALF' : 'FIRST_HALF') : 'FULL_DAY'
+  const rhDate = placement === 'prefix' ? addDays(clStartDate, -1) : addDays(clEndDate, 1)
+  const rhSession: LeaveSession = 'FULL_DAY'
 
   const rhYear = rhDate ? Number(rhDate.slice(0, 4)) : new Date().getFullYear()
   const holidaysQuery = useQuery({
@@ -91,25 +91,25 @@ export function CombinedLeaveApplicationForm({ employeeId, onSaved }: { employee
   const combineMutation = useMutation({
     mutationFn: async () => {
       const payload: CombinedLeaveApplicationRequest = {
-        employeeId,
         clLeaveTypeId: clType!.id,
-        clStartDate: mode === 'same-day' ? sameDayDate : clStartDate,
-        clEndDate: mode === 'same-day' ? sameDayDate : clEndDate,
-        clSession: mode === 'same-day' ? clSession : 'FULL_DAY',
+        clStartDate,
+        clEndDate,
+        clSession: 'FULL_DAY',
         rhLeaveTypeId: rhType!.id,
         rhDate,
         rhSession,
         rhHolidayId: Number(rhHolidayId),
         reason,
+        ...outstationPayload(outstation),
       }
       return (await apiClient.post<CombinedLeaveApplicationResponse>('/leave-applications/combined', payload)).data
     },
     onSuccess: () => {
       setClStartDate('')
       setClEndDate('')
-      setSameDayDate('')
       setRhHolidayId('')
       setReason('')
+      setOutstation({ outstationIntent: false, departureAt: '', returnAt: '', address: '', contact: '' })
       onSaved()
     },
   })
@@ -118,7 +118,8 @@ export function CombinedLeaveApplicationForm({ employeeId, onSaved }: { employee
     Boolean(clType && rhType) &&
     Boolean(rhHolidayId) &&
     reason.trim().length > 0 &&
-    (mode === 'same-day' ? Boolean(sameDayDate) : Boolean(clStartDate) && Boolean(clEndDate)) &&
+    Boolean(clStartDate) && Boolean(clEndDate) &&
+    outstationComplete(outstation) &&
     !combineMutation.isPending
 
   const is422 =
@@ -128,21 +129,6 @@ export function CombinedLeaveApplicationForm({ employeeId, onSaved }: { employee
     <Card>
       <h2 className="mb-3 text-sm font-semibold text-slate-700">Combined CL + RH Application</h2>
 
-      <div className="mb-3 flex gap-2">
-        {(['contiguous', 'same-day'] as CombinedMode[]).map((m) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => setMode(m)}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-              mode === m ? 'bg-brand-forest text-white' : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            {m === 'contiguous' ? 'Contiguous Days (Prefix/Suffix)' : 'Same-Day Split Session'}
-          </button>
-        ))}
-      </div>
-
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -150,8 +136,13 @@ export function CombinedLeaveApplicationForm({ employeeId, onSaved }: { employee
           combineMutation.mutate()
         }}
       >
-        {mode === 'contiguous' ? (
-          <>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-600">Leave combined with RH</label>
+          <select value={clType ? String(clType.id) : ''} onChange={(event) => setCompatibleLeaveTypeId(event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+            {compatibleTypes.map((type) => <option key={type.id} value={type.id}>{type.name} ({type.code})</option>)}
+          </select>
+        </div>
+        <>
             <div className="flex gap-2">
               {(['prefix', 'suffix'] as RhPlacement[]).map((p) => (
                 <button
@@ -172,32 +163,6 @@ export function CombinedLeaveApplicationForm({ employeeId, onSaved }: { employee
             </div>
             {rhDate && <p className="text-xs text-slate-500">RH will be applied for {rhDate} ({placement === 'prefix' ? 'day before CL' : 'day after CL'}).</p>}
           </>
-        ) : (
-          <>
-            <DateField label="Date" required value={sameDayDate} onChange={setSameDayDate} />
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div className="rounded-md border border-slate-200 p-2 text-center">
-                <p className="text-xs text-slate-400">Session 1</p>
-                <div className="mt-1 flex justify-center gap-1">
-                  {(['FIRST_HALF', 'SECOND_HALF'] as LeaveSession[]).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setClSession(s)}
-                      className={`rounded-full px-2 py-0.5 text-xs ${clSession === s ? 'bg-brand-forest text-white' : 'bg-slate-100 text-slate-600'}`}
-                    >
-                      {s === 'FIRST_HALF' ? '1st Half CL' : '2nd Half CL'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="rounded-md border border-slate-200 p-2 text-center">
-                <p className="text-xs text-slate-400">Session 2 (RH, opposite half)</p>
-                <p className="mt-1.5 text-xs font-medium text-slate-700">{rhSession === 'FIRST_HALF' ? '1st Half RH' : '2nd Half RH'}</p>
-              </div>
-            </div>
-          </>
-        )}
 
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-600">Restricted Holiday Being Observed</label>
@@ -229,6 +194,8 @@ export function CombinedLeaveApplicationForm({ employeeId, onSaved }: { employee
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
         </div>
+
+        <OutstationDetailsFields value={outstation} onChange={setOutstation} />
 
         <PrimaryButton type="submit" disabled={!canSubmit} className="w-full justify-center">
           Submit Combined Application

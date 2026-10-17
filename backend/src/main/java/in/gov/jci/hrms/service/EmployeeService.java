@@ -1,7 +1,9 @@
 package in.gov.jci.hrms.service;
 
+import in.gov.jci.hrms.dto.ContactSelfUpdateRequest;
 import in.gov.jci.hrms.dto.EmployeeRequest;
 import in.gov.jci.hrms.dto.EmployeeResponse;
+import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.entity.Department;
 import in.gov.jci.hrms.entity.DepartmentalPurchaseCentre;
 import in.gov.jci.hrms.entity.Designation;
@@ -10,9 +12,11 @@ import in.gov.jci.hrms.entity.EmployeeEmploymentCategory;
 import in.gov.jci.hrms.entity.EmployeeStatus;
 import in.gov.jci.hrms.entity.EmployeeSuperannuationDetails;
 import in.gov.jci.hrms.entity.EmploymentCategory;
+import in.gov.jci.hrms.entity.LanguageMaster;
 import in.gov.jci.hrms.entity.PostIncumbency;
 import in.gov.jci.hrms.entity.PostMaster;
 import in.gov.jci.hrms.entity.RegionalOffice;
+import in.gov.jci.hrms.entity.ReligionMaster;
 import in.gov.jci.hrms.entity.VacancyStatus;
 import in.gov.jci.hrms.dto.PostIncumbencyRequest;
 import in.gov.jci.hrms.entity.AssignmentType;
@@ -26,9 +30,11 @@ import in.gov.jci.hrms.repository.EmployeeEmploymentCategoryRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.EmployeeSpecification;
 import in.gov.jci.hrms.repository.EmployeeSuperannuationDetailsRepository;
+import in.gov.jci.hrms.repository.LanguageMasterRepository;
 import in.gov.jci.hrms.repository.PostIncumbencyRepository;
 import in.gov.jci.hrms.repository.PostMasterRepository;
 import in.gov.jci.hrms.repository.RegionalOfficeRepository;
+import in.gov.jci.hrms.repository.ReligionMasterRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -59,6 +65,35 @@ public class EmployeeService {
     private final PostMasterRepository postMasterRepository;
     private final PostIncumbencyRepository postIncumbencyRepository;
     private final PostIncumbencyService postIncumbencyService;
+    /** PIMS -> ALMS: announces a persisted Employee Code / a corrected Date of Joining without knowing anything about Leave (optional: absent in plain unit tests). */
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEventPublisher(org.springframework.context.ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
+
+    /**
+     * PIMS Personal Particulars enhancement (V126) - setter-injected (same
+     * pattern as eventPublisher above) rather than added to the constructor,
+     * so the existing EmployeeServiceTest manual-construction call site
+     * doesn't need touching. Real Spring wiring always supplies both; only
+     * absent in that one unit test, which never supplies a religionId/
+     * motherLanguageId, so resolveReligion/resolveMotherLanguage never
+     * actually dereference a null repository there.
+     */
+    private ReligionMasterRepository religionMasterRepository;
+    private LanguageMasterRepository languageMasterRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setReligionMasterRepository(ReligionMasterRepository religionMasterRepository) {
+        this.religionMasterRepository = religionMasterRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLanguageMasterRepository(LanguageMasterRepository languageMasterRepository) {
+        this.languageMasterRepository = languageMasterRepository;
+    }
 
     public EmployeeService(EmployeeRepository employeeRepository,
                             DepartmentRepository departmentRepository,
@@ -99,11 +134,12 @@ public class EmployeeService {
     /** Used by EmployeeOnboardingService, which allocates the code once up front at draft-start time. */
     @Transactional
     public EmployeeResponse create(EmployeeRequest request, String employeeCode) {
+        PersonNameRules.assertValidForCreate(request.firstName(), request.middleName(), request.lastName());
         String cpfAcNo = request.cpfAcNo() == null || request.cpfAcNo().isBlank()
                 ? cpfAcNoGeneratorService.generateNext()
                 : request.cpfAcNo().trim();
         Employee employee = new Employee(
-                employeeCode, request.salutation(), request.firstName(), request.lastName(), request.gender(),
+                employeeCode, request.salutation(), PersonNameRules.normalise(request.firstName()), PersonNameRules.normalise(request.lastName()), request.gender(),
                 request.dateOfBirth(), request.maritalStatus(), request.panNumber(), cpfAcNo, request.personalEmail(),
                 request.phone(), request.dateOfJoining(),
                 resolveDepartment(request.departmentId()), resolveDesignation(request.designationId())
@@ -111,6 +147,10 @@ public class EmployeeService {
         applyOptionalFields(employee, request);
         Employee saved = save(employee);
         syncPostAssignment(saved, request.postId());
+        // Successful onboarding -> Employee Code persisted: the activation signal for ALMS. Same transaction (outbox), initialization runs after commit.
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new LeaveInitializationEvents.EmployeeCodeGenerated(saved.getId(), saved.getEmployeeCode()));
+        }
 
         return EmployeeResponse.from(saved, null, null, resolveCurrentPost(saved.getId()));
     }
@@ -137,16 +177,23 @@ public class EmployeeService {
         List<Long> employeeIds = employees.getContent().stream().map(Employee::getId).toList();
         Map<Long, EmploymentCategory> categoryByEmployeeId = employmentCategoryRepository.findByEmployeeIdIn(employeeIds).stream()
                 .collect(Collectors.toMap(cat -> cat.getEmployee().getId(), EmployeeEmploymentCategory::getEmploymentCategory));
-        return employees.map(employee -> EmployeeResponse.from(employee, categoryByEmployeeId.get(employee.getId()), null));
+        // includeRestrictedParticulars=false: Religion/derived minority classification/Height/Service Book
+        // Number/Mother Language/Personal Mark of Identification must not appear on the broad Employee
+        // Directory listing (Spec Section 21-22/43), regardless of what's actually recorded for a row.
+        return employees.map(employee -> EmployeeResponse.from(employee, categoryByEmployeeId.get(employee.getId()), null, null, false));
     }
 
     @Transactional
     public EmployeeResponse update(Long id, EmployeeRequest request) {
         Employee employee = findEmployeeOrThrow(id);
+        rejectWorkflowControlledMutation(employee, request);
+        // Only the name parts the user changed are held to the letters-only rule, so a legacy name never blocks an unrelated edit.
+        PersonNameRules.assertValidForUpdate(request.firstName(), request.middleName(), request.lastName(),
+                employee.getFirstName(), employee.getMiddleName(), employee.getLastName());
 
         employee.setSalutation(request.salutation());
-        employee.setFirstName(request.firstName());
-        employee.setLastName(request.lastName());
+        employee.setFirstName(PersonNameRules.normalise(request.firstName()));
+        employee.setLastName(PersonNameRules.normalise(request.lastName()));
         employee.setGender(request.gender());
         employee.setDateOfBirth(request.dateOfBirth());
         employee.setMaritalStatus(request.maritalStatus());
@@ -156,13 +203,60 @@ public class EmployeeService {
         }
         employee.setPersonalEmail(request.personalEmail());
         employee.setPhone(request.phone());
+        java.time.LocalDate previousDoj = employee.getDateOfJoining();
         employee.setDateOfJoining(request.dateOfJoining());
+        if (eventPublisher != null && previousDoj != null && !previousDoj.equals(request.dateOfJoining())) {
+            eventPublisher.publishEvent(new LeaveInitializationEvents.DateOfJoiningChanged(employee.getId(), previousDoj, request.dateOfJoining()));
+        }
         employee.setDepartment(resolveDepartment(request.departmentId()));
         employee.setDesignation(resolveDesignation(request.designationId()));
         applyOptionalFields(employee, request);
         Employee saved = save(employee);
-        syncPostAssignment(saved, request.postId());
 
+        return EmployeeResponse.from(saved, null, null, resolveCurrentPost(saved.getId()));
+    }
+
+    /**
+     * PIMS Personal Particulars Phase 2 continuation - the ONLY two methods that mutate
+     * Employee.religion/motherLanguage on behalf of an approved PersonalParticularsChangeRequest
+     * (RELIGION/MOTHER_LANGUAGE particular types). Deliberately narrow (one FK each) rather than
+     * routing through the general update() - a change-request approval must only ever apply the
+     * one field it was raised for, never any other field a stale EmployeeRequest payload might
+     * carry. National Minority Classification is never set here - it has no setter and no column;
+     * Employee.deriveNationalMinorityClassification() recomputes it from religion on every read.
+     */
+    @Transactional
+    public EmployeeResponse applyReligionChange(Long employeeId, Long religionId) {
+        Employee employee = findEmployeeOrThrow(employeeId);
+        employee.setReligion(resolveReligion(religionId));
+        Employee saved = save(employee);
+        return EmployeeResponse.from(saved, null, null, resolveCurrentPost(saved.getId()));
+    }
+
+    @Transactional
+    public EmployeeResponse applyMotherLanguageChange(Long employeeId, Long motherLanguageId) {
+        Employee employee = findEmployeeOrThrow(employeeId);
+        employee.setMotherLanguage(resolveMotherLanguage(motherLanguageId));
+        Employee saved = save(employee);
+        return EmployeeResponse.from(saved, null, null, resolveCurrentPost(saved.getId()));
+    }
+
+    /**
+     * PIMS Phase 2B-2 (Spec Section 4, DIRECT_SELF_UPDATE) - the only two
+     * Employee fields an employee can write for themselves without going
+     * through a change-request or HR at all: personalEmail and phone
+     * (personal mobile). Deliberately narrow, like applyReligionChange/
+     * applyMotherLanguageChange above - never routes through the general
+     * update()/applyOptionalFields(), so a caller here can never touch
+     * officialEmail/officialMobile (assigned/institutional identifiers,
+     * still HR-only) or any other field.
+     */
+    @Transactional
+    public EmployeeResponse updateOwnContact(Long employeeId, ContactSelfUpdateRequest request) {
+        Employee employee = findEmployeeOrThrow(employeeId);
+        employee.setPersonalEmail(request.personalEmail());
+        employee.setPhone(request.phone());
+        Employee saved = save(employee);
         return EmployeeResponse.from(saved, null, null, resolveCurrentPost(saved.getId()));
     }
 
@@ -237,10 +331,10 @@ public class EmployeeService {
     }
 
     private void applyOptionalFields(Employee employee, EmployeeRequest request) {
-        employee.setMiddleName(request.middleName());
+        employee.setMiddleName(PersonNameRules.normalise(request.middleName()));
         employee.setBloodGroup(request.bloodGroup());
         employee.setNationality(request.nationality());
-        employee.setMotherTongue(request.motherTongue());
+        // motherTongue is a legacy reconciliation value. Forward writes use only motherLanguage.
         employee.setAadhaarRefNumber(maskAadhaar(request.aadhaarNumber()));
         employee.setOfficialEmail(request.officialEmail());
         employee.setOfficialMobile(request.officialMobile());
@@ -261,6 +355,50 @@ public class EmployeeService {
         employee.setEpsHigherPensionEligible(epsEligible && Boolean.TRUE.equals(request.isEpsHigherPensionEligible()));
         employee.setPranNumber(request.pranNumber());
         employee.setUanNo(request.uanNo());
+
+        // PIMS Personal Particulars enhancement (V126).
+        employee.setReligion(resolveReligion(request.religionId()));
+        employee.setHeightFeet(request.heightFeet());
+        employee.setHeightInches(request.heightInches());
+        employee.setServiceBookNumber(request.serviceBookNumber());
+        employee.setMotherLanguage(resolveMotherLanguage(request.motherLanguageId()));
+        employee.setPersonalMarkOfIdentification(normalizeToNull(request.personalMarkOfIdentification()));
+    }
+
+    private void rejectWorkflowControlledMutation(Employee employee, EmployeeRequest request) {
+        boolean changed = !Objects.equals(employee.getDepartment().getId(), request.departmentId())
+                || !Objects.equals(employee.getDesignation().getId(), request.designationId())
+                || !Objects.equals(employee.getDateOfJoining(), request.dateOfJoining())
+                || employee.getStatus() != request.status()
+                || !Objects.equals(employee.getRegionalOffice() == null ? null : employee.getRegionalOffice().getId(), request.roId())
+                || !Objects.equals(employee.getDepartmentalPurchaseCentre() == null ? null : employee.getDepartmentalPurchaseCentre().getId(), request.dpcId())
+                || request.postId() != null;
+        if (changed) throw new BusinessRuleViolationException("Employment, posting, office, status and date-of-joining changes require their dedicated workflow.");
+    }
+
+    /** Blank -> null (Spec Section 21) - never persists "N/A"/"None" merely to avoid NULL. */
+    private String normalizeToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private ReligionMaster resolveReligion(Long id) {
+        if (id == null) {
+            return null;
+        }
+        return religionMasterRepository.findById(id)
+                .orElseThrow(() -> new MasterDataNotFoundException("Religion", id));
+    }
+
+    private LanguageMaster resolveMotherLanguage(Long id) {
+        if (id == null) {
+            return null;
+        }
+        return languageMasterRepository.findById(id)
+                .orElseThrow(() -> new MasterDataNotFoundException("Mother Language", id));
     }
 
     private Department resolveDepartment(Long id) {
@@ -300,7 +438,8 @@ public class EmployeeService {
             return employeeRepository.saveAndFlush(employee);
         } catch (DataIntegrityViolationException ex) {
             throw new DuplicateEmployeeException(
-                    "Employee code, PAN, or personal email already in use: " + employee.getEmployeeCode() + " / " + employee.getPanNumber());
+                    "Employee code, PAN, personal email, or Service Book Number already in use: "
+                            + employee.getEmployeeCode() + " / " + employee.getPanNumber() + " / " + employee.getServiceBookNumber());
         }
     }
 }

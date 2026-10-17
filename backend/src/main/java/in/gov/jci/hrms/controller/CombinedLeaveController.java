@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.Authentication;
+import in.gov.jci.hrms.security.SecurityUtils;
 
 /**
  * PIMS ALMS Phase 2, Section 3 - creates a linked CL+RH pair. A separate
@@ -21,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/leave-applications/combined")
-@PreAuthorize("hasAnyRole('EMPLOYEE', 'HR_ADMIN')")
+@PreAuthorize("@rbac.hasPermission(authentication, 'LEAVE_SELF_APPLY') or hasRole('HR_ADMIN')")
 public class CombinedLeaveController {
 
     private final CombinedLeaveApplicationService combinedLeaveApplicationService;
@@ -31,7 +33,9 @@ public class CombinedLeaveController {
     }
 
     @PostMapping
-    public ResponseEntity<CombinedLeaveApplicationResponse> create(@Valid @RequestBody CombinedLeaveApplicationRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(combinedLeaveApplicationService.create(request));
+    public ResponseEntity<CombinedLeaveApplicationResponse> create(@Valid @RequestBody CombinedLeaveApplicationRequest request,
+            Authentication authentication) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(combinedLeaveApplicationService.create(request,
+                SecurityUtils.currentEmployeeId(authentication)));
     }
 }

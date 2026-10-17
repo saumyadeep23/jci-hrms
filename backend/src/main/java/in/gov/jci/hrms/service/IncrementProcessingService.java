@@ -10,11 +10,13 @@ import in.gov.jci.hrms.entity.EmployeeEmploymentCategory;
 import in.gov.jci.hrms.entity.EmployeeServiceBook;
 import in.gov.jci.hrms.entity.FixationReason;
 import in.gov.jci.hrms.entity.GradeScaleMaster;
+import in.gov.jci.hrms.entity.IncrementCycle;
 import in.gov.jci.hrms.entity.RegularPayFixation;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.repository.EmployeeEmploymentCategoryRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.EmployeeServiceBookRepository;
+import in.gov.jci.hrms.repository.GradeScaleMasterRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -26,7 +28,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * GET /api/v1/increments/due-list, POST /api/v1/increments/process-batch -
@@ -91,16 +92,22 @@ public class IncrementProcessingService implements PimsReportExportSource {
     private final EmployeeEmploymentCategoryRepository employmentCategoryRepository;
     private final EmployeeServiceBookRepository serviceBookRepository;
     private final RegularPayFixationRepository regularPayFixationRepository;
+    private final GradeScaleMasterRepository gradeScaleMasterRepository;
+    private final IncrementBatchRunLogService batchRunLogService;
 
     public IncrementProcessingService(JdbcTemplate jdbcTemplate, EmployeeRepository employeeRepository,
                                        EmployeeEmploymentCategoryRepository employmentCategoryRepository,
                                        EmployeeServiceBookRepository serviceBookRepository,
-                                       RegularPayFixationRepository regularPayFixationRepository) {
+                                       RegularPayFixationRepository regularPayFixationRepository,
+                                       GradeScaleMasterRepository gradeScaleMasterRepository,
+                                       IncrementBatchRunLogService batchRunLogService) {
         this.jdbcTemplate = jdbcTemplate;
         this.employeeRepository = employeeRepository;
         this.employmentCategoryRepository = employmentCategoryRepository;
         this.serviceBookRepository = serviceBookRepository;
         this.regularPayFixationRepository = regularPayFixationRepository;
+        this.gradeScaleMasterRepository = gradeScaleMasterRepository;
+        this.batchRunLogService = batchRunLogService;
     }
 
     public List<IncrementDueEntry> dueList(PimsReportFilter filter) {
@@ -139,6 +146,8 @@ public class IncrementProcessingService implements PimsReportExportSource {
     /** POST /api/v1/increments/process-batch - recomputes each increment server-side; never trusts a client-supplied amount. */
     @Transactional
     public IncrementBatchProcessResponse processBatch(IncrementBatchProcessRequest request) {
+        Long runId = batchRunLogService.start(request);
+        try {
         Map<Long, IncrementDueEntry> dueByEmployeeId = dueList(PimsReportFilter.empty()).stream()
                 .collect(java.util.stream.Collectors.toMap(IncrementDueEntry::employeeId, e -> e));
 
@@ -161,20 +170,26 @@ public class IncrementProcessingService implements PimsReportExportSource {
                     .orElseThrow(() -> new MasterDataNotFoundException("Employment Category", employeeId));
             category.setRegularBasicPay(due.newBasicPay());
 
-            // Supersede the current regular_pay_fixations row (same scale - an increment doesn't
-            // change grade, unlike a promotion) and insert a new one, mirroring
-            // MovementOrderService.applyPromotionPayFixation's exact pattern. An employee somehow
-            // missing a current fixation row (no scale_code to satisfy the FK) just keeps the
-            // legacy employee_employment_categories-only update above.
-            Optional<RegularPayFixation> currentFixation = regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(employeeId);
-            currentFixation.ifPresent(previous -> {
-                GradeScaleMaster scale = previous.getGradeScale();
-                previous.setCurrent(false);
-                previous.setEffectiveTo(request.orderDate().minusDays(1));
+            // Close through the repository's bulk UPDATE before saving the new current row. JPA
+            // flushes INSERTs ahead of normal entity UPDATEs, which otherwise briefly creates two
+            // is_current=true rows and violates idx_uq_current_regular_fixation.
+            regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(employeeId).ifPresent(previous -> {
+                // Read the scale CODE (a plain value) here, not the lazy gradeScale association itself -
+                // closeCurrentFixation's clearAutomatically=true clears the persistence context right
+                // after this, which leaves a carried-over lazy proxy (mapped via the non-PK scale_code
+                // column) unable to resolve its FK value, silently inserting scale_code=NULL below.
+                // Re-fetch a fresh, context-bound GradeScaleMaster from the code once the clear has
+                // happened instead (mirrors MovementOrderService.applyPromotionPayFixation, which never
+                // carries the old fixation's own association across this same bulk UPDATE).
+                String scaleCode = previous.getGradeScale().getScaleCode();
+                IncrementCycle incrementCycle = previous.getIncrementCycle();
+                regularPayFixationRepository.closeCurrentFixation(employeeId, request.orderDate().minusDays(1));
 
+                GradeScaleMaster scale = gradeScaleMasterRepository.findByScaleCode(scaleCode)
+                        .orElseThrow(() -> new MasterDataNotFoundException("Grade Scale", scaleCode));
                 RegularPayFixation newFixation = new RegularPayFixation(employee, scale, due.newBasicPay(), request.orderDate());
                 newFixation.setFixationReason(FixationReason.ANNUAL_INCREMENT);
-                newFixation.setIncrementCycle(previous.getIncrementCycle());
+                newFixation.setIncrementCycle(incrementCycle);
                 newFixation.setOrderRefNo(request.orderNumber());
                 regularPayFixationRepository.save(newFixation);
             });
@@ -191,7 +206,13 @@ public class IncrementProcessingService implements PimsReportExportSource {
             processed++;
         }
 
-        return new IncrementBatchProcessResponse(processed, skippedReasons.size(), skippedReasons);
+        IncrementBatchProcessResponse response = new IncrementBatchProcessResponse(processed, skippedReasons.size(), skippedReasons);
+        batchRunLogService.complete(runId, processed, skippedReasons.size());
+        return response;
+        } catch (RuntimeException exception) {
+            batchRunLogService.fail(runId, exception);
+            throw exception;
+        }
     }
 
     @Override

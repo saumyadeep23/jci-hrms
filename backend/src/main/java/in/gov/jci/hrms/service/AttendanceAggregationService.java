@@ -1,7 +1,11 @@
 package in.gov.jci.hrms.service;
 
 import in.gov.jci.hrms.dto.DailyAttendanceDetailResponse;
+import in.gov.jci.hrms.entity.ApprovalStatus;
 import in.gov.jci.hrms.entity.AttendanceDetailStatus;
+import in.gov.jci.hrms.entity.AttendanceRegularizationApplication;
+import in.gov.jci.hrms.entity.ReviewStatus;
+import in.gov.jci.hrms.repository.AttendanceRegularizationApplicationRepository;
 import in.gov.jci.hrms.entity.AttendanceStatus;
 import in.gov.jci.hrms.entity.DailyAttendance;
 import in.gov.jci.hrms.entity.DepartmentalPurchaseCentre;
@@ -80,6 +84,12 @@ public class AttendanceAggregationService {
     private static final LocalTime FIRST_HALF_PUNCH_WINDOW_START = LocalTime.of(14, 0);
     private static final LocalTime FIRST_HALF_PUNCH_WINDOW_END = LocalTime.of(14, 30);
 
+    /** Statuses decided by leave / tour / calendar / no evidence - late & early minutes do not apply to them. */
+    private static final Set<AttendanceDetailStatus> NON_PUNCH_STATUSES =
+            Set.of(AttendanceDetailStatus.ON_LEAVE, AttendanceDetailStatus.ON_TOUR, AttendanceDetailStatus.HOLIDAY, AttendanceDetailStatus.WEEKOFF, AttendanceDetailStatus.ABSENT);
+    /** A PENDING regularization only blocks a day that regularization can actually change. */
+    private static final Set<AttendanceDetailStatus> REGULARIZABLE_FOR_PENDING = Set.of(AttendanceDetailStatus.REQUIRES_REGULARIZATION, AttendanceDetailStatus.UNAUTHORIZED_LATE,
+            AttendanceDetailStatus.ABSENT, AttendanceDetailStatus.HALF_DAY_ABSENT, AttendanceDetailStatus.MISSED_PUNCH);
     private static final Set<AttendanceDetailStatus> CONCESSION_STATUSES =
             Set.of(AttendanceDetailStatus.REQUIRES_REGULARIZATION, AttendanceDetailStatus.UNAUTHORIZED_LATE);
     /** Days whose consequence is a leave-ledger debit, not extra loss-of-pay - see AttendanceLeaveDeductionService. */
@@ -98,6 +108,10 @@ public class AttendanceAggregationService {
     private final TourRequestRepository tourRequestRepository;
     private final AttendanceLeaveDeductionService attendanceLeaveDeductionService;
     private final ShiftResolutionService shiftResolutionService;
+    private final AttendanceRegularizationApplicationRepository regularizationRepository;
+    private final LatePenaltyReversalService latePenaltyReversalService;
+    private final AttendanceCorrectionService correctionService;
+    private final AttendanceDayLock dayLock;
     private final Clock clock;
 
     @Autowired
@@ -108,10 +122,14 @@ public class AttendanceAggregationService {
                                          EmployeeRepository employeeRepository,
                                          TourRequestRepository tourRequestRepository,
                                          AttendanceLeaveDeductionService attendanceLeaveDeductionService,
-                                         ShiftResolutionService shiftResolutionService) {
+                                         ShiftResolutionService shiftResolutionService,
+                                         AttendanceRegularizationApplicationRepository regularizationRepository,
+                                         LatePenaltyReversalService latePenaltyReversalService,
+                                         AttendanceCorrectionService correctionService,
+                                         AttendanceDayLock dayLock) {
         this(dailyAttendanceRepository, leaveApplicationRepository, holidayRepository, mobilePunchRepository,
                 employeeRepository, tourRequestRepository, attendanceLeaveDeductionService, shiftResolutionService,
-                Clock.system(DISPLAY_ZONE));
+                regularizationRepository, latePenaltyReversalService, correctionService, dayLock, Clock.system(DISPLAY_ZONE));
     }
 
     /** Package-visible so tests can pin "today" - the today-is-still-open check is otherwise genuinely wall-clock-dependent. */
@@ -123,6 +141,10 @@ public class AttendanceAggregationService {
                                   TourRequestRepository tourRequestRepository,
                                   AttendanceLeaveDeductionService attendanceLeaveDeductionService,
                                   ShiftResolutionService shiftResolutionService,
+                                  AttendanceRegularizationApplicationRepository regularizationRepository,
+                                  LatePenaltyReversalService latePenaltyReversalService,
+                                  AttendanceCorrectionService correctionService,
+                                  AttendanceDayLock dayLock,
                                   Clock clock) {
         this.dailyAttendanceRepository = dailyAttendanceRepository;
         this.leaveApplicationRepository = leaveApplicationRepository;
@@ -132,6 +154,10 @@ public class AttendanceAggregationService {
         this.tourRequestRepository = tourRequestRepository;
         this.attendanceLeaveDeductionService = attendanceLeaveDeductionService;
         this.shiftResolutionService = shiftResolutionService;
+        this.regularizationRepository = regularizationRepository;
+        this.latePenaltyReversalService = latePenaltyReversalService;
+        this.correctionService = correctionService;
+        this.dayLock = dayLock;
         this.clock = clock;
     }
 
@@ -168,7 +194,7 @@ public class AttendanceAggregationService {
         Employee employee = resolveEmployee(employeeId);
         List<DailyAttendanceDetailResponse> results = new ArrayList<>();
         for (LocalDate date = yearMonth.atDay(1); !date.isAfter(lastDayToEvaluate); date = date.plusDays(1)) {
-            evaluateAndPersist(employee, date, today).ifPresent(results::add);
+            evaluateAndPersist(employee, date, today, "MONTH_EVALUATION").ifPresent(results::add);
         }
         return results;
     }
@@ -196,24 +222,40 @@ public class AttendanceAggregationService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public DailyAttendanceDetailResponse evaluateDay(Long employeeId, LocalDate date) {
+        return evaluateDay(employeeId, date, "RECOMPUTE");
+    }
+
+    /**
+     * {@code reason} names what triggered the recomputation (LATE_PUNCH, REGULARIZATION, LEAVE_CANCELLED, CONDONATION, ...). If the date lies in an already FINALISED payroll
+     * period and the day's amounts now differ from the frozen snapshot, the reason is recorded on the single canonical correction requirement (see AttendanceCorrectionService);
+     * the snapshot itself is never modified.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public DailyAttendanceDetailResponse evaluateDay(Long employeeId, LocalDate date, String reason) {
         LocalDate today = LocalDate.now(clock);
         if (date.isAfter(today)) {
             throw new BusinessRuleViolationException("Cannot evaluate a future date: " + date);
         }
         Employee employee = resolveEmployee(employeeId);
-        return evaluateAndPersist(employee, date, today)
+        return evaluateAndPersist(employee, date, today, reason)
                 .orElseThrow(() -> new BusinessRuleViolationException(
                         "Cannot evaluate " + date + " yet - no punches recorded for today"));
     }
 
-    private Optional<DailyAttendanceDetailResponse> evaluateAndPersist(Employee employee, LocalDate date, LocalDate today) {
-        PipelineResult result = evaluatePipelineOrNull(employee, date, today);
+    private Optional<DailyAttendanceDetailResponse> evaluateAndPersist(Employee employee, LocalDate date, LocalDate today, String reason) {
+        dayLock.lock(employee.getId(), date);   // serialise this employee-day: every evaluation sees ALL committed evidence and never races the row creation
+        List<AttendanceRegularizationApplication> regularizations = regularizationRepository.findByEmployeeIdAndAttendanceDate(employee.getId(), date);
+        PipelineResult result = evaluatePipelineOrNull(employee, date, today, regularizations);
         if (result == null) {
             return Optional.empty();
         }
 
-        DailyAttendance record = dailyAttendanceRepository.findByEmployeeIdAndAttendanceDate(employee.getId(), date)
-                .orElseGet(() -> new DailyAttendance(employee, date, AttendanceStatus.ABSENT));
+        Optional<DailyAttendance> existing = dailyAttendanceRepository.findByEmployeeIdAndAttendanceDate(employee.getId(), date);
+        boolean isNew = existing.isEmpty();
+        DailyAttendance record = existing.orElseGet(() -> new DailyAttendance(employee, date, AttendanceStatus.ABSENT));
+        AttendanceDetailStatus previous = record.getDetailStatus();
+        Instant previousIn = record.getInTime();
+        Instant previousOut = record.getOutTime();
         record.applyDetail(result.detailStatus(), result.remarks(), result.leaveApplication(), result.tourRequest());
         record.setInTime(result.inTime());
         record.setOutTime(result.outTime());
@@ -223,19 +265,94 @@ public class AttendanceAggregationService {
         if (AUTO_DEBIT_TRIGGER_STATUSES.contains(saved.getDetailStatus())) {
             attendanceLeaveDeductionService.debitForUnauthorizedAttendance(employee, saved);
         }
+
+        boolean changed = stampResult(saved, employee, date, result, regularizations);
+        boolean evidenceChanged = previous != saved.getDetailStatus() || !java.util.Objects.equals(previousIn, saved.getInTime()) || !java.util.Objects.equals(previousOut, saved.getOutTime());
+        if (!isNew && (changed || evidenceChanged)) {
+            saved.bumpRevision();
+        }
+        saved = dailyAttendanceRepository.saveAndFlush(saved);
+        correctionService.onDailyResult(saved, reason);
         return Optional.of(DailyAttendanceDetailResponse.from(saved));
     }
 
-    private record PipelineResult(AttendanceDetailStatus detailStatus, String remarks, LeaveApplication leaveApplication,
-                                   TourRequest tourRequest, Instant inTime, Instant outTime, BigDecimal totalWorkingHours) {
+    /** Derives shift context, lateness/early departure, the source of the decision and the pay consequence of the day and stamps them on the row. Returns true when the result changed. */
+    private boolean stampResult(DailyAttendance saved, Employee employee, LocalDate date, PipelineResult result, List<AttendanceRegularizationApplication> regularizations) {
+        ShiftDetails shiftDetails = shiftResolutionService.resolveShiftForEmployee(employee.getId(), date);
+        ShiftMaster shift = shiftDetails == null ? null : shiftDetails.shift();
+        AttendanceDetailStatus status = saved.getDetailStatus();
+        boolean punchEvaluated = !NON_PUNCH_STATUSES.contains(status);
+
+        Instant scheduledStart = null;
+        Instant scheduledEnd = null;
+        Integer late = null;
+        Integer early = null;
+        String shiftCode = null;
+        if (shift != null) {
+            shiftCode = shift.getShiftCode();
+            PunchAttributionService.ShiftWindow window = PunchAttributionService.ShiftWindow.of(date, shift);
+            scheduledStart = window.start();
+            scheduledEnd = window.end();
+            if (punchEvaluated && result.inTime() != null) {
+                late = (int) Math.max(0, Duration.between(window.start(), result.inTime()).toMinutes());
+            }
+            if (punchEvaluated && result.outTime() != null) {
+                early = (int) Math.max(0, Duration.between(result.outTime(), window.end()).toMinutes());
+            }
+        }
+
+        boolean regularizationApproved = regularizations.stream().anyMatch(r -> r.getApprovalStatus() == ApprovalStatus.APPROVED);
+        boolean regularizationRejected = regularizations.stream().anyMatch(r -> r.getApprovalStatus() == ApprovalStatus.REJECTED)
+                && regularizations.stream().noneMatch(r -> r.getApprovalStatus() == ApprovalStatus.APPROVED);
+        boolean regularizationPending = regularizations.stream().anyMatch(r -> r.getApprovalStatus() == ApprovalStatus.PENDING);
+        String leavePay = saved.getLeaveApplication() == null ? null : payOf(saved.getLeaveApplication());
+        boolean lwpPenalty = AUTO_DEBIT_TRIGGER_STATUSES.contains(status) && latePenaltyReversalService.lwpPenaltyStands(saved.getId());
+        DailyConsequence consequence = DailyConsequence.resolve(status, leavePay, lwpPenalty, regularizationRejected);
+
+        String unresolved = result.conflict();
+        if (unresolved == null && regularizationPending && REGULARIZABLE_FOR_PENDING.contains(status)) {
+            unresolved = "REGULARIZATION_PENDING";
+        }
+        String source = regularizationApproved && status == AttendanceDetailStatus.PRESENT ? "REGULARIZATION"
+                : saved.getLeaveApplication() != null ? "LEAVE"
+                : saved.getTourRequest() != null ? "TOUR"
+                : status == AttendanceDetailStatus.HOLIDAY || status == AttendanceDetailStatus.WEEKOFF ? "CALENDAR"
+                : result.inTime() == null && result.outTime() == null ? "NONE" : "PUNCH";
+        Long roId = employee.getRegionalOffice() == null ? null : employee.getRegionalOffice().getId();
+        Long dpcId = employee.getDepartmentalPurchaseCentre() == null ? null : employee.getDepartmentalPurchaseCentre().getId();
+        return saved.applyResult(shiftCode, scheduledStart, scheduledEnd, late, early, roId, dpcId, source, consequence, unresolved);
     }
 
-    private PipelineResult evaluatePipelineOrNull(Employee employee, LocalDate date, LocalDate today) {
+    /** Leave OWNS the pay consequence of a sanctioned application; a legacy application without one takes the single documented default. */
+    private static String payOf(LeaveApplication application) {
+        String pay = application.getPayConsequence();
+        if (pay != null) {
+            return pay;
+        }
+        return DailyConsequence.legacyDefault(application.getLeaveType() == null ? null : application.getLeaveType().getCode());
+    }
+
+    private record PipelineResult(AttendanceDetailStatus detailStatus, String remarks, LeaveApplication leaveApplication,
+                                   TourRequest tourRequest, Instant inTime, Instant outTime, BigDecimal totalWorkingHours, String conflict) {
+
+        PipelineResult(AttendanceDetailStatus detailStatus, String remarks, LeaveApplication leaveApplication,
+                       TourRequest tourRequest, Instant inTime, Instant outTime, BigDecimal totalWorkingHours) {
+            this(detailStatus, remarks, leaveApplication, tourRequest, inTime, outTime, totalWorkingHours, null);
+        }
+
+        PipelineResult withConflict(String reason) {
+            return new PipelineResult(detailStatus, remarks, leaveApplication, tourRequest, inTime, outTime, totalWorkingHours, reason);
+        }
+    }
+
+    private PipelineResult evaluatePipelineOrNull(Employee employee, LocalDate date, LocalDate today, List<AttendanceRegularizationApplication> regularizations) {
         List<MobilePunch> punches = punchesForDate(employee.getId(), date);
+        // First-In / Last-Out over the SHIFT-ATTRIBUTED, non-rejected evidence: the earliest IN, and the latest OUT that comes AFTER it. An OUT that precedes every IN is an orphan
+        // (it never becomes the day's Last-Out) - the day is then a missed punch, not a guess.
         Optional<Instant> firstIn = punches.stream().filter(p -> p.getPunchType() == PunchType.IN)
                 .map(MobilePunch::getPunchTime).findFirst();
-        Optional<Instant> lastOut = punches.stream().filter(p -> p.getPunchType() == PunchType.OUT)
-                .map(MobilePunch::getPunchTime).reduce((first, second) -> second);
+        Optional<Instant> lastOut = firstIn.isEmpty() ? Optional.empty() : punches.stream().filter(p -> p.getPunchType() == PunchType.OUT)
+                .map(MobilePunch::getPunchTime).filter(t -> t.isAfter(firstIn.get())).reduce((first, second) -> second);
 
         // Resolved once per day: HO/RO 5-day week vs. DPC 6-day week, and
         // (via employee_shift_schedule) any explicit roster override - see
@@ -249,9 +366,18 @@ public class AttendanceAggregationService {
         // notion the way a working day's OUT punch does. Leave keeps
         // precedence over tour: an employee can't be simultaneously
         // sanctioned for leave and on tour for the same day.
-        Optional<PipelineResult> leaveResult = evaluateLeave(employee, date, firstIn, lastOut, shiftDetails.shift());
+        Optional<PipelineResult> leaveResult = evaluateLeave(employee, date, firstIn, lastOut, shiftDetails);
         if (leaveResult.isPresent()) {
             return leaveResult.get();
+        }
+
+        // A submitted leave request is a pending HR decision. It must be resolved before the
+        // payroll snapshot is frozen; until then the day is provisionally absent, never silently
+        // treated as sanctioned leave.
+        if (!leaveApplicationRepository.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                employee.getId(), LeaveApplicationStatus.PENDING_APPROVAL, date, date).isEmpty()) {
+            return new PipelineResult(AttendanceDetailStatus.ABSENT, "Leave application awaiting sanction", null, null,
+                    firstIn.orElse(null), lastOut.orElse(null), null).withConflict("LEAVE_PENDING_APPROVAL");
         }
 
         // Step 1b: approved tour/official duty - also resolved regardless of
@@ -262,11 +388,30 @@ public class AttendanceAggregationService {
             return tourResult.get();
         }
 
-        // Step 2: holiday / weekly-off, only when nothing was punched that day.
-        if (punches.isEmpty()) {
+        // Step 1c: an APPROVED regularization is the authoritative correction of the punch evidence - a later re-evaluation must never undo it.
+        Optional<AttendanceRegularizationApplication> approved = regularizations.stream().filter(r -> r.getApprovalStatus() == ApprovalStatus.APPROVED).findFirst();
+        if (approved.isPresent()) {
+            AttendanceRegularizationApplication r = approved.get();
+            long minutes = Duration.between(r.getCorrectedInTime(), r.getCorrectedOutTime()).toMinutes();
+            return new PipelineResult(AttendanceDetailStatus.PRESENT, "Regularized by HoD approval - corrected punches applied", null, null,
+                    r.getCorrectedInTime(), r.getCorrectedOutTime(), toHours(minutes));
+        }
+
+        // Step 2: calendar days. A weekly off or applicable gazetted holiday with no punch, or
+        // merely an incomplete punch, remains a non-working day and must not resolve to an
+        // absence or block payroll finalisation with an open exception - it stays the calendar
+        // result (WEEKOFF/HOLIDAY). A complete IN/OUT pair still falls through to Step 3 so
+        // approved work actually performed on such a day is recorded as attendance.
+        boolean incompletePunch = firstIn.isEmpty() || lastOut.isEmpty();
+        if (punches.isEmpty() || incompletePunch) {
             Optional<PipelineResult> calendarResult = evaluateCalendar(employee, date, shiftDetails);
             if (calendarResult.isPresent()) {
-                return calendarResult.get();
+                PipelineResult calendar = calendarResult.get();
+                if (punches.isEmpty()) {
+                    return calendar;
+                }
+                return new PipelineResult(calendar.detailStatus(), calendar.remarks() + " (incomplete punch ignored for attendance finalisation)",
+                        null, null, null, null, null);
             }
         }
 
@@ -284,17 +429,25 @@ public class AttendanceAggregationService {
             return new PipelineResult(AttendanceDetailStatus.IN_PROGRESS, "Punched in - day not yet closed out",
                     null, null, firstIn.get(), null, null);
         }
-        return evaluatePunches(employee, date, firstIn, lastOut, shiftDetails.shift());
+        return evaluatePunches(employee, date, firstIn, lastOut, shiftDetails.shift(), !punches.isEmpty());
     }
 
+    /**
+     * The counted evidence of one BUSINESS date: punches are looked up over a three-day window and kept when their stored, shift-attributed attendance_date is this date (a legacy
+     * punch without one falls back to its own IST calendar date). Rejected punches are evidence only and are never counted. An overnight shift's after-midnight OUT therefore
+     * belongs to the date the shift started.
+     */
     private List<MobilePunch> punchesForDate(Long employeeId, LocalDate date) {
-        Instant start = date.atStartOfDay(DISPLAY_ZONE).toInstant();
-        Instant end = date.plusDays(1).atStartOfDay(DISPLAY_ZONE).toInstant();
-        return mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(employeeId, start, end);
+        Instant start = date.minusDays(1).atStartOfDay(DISPLAY_ZONE).toInstant();
+        Instant end = date.plusDays(2).atStartOfDay(DISPLAY_ZONE).toInstant();
+        return mobilePunchRepository.findByEmployeeIdAndPunchTimeBetweenOrderByPunchTimeAsc(employeeId, start, end).stream()
+                .filter(p -> p.getReviewStatus() != ReviewStatus.REJECTED)
+                .filter(p -> (p.getAttendanceDate() != null ? p.getAttendanceDate() : p.getPunchTime().atZone(DISPLAY_ZONE).toLocalDate()).equals(date))
+                .toList();
     }
 
     private Optional<PipelineResult> evaluateLeave(Employee employee, LocalDate date, Optional<Instant> firstIn,
-                                                     Optional<Instant> lastOut, ShiftMaster shift) {
+                                                     Optional<Instant> lastOut, ShiftDetails shiftDetails) {
         List<LeaveApplication> applications = leaveApplicationRepository
                 .findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
                         employee.getId(), LeaveApplicationStatus.APPROVED, date, date);
@@ -302,11 +455,31 @@ public class AttendanceAggregationService {
             return Optional.empty();
         }
         LeaveApplication application = applications.get(0);
+        ShiftMaster shift = shiftDetails.shift();
 
         if (application.getLeaveSession() == LeaveSession.FULL_DAY) {
+            // Leave decides which days of its range it counts. A leave whose counted days are fewer than its calendar span excluded its non-working days (holiday / weekly off):
+            // such a day is not a leave day and falls through to the calendar - Attendance neither re-debits nor re-decides admissibility.
+            if (application.getTotalDays() != null && application.getStartDate() != null && application.getEndDate() != null
+                    && application.getTotalDays().compareTo(BigDecimal.valueOf(application.getEndDate().toEpochDay() - application.getStartDate().toEpochDay() + 1)) < 0
+                    && evaluateCalendar(employee, date, shiftDetails).isPresent()) {
+                return Optional.empty();
+            }
             String remarks = "Sanctioned " + application.getLeaveType().getName();
-            return Optional.of(new PipelineResult(AttendanceDetailStatus.ON_LEAVE, remarks, application, null,
-                    firstIn.orElse(null), lastOut.orElse(null), null));
+            PipelineResult leave = new PipelineResult(AttendanceDetailStatus.ON_LEAVE, remarks, application, null,
+                    firstIn.orElse(null), lastOut.orElse(null), null);
+            // Contradictory evidence is reported, never silently resolved: two overlapping sanctions, a sanctioned tour on the same day, or work punched on a full-day leave.
+            if (applications.size() > 1) {
+                return Optional.of(leave.withConflict("LEAVE_OVERLAP"));
+            }
+            if (!tourRequestRepository.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                    employee.getId(), TourRequestStatus.APPROVED, date, date).isEmpty()) {
+                return Optional.of(leave.withConflict("LEAVE_TOUR_CONFLICT"));
+            }
+            if (firstIn.isPresent() || lastOut.isPresent()) {
+                return Optional.of(leave.withConflict("PUNCH_ON_FULL_DAY_LEAVE"));
+            }
+            return Optional.of(leave);
         }
         return Optional.of(evaluateHalfDayLeave(application, firstIn, lastOut, shift));
     }
@@ -368,9 +541,14 @@ public class AttendanceAggregationService {
     private Optional<PipelineResult> evaluateCalendar(Employee employee, LocalDate date, ShiftDetails shiftDetails) {
         List<Holiday> holidaysOnDate = holidayRepository.findByHolidayDate(date);
         String employeeState = resolveEmployeeState(employee);
+        // A Gazette holiday has the same attendance effect as a weekly off: no punch is
+        // required and it cannot create an absence/finalisation exception. It remains a
+        // distinct HOLIDAY result for statutory muster and audit reporting. A Restricted
+        // Holiday is elective and therefore is not an automatic non-working day.
         Optional<Holiday> holiday = holidaysOnDate.stream()
+                .filter(h -> h.getHolidayType() == HolidayType.GAZETTED)
                 .filter(h -> isApplicableToState(h, employeeState))
-                .min(Comparator.comparingInt(h -> h.getHolidayType() == HolidayType.GAZETTED ? 0 : 1));
+                .findFirst();
         if (holiday.isPresent()) {
             return Optional.of(new PipelineResult(AttendanceDetailStatus.HOLIDAY, holiday.get().getName(), null,
                     null, null, null, null));
@@ -382,34 +560,42 @@ public class AttendanceAggregationService {
     }
 
     private PipelineResult evaluatePunches(Employee employee, LocalDate date, Optional<Instant> firstInOpt,
-                                            Optional<Instant> lastOutOpt, ShiftMaster shift) {
-        if (firstInOpt.isEmpty() && lastOutOpt.isEmpty()) {
+                                            Optional<Instant> lastOutOpt, ShiftMaster shift, boolean anyPunch) {
+        if (!anyPunch) {
             return new PipelineResult(AttendanceDetailStatus.ABSENT, "No punches recorded", null, null, null, null, null);
+        }
+        if (firstInOpt.isEmpty() || lastOutOpt.isEmpty()) {
+            // Without a pending regularization, incomplete evidence is an absence for payroll
+            // finalisation, not an open exception. A submitted regularization remains a blocker
+            // through stampResult's REGULARIZATION_PENDING rule.
+            String which = firstInOpt.isEmpty() ? "IN" : "OUT";
+            return new PipelineResult(AttendanceDetailStatus.ABSENT, "Missing " + which + " punch - treated as absence unless regularized", null, null,
+                    firstInOpt.orElse(null), lastOutOpt.orElse(null), null);
         }
 
         long workedMinutes = workedMinutes(firstInOpt, lastOutOpt);
         BigDecimal hours = toHours(workedMinutes);
         Instant firstIn = firstInOpt.orElse(null);
         Instant lastOut = lastOutOpt.orElse(null);
-        LocalTime firstInTime = firstInOpt.map(this::localTime).orElse(null);
-        LocalTime lastOutTime = lastOutOpt.map(this::localTime).orElse(null);
+        // Second-of-business-day offsets from the shift's date midnight (an overnight shift's end lies beyond 24:00), so overnight shifts compare correctly.
+        long firstInSec = secondsFromDayStart(firstIn, date);
+        long lastOutSec = secondsFromDayStart(lastOut, date);
 
-        LocalTime standardStart = shift.getStartTime();
-        LocalTime standardEnd = shift.getEndTime();
-        LocalTime graceCutoff = graceCutoff(shift);
-        LocalTime lateMaxLimit = lateMaxLimit(shift);
-        LocalTime earlyDepartureMin = earlyDepartureMin(shift);
+        boolean overnight = shift.isCrossesMidnight() || !shift.getEndTime().isAfter(shift.getStartTime());
+        long standardStartSec = shift.getStartTime().toSecondOfDay();
+        long standardEndSec = shift.getEndTime().toSecondOfDay() + (overnight ? 86_400L : 0L);
+        long graceCutoffSec = standardStartSec + 60L * shift.getGracePeriodMinutes();
+        long lateMaxLimitSec = standardStartSec + 120L * shift.getGracePeriodMinutes();
+        long earlyDepartureMinSec = standardEndSec - 120L * shift.getGracePeriodMinutes();
         int fullDayMinutes = fullDayMinutes(shift);
         int halfDayMinutes = halfDayMinutes(shift);
 
-        boolean fullyCompliant = firstInTime != null && !firstInTime.isAfter(standardStart)
-                && lastOutTime != null && !lastOutTime.isBefore(standardEnd)
-                && workedMinutes >= fullDayMinutes;
+        boolean fullyCompliant = firstInSec <= standardStartSec && lastOutSec >= standardEndSec && workedMinutes >= fullDayMinutes;
         if (fullyCompliant) {
             return new PipelineResult(AttendanceDetailStatus.PRESENT, null, null, null, firstIn, lastOut, hours);
         }
 
-        boolean inFlexGraceWindow = firstInTime != null && firstInTime.isAfter(standardStart) && !firstInTime.isAfter(graceCutoff);
+        boolean inFlexGraceWindow = firstInSec > standardStartSec && firstInSec <= graceCutoffSec;
         if (inFlexGraceWindow) {
             if (workedMinutes >= fullDayMinutes) {
                 return new PipelineResult(AttendanceDetailStatus.GRACE_APPLIED, "Grace applied (full day met)", null, null,
@@ -419,14 +605,13 @@ public class AttendanceAggregationService {
                     null, null, firstIn, lastOut, hours);
         }
 
-        boolean lateArrivalConcessionWindow = firstInTime != null && firstInTime.isAfter(graceCutoff) && !firstInTime.isAfter(lateMaxLimit);
-        boolean earlyDepartureConcessionWindow = lastOutTime != null && !lastOutTime.isBefore(earlyDepartureMin) && lastOutTime.isBefore(standardEnd);
+        boolean lateArrivalConcessionWindow = firstInSec > graceCutoffSec && firstInSec <= lateMaxLimitSec;
+        boolean earlyDepartureConcessionWindow = lastOutSec >= earlyDepartureMinSec && lastOutSec < standardEndSec;
         if (lateArrivalConcessionWindow || earlyDepartureConcessionWindow) {
             return concessionResult(employee, date, firstIn, lastOut, hours);
         }
 
-        boolean severelyOutOfWindow = (firstInTime != null && firstInTime.isAfter(lateMaxLimit))
-                || (lastOutTime != null && lastOutTime.isBefore(earlyDepartureMin));
+        boolean severelyOutOfWindow = firstInSec > lateMaxLimitSec || lastOutSec < earlyDepartureMinSec;
         if (severelyOutOfWindow) {
             AttendanceDetailStatus status = workedMinutes >= halfDayMinutes
                     ? AttendanceDetailStatus.HALF_DAY_ABSENT : AttendanceDetailStatus.ABSENT;
@@ -481,6 +666,10 @@ public class AttendanceAggregationService {
 
     private LocalTime localTime(Instant instant) {
         return instant.atZone(DISPLAY_ZONE).toLocalTime();
+    }
+
+    private long secondsFromDayStart(Instant instant, LocalDate date) {
+        return Duration.between(date.atStartOfDay(DISPLAY_ZONE).toInstant(), instant).getSeconds();
     }
 
     /**

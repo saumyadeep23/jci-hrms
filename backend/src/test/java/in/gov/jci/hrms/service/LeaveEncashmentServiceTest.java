@@ -2,6 +2,7 @@ package in.gov.jci.hrms.service;
 
 import in.gov.jci.hrms.dto.EncashmentGateDecisionRequest;
 import in.gov.jci.hrms.dto.LeaveEncashmentRequest;
+import in.gov.jci.hrms.dto.LeaveEncashmentHistoryResponse;
 import in.gov.jci.hrms.dto.LeaveEncashmentResponse;
 import in.gov.jci.hrms.entity.ApprovalStatus;
 import in.gov.jci.hrms.entity.Cadre;
@@ -86,11 +87,13 @@ class LeaveEncashmentServiceTest {
         elType = new LeaveType("EL", "Earned Leave", new BigDecimal("30.0"), true, true);
         ReflectionTestUtils.setField(elType, "id", 2L);
 
+        // 40, not 20: CONFIRMED rule E3 (50% max cap) makes a 20-day balance unable to satisfy the CONFIRMED
+        // 15-day minimum at all (50% of 20 is only 10) - see apply_exceedingTheFiftyPercentCap_throws() below.
         balance = new LeaveEntitlementBalance(employee, elType, LocalDate.now().getYear());
-        balance.setEncashableAvailable(new BigDecimal("20.00"));
-        balance.setEncashableCurrent(new BigDecimal("20.00"));
-        balance.setAvailableBalance(new BigDecimal("20.00"));
-        balance.setCurrentBalance(new BigDecimal("20.00"));
+        balance.setEncashableAvailable(new BigDecimal("40.00"));
+        balance.setEncashableCurrent(new BigDecimal("40.00"));
+        balance.setAvailableBalance(new BigDecimal("40.00"));
+        balance.setCurrentBalance(new BigDecimal("40.00"));
 
         GradeScaleMaster gradeScale = new GradeScaleMaster("E2", Cadre.EXECUTIVE, 2, false,
                 new BigDecimal("40000"), new BigDecimal("80000"));
@@ -188,8 +191,18 @@ class LeaveEncashmentServiceTest {
 
     @Test
     void apply_exceedingEncashableAvailable_throwsInsufficientBalance() {
-        LeaveEncashmentRequest request = new LeaveEncashmentRequest(1L, EncashmentType.IN_SERVICE_EL, new BigDecimal("25.00"), null);
+        LeaveEncashmentRequest request = new LeaveEncashmentRequest(1L, EncashmentType.IN_SERVICE_EL, new BigDecimal("45.00"), null);
         assertThatThrownBy(() -> service.apply(request, 1L, false)).isInstanceOf(InsufficientLeaveBalanceException.class);
+    }
+
+    /** E3: CONFIRMED maximum is 50% of the authoritative available EL balance - 21 days on a 40-day balance (cap 20.00) exceeds it, even though it clears the 15-day minimum and the raw balance. */
+    @Test
+    void apply_exceedingTheFiftyPercentCap_throws() {
+        LeaveEncashmentRequest request = new LeaveEncashmentRequest(1L, EncashmentType.IN_SERVICE_EL, new BigDecimal("21.00"), null);
+        assertThatThrownBy(() -> service.apply(request, 1L, false))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("cannot exceed 50%").hasMessageContaining("maximum encashable 20.00");
+        assertThat(balance.getEncashableReserved()).isEqualByComparingTo("0.00");
     }
 
     /** SEC-006 (docs/security/SEC_001_002_REMEDIATION.md pattern). */
@@ -208,11 +221,11 @@ class LeaveEncashmentServiceTest {
         LeaveEncashmentResponse response = service.apply(request, 1L, false);
 
         assertThat(balance.getEncashableReserved()).isEqualByComparingTo("15.00");
-        assertThat(balance.getEncashableAvailable()).isEqualByComparingTo("5.00");
+        assertThat(balance.getEncashableAvailable()).isEqualByComparingTo("25.00");
         // The top-level availableBalance must move with encashableAvailable on reservation - it used to
         // stay frozen here, leaving availableBalance ahead of encashableAvailable+enjoyableAvailable by
         // exactly the reserved amount for as long as the application stayed pending.
-        assertThat(balance.getAvailableBalance()).isEqualByComparingTo("5.00");
+        assertThat(balance.getAvailableBalance()).isEqualByComparingTo("25.00");
 
         // CPSE formula: (60000 basic + 50% DA = 90000 monthly) / 30 * 15 days = 45000.00
         assertThat(response.daRateApplied()).isEqualByComparingTo("50.00");
@@ -225,7 +238,7 @@ class LeaveEncashmentServiceTest {
         LeaveEncashmentApplication application = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
                 new BigDecimal("15.00"), BigDecimal.ZERO);
         ReflectionTestUtils.setField(application, "id", 5L);
-        when(encashmentRepository.findById(5L)).thenReturn(Optional.of(application));
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
 
         assertThatThrownBy(() -> service.financeApprove(5L, new EncashmentGateDecisionRequest(true, null), 99L))
                 .isInstanceOf(BusinessRuleViolationException.class)
@@ -240,7 +253,7 @@ class LeaveEncashmentServiceTest {
         application.setHrApprovalStatus(ApprovalStatus.APPROVED);
         balance.setEncashableReserved(new BigDecimal("15.00"));
         balance.setEncashableCurrent(new BigDecimal("20.00"));
-        when(encashmentRepository.findById(5L)).thenReturn(Optional.of(application));
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
 
         LeaveEncashmentResponse response = service.financeApprove(5L, new EncashmentGateDecisionRequest(true, "Approved"), 99L);
 
@@ -261,7 +274,7 @@ class LeaveEncashmentServiceTest {
         application.setGrossAmount(new BigDecimal("45000.00"));
         balance.setEncashableReserved(new BigDecimal("15.00"));
         balance.setEncashableCurrent(new BigDecimal("20.00"));
-        when(encashmentRepository.findById(5L)).thenReturn(Optional.of(application));
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
 
         service.financeApprove(5L, new EncashmentGateDecisionRequest(true, "Approved"), 99L);
 
@@ -287,13 +300,87 @@ class LeaveEncashmentServiceTest {
         balance.setEncashableReserved(new BigDecimal("15.00"));
         balance.setEncashableAvailable(new BigDecimal("5.00"));
         balance.setAvailableBalance(new BigDecimal("5.00"));
-        when(encashmentRepository.findById(5L)).thenReturn(Optional.of(application));
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
 
         service.hrApprove(5L, new EncashmentGateDecisionRequest(false, "Not eligible"), 99L);
 
         assertThat(balance.getEncashableReserved()).isEqualByComparingTo("0.00");
         assertThat(balance.getEncashableAvailable()).isEqualByComparingTo("20.00");
         assertThat(balance.getAvailableBalance()).isEqualByComparingTo("20.00");
+    }
+
+    // ---- withdrawal (E7/E8): pre-sanction only, employee-initiated ----
+
+    @Test
+    void withdraw_whilePending_releasesReservationAndMarksWithdrawn() {
+        LeaveEncashmentApplication application = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
+                new BigDecimal("15.00"), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(application, "id", 5L);
+        balance.setEncashableReserved(new BigDecimal("15.00"));
+        balance.setEncashableAvailable(new BigDecimal("25.00"));
+        balance.setAvailableBalance(new BigDecimal("25.00"));
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
+
+        LeaveEncashmentResponse response = service.withdraw(5L, "no longer needed", 1L);
+
+        assertThat(response.withdrawnAt()).isNotNull();
+        assertThat(response.withdrawalReason()).isEqualTo("no longer needed");
+        assertThat(balance.getEncashableReserved()).isEqualByComparingTo("0.00");
+        assertThat(balance.getEncashableAvailable()).isEqualByComparingTo("40.00");
+    }
+
+    @Test
+    void withdraw_afterHrApproval_throwsAndLeavesReservationUntouched() {
+        LeaveEncashmentApplication application = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
+                new BigDecimal("15.00"), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(application, "id", 5L);
+        application.setHrApprovalStatus(ApprovalStatus.APPROVED);
+        balance.setEncashableReserved(new BigDecimal("15.00"));
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
+
+        assertThatThrownBy(() -> service.withdraw(5L, "too late", 1L))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("already been decided");
+        assertThat(balance.getEncashableReserved()).isEqualByComparingTo("15.00");
+    }
+
+    @Test
+    void withdraw_byAnotherEmployee_throwsAccessDenied() {
+        LeaveEncashmentApplication application = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
+                new BigDecimal("15.00"), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(application, "id", 5L);
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
+
+        assertThatThrownBy(() -> service.withdraw(5L, "not mine", 99L))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
+    @Test
+    void hrApprove_withdrawnApplication_throws() {
+        LeaveEncashmentApplication application = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
+                new BigDecimal("15.00"), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(application, "id", 5L);
+        application.markWithdrawn("no longer needed");
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
+
+        assertThatThrownBy(() -> service.hrApprove(5L, new EncashmentGateDecisionRequest(true, "approve"), 99L))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("was withdrawn");
+    }
+
+    /** E7/E8: a validly withdrawn (pre-sanction) application frees up the calendar year, unlike an active or sanctioned one. */
+    @Test
+    void apply_afterValidWithdrawalOfPriorClaimThisYear_succeeds() {
+        LeaveEncashmentApplication withdrawn = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
+                new BigDecimal("15.00"), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(withdrawn, "id", 44L);
+        ReflectionTestUtils.setField(withdrawn, "createdAt", java.time.Instant.now());
+        withdrawn.markWithdrawn("changed my mind");
+        when(encashmentRepository.findByEmployeeId(1L)).thenReturn(java.util.List.of(withdrawn));
+
+        LeaveEncashmentRequest request = new LeaveEncashmentRequest(1L, EncashmentType.IN_SERVICE_EL, new BigDecimal("15.00"), null);
+
+        assertThat(service.apply(request, 1L, false).elDaysClaimed()).isEqualByComparingTo("15.00");
     }
 
     @Test
@@ -305,7 +392,7 @@ class LeaveEncashmentServiceTest {
         application.setDaRateApplied(new BigDecimal("50.00")); // the rate quoted at apply() time
         balance.setEncashableReserved(new BigDecimal("15.00"));
         balance.setEncashableCurrent(new BigDecimal("20.00"));
-        when(encashmentRepository.findById(5L)).thenReturn(Optional.of(application));
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
         // DA has since been hiked to 55% with retroactive effect, ahead of Finance's decision.
         when(daRateHistoryRepository.findTopByScaleTypeAndActiveTrueAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(any(), any()))
                 .thenReturn(Optional.of(new DaRateHistory(ScaleType.IDA, LocalDate.of(2026, 7, 1), new BigDecimal("55.00"), true)));
@@ -326,7 +413,7 @@ class LeaveEncashmentServiceTest {
         application.setDaRateApplied(new BigDecimal("50.00"));
         balance.setEncashableReserved(new BigDecimal("15.00"));
         balance.setEncashableCurrent(new BigDecimal("20.00"));
-        when(encashmentRepository.findById(5L)).thenReturn(Optional.of(application));
+        when(encashmentRepository.findForUpdate(5L)).thenReturn(Optional.of(application));
 
         LeaveEncashmentResponse response = service.financeApprove(5L, new EncashmentGateDecisionRequest(true, "Approved"), 99L);
 
@@ -356,6 +443,16 @@ class LeaveEncashmentServiceTest {
         sanctioned.setFinanceApprovalStatus(ApprovalStatus.APPROVED);
         sanctioned.setFinanceApprovedAt(java.time.Instant.parse("2026-09-06T10:00:00Z"));
 
+        // A recall remains part of the audit trail after Finance re-concurs the claim;
+        // it must not hide the current sanctioned payable from history.
+        LeaveEncashmentApplication reConcurred = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
+                new BigDecimal("15.00"), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(reConcurred, "id", 8L);
+        reConcurred.setHrApprovalStatus(ApprovalStatus.APPROVED);
+        reConcurred.setFinanceApprovalStatus(ApprovalStatus.APPROVED);
+        reConcurred.setFinanceApprovedAt(java.time.Instant.parse("2026-10-16T10:00:00Z"));
+        reConcurred.markFinanceRecalled("Initial sanction recalled before payment");
+
         LeaveEncashmentApplication stillPending = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
                 new BigDecimal("15.00"), BigDecimal.ZERO);
         ReflectionTestUtils.setField(stillPending, "id", 6L);
@@ -367,14 +464,13 @@ class LeaveEncashmentServiceTest {
         rejectedLastYear.setHrApprovedAt(java.time.Instant.parse("2025-03-01T10:00:00Z"));
 
         when(encashmentRepository.findAllWithEmployeeAndDesignation())
-                .thenReturn(java.util.List.of(sanctioned, stillPending, rejectedLastYear));
+                .thenReturn(java.util.List.of(sanctioned, reConcurred, stillPending, rejectedLastYear));
 
         var results = service.listHistory(2026, null);
 
-        assertThat(results).hasSize(1);
-        assertThat(results.get(0).id()).isEqualTo(5L);
-        assertThat(results.get(0).status()).isEqualTo("SANCTIONED");
-        assertThat(results.get(0).voucherRefNo()).isEqualTo("ELE-5");
+        assertThat(results).hasSize(2);
+        assertThat(results).extracting(LeaveEncashmentHistoryResponse::id).containsExactlyInAnyOrder(5L, 8L);
+        assertThat(results).allMatch(item -> item.status().equals("SANCTIONED"));
     }
 
     @Test
@@ -401,5 +497,23 @@ class LeaveEncashmentServiceTest {
         assertThat(response.applicationDate()).isEqualTo(application.getCreatedAt());
 
         verify(regularPayFixationRepository, times(1)).findByEmployeeIdInAndCurrentTrue(any());
+    }
+
+    @Test
+    void listForAdminReview_excludesWithdrawnApplicationsEvenIfReturnedByRepository() {
+        LeaveEncashmentApplication active = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
+                new BigDecimal("15.00"), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(active, "id", 5L);
+        LeaveEncashmentApplication withdrawn = new LeaveEncashmentApplication(employee, EncashmentType.IN_SERVICE_EL,
+                new BigDecimal("15.00"), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(withdrawn, "id", 6L);
+        withdrawn.markWithdrawn("no longer needed");
+        when(encashmentRepository.findAllWithEmployeeAndDesignation()).thenReturn(java.util.List.of(active, withdrawn));
+        when(regularPayFixationRepository.findByEmployeeIdInAndCurrentTrue(java.util.List.of(1L)))
+                .thenReturn(java.util.List.of());
+
+        var results = service.listForAdminReview();
+
+        assertThat(results).extracting(LeaveEncashmentResponse::id).containsExactly(5L);
     }
 }

@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -30,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * COOP_ADMIN role and the new DB-backed JCIECCS_APPROVE permission each independently still work.
  */
 @WebMvcTest(JciEccsMemberController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 class JciEccsMemberControllerSecurityTest {
 
     @Autowired
@@ -88,6 +89,24 @@ class JciEccsMemberControllerSecurityTest {
         mockMvc.perform(put("/api/jcieccs/members/1/status")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request())))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void listMembers_withJcieccsViewPermission_isAllowed() throws Exception {
+        when(rbac.hasPermission(any(), eq("JCIECCS_VIEW"))).thenReturn(true);
+
+        mockMvc.perform(get("/api/jcieccs/members"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void listMembers_withoutJcieccsViewPermission_returns403() throws Exception {
+        when(rbac.hasPermission(any(), eq("JCIECCS_VIEW"))).thenReturn(false);
+
+        mockMvc.perform(get("/api/jcieccs/members"))
                 .andExpect(status().isForbidden());
     }
 }

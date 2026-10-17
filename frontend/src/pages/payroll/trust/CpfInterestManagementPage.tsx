@@ -50,7 +50,7 @@ function statusTone(status: CpfInterestFinancialYearStatusResponse['status']): '
  */
 export function CpfInterestManagementPage() {
   const { hasRole } = useAuth()
-  const canAct = hasRole('CPF_ADMIN', 'SUPER_ADMIN')
+  const canAct = hasRole('CPF_ADMIN', 'SUPER_ADMIN', 'FIN_ADMIN_CPF')
   const queryClient = useQueryClient()
 
   const [calculateFor, setCalculateFor] = useState<CpfInterestFinancialYearStatusResponse | null>(null)

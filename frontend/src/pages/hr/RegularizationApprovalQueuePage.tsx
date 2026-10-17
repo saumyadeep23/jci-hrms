@@ -144,7 +144,7 @@ function RejectModal({
 /**
  * ALMS Phase 3, Section 4 - the HoD queue.
  *
- * HR_ADMIN/SUPER_ADMIN see every request organization-wide (GET .../all) since acting on their own
+ * HR administration roles see every request organization-wide (GET .../all) since acting on their own
  * designated queue alone hides everyone else's - but they can only Approve/Reject a row where they are
  * themselves the designatedApproverId; every other row renders read-only with the real approver's name,
  * matching AttendanceRegularizationService.approve()'s server-side check (no role-based override there).
@@ -160,7 +160,7 @@ export function RegularizationApprovalQueuePage() {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
 
-  const isAdmin = hasRole('HR_ADMIN', 'SUPER_ADMIN')
+  const isAdmin = hasRole('HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST')
   const QUERY_KEY = ['attendance-regularization-queue', isAdmin ? 'all' : 'mine-as-approver']
 
   const { data, isLoading, isError } = useQuery({
@@ -220,7 +220,7 @@ export function RegularizationApprovalQueuePage() {
         title="Regularization Approval Queue"
         description={
           isAdmin
-            ? 'Organization-wide view (HR_ADMIN/SUPER_ADMIN). You can only act on requests where you are the designated approver - others render read-only below.'
+            ? 'Organization-wide HR view. You can only act on requests where you are the designated approver - others render read-only below.'
             : 'Review pending attendance regularization requests from your team'
         }
       />

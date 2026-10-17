@@ -63,6 +63,9 @@ public class AparService {
         Employee acceptingAuthority = resolveEmployee(request.acceptingAuthorityId());
 
         EmployeeApar apar = new EmployeeApar(cycle, employee, reportingOfficer, reviewingOfficer, acceptingAuthority);
+        if (request.derivationNote() != null && !request.derivationNote().isBlank()) {
+            apar.setAuthorityDerivationNote(request.derivationNote());
+        }
         try {
             return EmployeeAparResponse.from(employeeAparRepository.saveAndFlush(apar));
         } catch (DataIntegrityViolationException ex) {

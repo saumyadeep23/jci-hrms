@@ -20,6 +20,7 @@ import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -43,6 +44,26 @@ public class PostMaster implements Auditable {
 
     @Column(name = "post_code", nullable = false, length = 30)
     private String postCode;
+
+    /** Permanent 10-digit operational identifier; null until the creation request is approved. */
+    @Column(name = "post_number", length = 10)
+    private String postNumber;
+
+    /** Business code [Unit]-[Dept]-[Grade]-[Seq]; null until the creation request is approved. */
+    @Column(name = "business_post_code", length = 50)
+    private String businessPostCode;
+
+    /** Pre-migration legacy code, populated by POST-01 data load. */
+    @Column(name = "legacy_post_code", length = 50)
+    private String legacyPostCode;
+
+    /** Regional-office code segment used in business_post_code generation (e.g. "HO", "MUM-RO"). */
+    @Column(name = "unit_segment", length = 20)
+    private String unitSegment;
+
+    /** Grade-scale code segment used in business_post_code generation (e.g. "E3"). */
+    @Column(name = "grade_segment", length = 20)
+    private String gradeSegment;
 
     @Column(name = "title", nullable = false, length = 150)
     private String title;
@@ -76,14 +97,34 @@ public class PostMaster implements Auditable {
     private PostMaster acceptingAuthorityPost;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "vacancy_status", nullable = false, length = 20)
+    @Column(name = "vacancy_status", nullable = false, length = 30)
     private VacancyStatus vacancyStatus = VacancyStatus.VACANT;
+
+    /**
+     * Compatibility state retained by established databases that predate the
+     * governed post-creation workflow.  New posts are created as VACANT and
+     * the approval service supplies the sanctioned effective date.
+     */
+    @Column(name = "post_status", length = 30)
+    private String postStatus = VacancyStatus.VACANT.name();
+
+    /** Effective date required by the established post-master schema. */
+    @Column(name = "effective_start_date")
+    private LocalDate effectiveStartDate;
 
     @Column(name = "is_budgeted", nullable = false)
     private boolean budgeted = true;
 
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
+
+    /**
+     * Set to the active reconciliation request id when a POST-04 hold is approved
+     * (post becomes FROZEN), cleared on clearance approval.  Nullable Long rather
+     * than a @ManyToOne to avoid a circular JPA dependency with PostReconciliationRequest.
+     */
+    @Column(name = "active_reconciliation_request_id")
+    private Long activeReconciliationRequestId;
 
     /**
      * Not persisted - PostMasterService.updateStatus() stashes the caller's
@@ -128,6 +169,21 @@ public class PostMaster implements Auditable {
     public void setPostCode(String postCode) {
         this.postCode = postCode;
     }
+
+    public String getPostNumber() { return postNumber; }
+    public void setPostNumber(String postNumber) { this.postNumber = postNumber; }
+
+    public String getBusinessPostCode() { return businessPostCode; }
+    public void setBusinessPostCode(String businessPostCode) { this.businessPostCode = businessPostCode; }
+
+    public String getLegacyPostCode() { return legacyPostCode; }
+    public void setLegacyPostCode(String legacyPostCode) { this.legacyPostCode = legacyPostCode; }
+
+    public String getUnitSegment() { return unitSegment; }
+    public void setUnitSegment(String unitSegment) { this.unitSegment = unitSegment; }
+
+    public String getGradeSegment() { return gradeSegment; }
+    public void setGradeSegment(String gradeSegment) { this.gradeSegment = gradeSegment; }
 
     public String getTitle() {
         return title;
@@ -199,7 +255,14 @@ public class PostMaster implements Auditable {
 
     public void setVacancyStatus(VacancyStatus vacancyStatus) {
         this.vacancyStatus = vacancyStatus;
+        this.postStatus = vacancyStatus != null ? vacancyStatus.name() : null;
     }
+
+    public String getPostStatus() { return postStatus; }
+    public void setPostStatus(String postStatus) { this.postStatus = postStatus; }
+
+    public LocalDate getEffectiveStartDate() { return effectiveStartDate; }
+    public void setEffectiveStartDate(LocalDate effectiveStartDate) { this.effectiveStartDate = effectiveStartDate; }
 
     public boolean isBudgeted() {
         return budgeted;
@@ -215,6 +278,11 @@ public class PostMaster implements Auditable {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public Long getActiveReconciliationRequestId() { return activeReconciliationRequestId; }
+    public void setActiveReconciliationRequestId(Long activeReconciliationRequestId) {
+        this.activeReconciliationRequestId = activeReconciliationRequestId;
     }
 
     public String getStatusChangeRemark() {
@@ -255,6 +323,8 @@ public class PostMaster implements Auditable {
     public Map<String, Object> auditSnapshot() {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("postCode", postCode);
+        snapshot.put("postNumber", postNumber);
+        snapshot.put("businessPostCode", businessPostCode);
         snapshot.put("title", title);
         snapshot.put("departmentId", department != null ? department.getId() : null);
         snapshot.put("designationId", designation != null ? designation.getId() : null);
@@ -264,8 +334,11 @@ public class PostMaster implements Auditable {
         snapshot.put("administrativeReportingPostId", administrativeReportingPost != null ? administrativeReportingPost.getId() : null);
         snapshot.put("acceptingAuthorityPostId", acceptingAuthorityPost != null ? acceptingAuthorityPost.getId() : null);
         snapshot.put("vacancyStatus", vacancyStatus);
+        snapshot.put("postStatus", postStatus);
+        snapshot.put("effectiveStartDate", effectiveStartDate);
         snapshot.put("budgeted", budgeted);
         snapshot.put("active", active);
+        snapshot.put("activeReconciliationRequestId", activeReconciliationRequestId);
         if (statusChangeRemark != null) {
             snapshot.put("statusChangeRemark", statusChangeRemark);
         }

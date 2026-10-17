@@ -23,6 +23,8 @@ public record MusterRollRow(
         int weeklyOffsAndHolidays,
         int unpaidLwpDays,
         int penaltyDeductionDays,
-        int netPayableDays
+        int netPayableDays,
+        java.math.BigDecimal grossLatePenaltyDays,
+        java.math.BigDecimal latePenaltyReversedDays
 ) {
 }

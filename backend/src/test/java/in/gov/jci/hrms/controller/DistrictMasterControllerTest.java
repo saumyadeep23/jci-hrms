@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * name - see StateMasterControllerTest's own javadoc for the same rationale.
  */
 @WebMvcTest(DistrictMasterController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "USER")
 class DistrictMasterControllerTest {
 

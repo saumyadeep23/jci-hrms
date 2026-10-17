@@ -401,7 +401,9 @@ type CeaTab = 'claims' | 'history'
 
 /** Children Education Allowance / Hostel Subsidy - employee submission, HR verification (Gate 1), Finance bill-passing (Gate 2), and an officer History/Log view. */
 export function CeaClaimsPage() {
-  const { employeeId, hasRole } = useAuth()
+  const { employeeId: tokenEmployeeId, me, hasRole } = useAuth()
+  // Resolve the domain Employee identity from the hydrated session, not an unavailable HttpOnly JWT.
+  const employeeId = me?.employeeId ?? tokenEmployeeId
   const { show } = useToast()
   const queryClient = useQueryClient()
   const [form, setForm] = useState<ClaimFormState>(emptyForm())

@@ -19,7 +19,7 @@ JCI HRMS is an early-stage system (Spring Boot 3.3.2/Java 21 backend, React/Type
 - **PIMS**: Personnel Information Management System (employee master, cadre/post, pay fixation, superannuation, exit, settlement).
 - **ALMS**: Attendance & Leave Management System (shifts, punches, daily attendance, leave application/ledger/encashment).
 - **EL / HPL / CL / RH**: Earned Leave / Half Pay Leave / Casual Leave / Restricted Holiday — leave type codes seeded in `leave_types` (V15).
-- **LOP**: Loss of Pay, computed from `daily_attendance` status for payroll purposes.
+- **LOP**: Loss of Pay = the unpaid days of the finalised attendance snapshot of the payroll attendance period (26th..25th); decided by Attendance/Leave, consumed by Payroll.
 - **DoPT Rule 39**: cited directly in `TerminalSettlementService`'s EL/HPL encashment-at-retirement formula.
 
 ---
@@ -134,11 +134,11 @@ A Postgres trigger (`trg_calc_jci_superannuation` → `fn_calculate_jci_superann
 **FR-ALMS-014 — Holiday Calendar Master**
 `holidays` (V14, extended multi-state V39) distinguishes `GAZETTED` vs `RESTRICTED` (RH) holidays; `HolidayMasterService`/`Controller` and `HolidayCalendarCard.tsx` expose this. RH leave applications reference a specific `holidays` row via `rh_entry_id`.
 
-**FR-ALMS-015 — Attendance Payroll Cutoff Freeze (schema present, not wired)**
-`attendance_payroll_cutoff` (V36) models a monthly attendance-freeze window (`period_start`/`period_end`, `is_frozen`). **As implemented, no service writes to this table** — `PayrollComputationService.deriveCycleDates()` derives its cutoff window on the fly instead. This is schema-only scaffolding, not an active control, and should be treated as a gap rather than an enforced freeze if relied upon.
+**FR-ALMS-015 — Attendance Payroll Period Finalisation (V120)**
+The payroll attendance period is the **26th of the previous month through the 25th of the payroll month** (August 2026 = 26-Jul-2026..25-Aug-2026), never the calendar month; it is derived in exactly one place (`PayrollAttendancePeriod`). `AttendancePeriodService` re-derives every in-window employee-day through the single daily pipeline, refuses to finalise while any day is unresolved (missed punch, pending regularization, leave/tour conflict, unconfirmed leave pay treatment), and otherwise publishes an **immutable snapshot** (`attendance_period_snapshot_days`, one row per employee per period day, versioned by `attendance_period_finalisations`) and freezes `attendance_payroll_cutoff`. A later change to a finalised day (late offline punch, regularization, cancelled/converted leave) never rewrites the snapshot: it raises one canonical `attendance_correction_requirements` row (`ADJUSTMENT_REQUIRED` before Payroll consumed the period, `PAYROLL_CORRECTION_REQUIRED` after). Reopening is maker-checker, only before Payroll consumption, and retains the old snapshot. See `docs/attendance/ATTENDANCE_ENGINE_ACCEPTANCE.md`.
 
-**FR-ALMS-016 — LOP Computation for Payroll**
-`PayrollComputationService.computeLopDays()` counts `daily_attendance` rows with status `ABSENT` (1.0 day) or `HALF_DAY` (0.5 day) within a payroll cycle window and prorates basic pay accordingly. A day with **no** `daily_attendance` row at all is *not* counted as LOP — documented as deliberate, since no daily batch process yet populates one row per employee per working day.
+**FR-ALMS-016 — Payroll consumes the finalised snapshot (fail-closed)**
+Attendance decides the authoritative daily result and its pay consequence (payable / half-pay / unpaid, with authorised paid absence reported separately); Leave decides entitlement, sanction, pay consequence and debit; Payroll only consumes. `PayrollComputationService.computeLopDays()` and the payroll batch obtain loss-of-pay days from `PayrollAttendanceGateway` = the **unpaid days of the finalised snapshot**. If the period has no active finalised snapshot (or the employee is missing from it) Payroll fails with `ATTENDANCE_PERIOD_NOT_FINALISED`; there is no fallback to raw `daily_attendance`, punches or leave data. Payroll never reinterprets punches, shifts, lateness, holidays, weekly offs, leave eligibility/debit, condonation or regularization.
 
 ---
 

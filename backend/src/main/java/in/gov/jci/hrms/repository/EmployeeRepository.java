@@ -8,7 +8,10 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 import org.springframework.lang.NonNull;
 
 import java.util.Collection;
@@ -16,6 +19,11 @@ import java.util.List;
 import java.util.Optional;
 
 public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSpecificationExecutor<Employee> {
+
+    /** Per-employee workflow mutex used to serialize cross-type absence conflict checks. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from Employee e where e.id = :id")
+    Optional<Employee> findForWorkflowUpdate(@Param("id") Long id);
 
     /**
      * Eagerly loads the ManyToOne master-data associations so
@@ -30,11 +38,17 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
     @EntityGraph(attributePaths = {"department", "designation", "regionalOffice", "departmentalPurchaseCentre"})
     Page<Employee> findAll(Pageable pageable);
 
+    @Override
+    @EntityGraph(attributePaths = {"regionalOffice"})
+    List<Employee> findAll();
+
     /** Employee Directory's filtered/paged listing (EmployeeSpecification) - same eager-fetch treatment as the plain findAll(Pageable) above. */
     @Override
     @EntityGraph(attributePaths = {"department", "designation", "regionalOffice", "departmentalPurchaseCentre"})
     Page<Employee> findAll(@NonNull Specification<Employee> spec, @NonNull Pageable pageable);
 
+    /** BAS's background importer checks the employee's state for gazetted-holiday applicability after this lookup. */
+    @EntityGraph(attributePaths = {"regionalOffice", "departmentalPurchaseCentre"})
     Optional<Employee> findByEmployeeCode(String employeeCode);
 
     Optional<Employee> findByPersonalEmail(String personalEmail);
@@ -59,6 +73,14 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
      * JPA association) - eager RO/DPC avoids N+1 when resolving each member's place-of-posting string. */
     @EntityGraph(attributePaths = {"regionalOffice", "departmentalPurchaseCentre"})
     List<Employee> findByIdIn(Collection<Long> ids);
+
+    /**
+     * Historical JCIECCS data predates the HRMS employee primary keys and stores its legacy personnel
+     * number in jcieccs_member.employee_id.  Resolve those rows by employee_code as a read fallback;
+     * current JCIECCS rows continue to use findByIdIn above.
+     */
+    @EntityGraph(attributePaths = {"regionalOffice", "departmentalPurchaseCentre"})
+    List<Employee> findByEmployeeCodeIn(Collection<String> employeeCodes);
 
     /**
      * PIMS_SPEC.md Feature 1's exact "current highest numeric employee_code
@@ -104,4 +126,8 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
      */
     @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(778899002)) lock_acquired", nativeQuery = true)
     int acquireCpfAcNoGenerationLock();
+    /** Link Officer candidate pool: colleagues of the applicant in the same Department (HO) or the same regional office/place of posting (field). Independent of the sanction route. */
+    @Query("select e from Employee e where e.id <> :applicantId and e.status in :statuses and (e.department.id = :departmentId or e.regionalOffice.id = :officeId)")
+    List<Employee> findLinkOfficerPool(@Param("applicantId") Long applicantId, @Param("departmentId") Long departmentId, @Param("officeId") Long officeId,
+            @Param("statuses") java.util.Collection<in.gov.jci.hrms.entity.EmployeeStatus> statuses);
 }

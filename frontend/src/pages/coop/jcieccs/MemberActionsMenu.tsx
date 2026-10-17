@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { MoreVertical, UserCog } from 'lucide-react'
+import { MoreVertical, UserCog, Wallet } from 'lucide-react'
 import type { JciEccsMemberResponse } from '../../../types/api'
 
 /** Per-row action menu for the Member Directory - single action today (Change Status), left as a
  * dropdown rather than a bare button so future governance actions have a home without a table redesign. */
-export function MemberActionsMenu({ member, onChangeStatus }: { member: JciEccsMemberResponse; onChangeStatus: () => void }) {
+export function MemberActionsMenu({ member, onChangeStatus, onMaintain }: { member: JciEccsMemberResponse; onChangeStatus: () => void; onMaintain: () => void }) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -54,6 +54,9 @@ export function MemberActionsMenu({ member, onChangeStatus }: { member: JciEccsM
           >
             <UserCog size={14} className="shrink-0 text-slate-400" />
             Change Status
+          </button>
+          <button type="button" role="menuitem" onClick={(e) => { e.stopPropagation(); setOpen(false); onMaintain() }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50">
+            <Wallet size={14} className="shrink-0 text-slate-400" /> Maintain balances
           </button>
         </div>
       )}

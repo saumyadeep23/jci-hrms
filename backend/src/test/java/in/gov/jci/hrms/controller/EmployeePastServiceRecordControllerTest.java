@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(EmployeePastServiceRecordController.class)
-@Import(SecurityConfig.class)
+@Import(WebMvcSecuritySliceConfig.class)
 @WithMockUser(roles = "HR_ADMIN")
 class EmployeePastServiceRecordControllerTest {
 
@@ -42,6 +42,9 @@ class EmployeePastServiceRecordControllerTest {
 
     @MockBean
     private EmployeePastServiceRecordService pastServiceRecordService;
+
+    @MockBean
+    private in.gov.jci.hrms.service.PimsDomainLockGuard pimsDomainLockGuard;
 
     private PastServiceRecordRequest validRequest() {
         return new PastServiceRecordRequest("Tata Consultancy Services", PastServiceOrganizationType.PRIVATE_SECTOR,

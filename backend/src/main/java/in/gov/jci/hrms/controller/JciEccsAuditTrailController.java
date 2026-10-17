@@ -34,6 +34,7 @@ public class JciEccsAuditTrailController {
      * entity - e.g. JCIECCS_LOAN, JCIECCS_RECOVERY, JCIECCS_MEMBER, JCIECCS_COLLECTION_BATCH,
      * JCIECCS_RECONCILIATION. */
     @GetMapping("/{entityType}/{entityId}")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsAuditEventResponse> forEntity(@PathVariable String entityType, @PathVariable Long entityId) {
         return lifecycleEventRepository.findByEntityTypeAndEntityIdOrderByEventDateAsc(entityType, entityId)
                 .stream().map(JciEccsAuditEventResponse::from).toList();

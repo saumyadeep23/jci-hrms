@@ -8,5 +8,9 @@ public enum PastServiceOrganizationType {
     AUTONOMOUS_BODY,
     DEFENCE_ARMY_NAVY_AIRFORCE,
     PRIVATE_SECTOR,
+    /** Public Sector Banks (label "PSBs"). */
+    PSB,
+    /** Public Sector Insurance companies (label "PSIs"). */
+    PSI,
     OTHER
 }

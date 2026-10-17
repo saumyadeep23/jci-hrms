@@ -17,6 +17,8 @@ import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.UserInvitationRepository;
 import in.gov.jci.hrms.repository.UserRoleAssignmentRepository;
 import in.gov.jci.hrms.security.ApplicationRole;
+import in.gov.jci.hrms.security.auth.InitialPasswordSetupService;
+import in.gov.jci.hrms.security.auth.ApplicationUrlBuilder;
 import in.gov.jci.hrms.service.EmailService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,14 +51,16 @@ public class UserOnboardingService {
     private final InvitationTokenService tokenService;
     private final EmailService emailService;
     private final AuditLogRecorder auditLogRecorder;
+    private final InitialPasswordSetupService initialPasswordSetupService;
     private final long validityHours;
-    private final String frontendBaseUrl;
+    private final ApplicationUrlBuilder applicationUrlBuilder;
 
     public UserOnboardingService(ApplicationUserRepository userRepository, UserInvitationRepository invitationRepository,
                                   UserRoleAssignmentRepository assignmentRepository, EmployeeRepository employeeRepository,
                                   InvitationTokenService tokenService, EmailService emailService, AuditLogRecorder auditLogRecorder,
+                                  InitialPasswordSetupService initialPasswordSetupService,
                                   @Value("${hrms.onboarding.invitation-validity-hours:24}") long validityHours,
-                                  @Value("${hrms.frontend.base-url:http://localhost:5173}") String frontendBaseUrl) {
+                                  ApplicationUrlBuilder applicationUrlBuilder) {
         this.userRepository = userRepository;
         this.invitationRepository = invitationRepository;
         this.assignmentRepository = assignmentRepository;
@@ -64,8 +68,9 @@ public class UserOnboardingService {
         this.tokenService = tokenService;
         this.emailService = emailService;
         this.auditLogRecorder = auditLogRecorder;
+        this.initialPasswordSetupService = initialPasswordSetupService;
         this.validityHours = validityHours;
-        this.frontendBaseUrl = frontendBaseUrl;
+        this.applicationUrlBuilder = applicationUrlBuilder;
     }
 
     public CandidateStatus previewCandidate(Long employeeId) {
@@ -106,6 +111,12 @@ public class UserOnboardingService {
     /** initiatingUserId must be SYSTEM_ADMIN/HR_ADMIN - enforced by the controller's @PreAuthorize, not re-checked here. */
     @Transactional
     public UserInvitation invite(Long employeeId, Long initiatingUserId) {
+        return invite(employeeId, initiatingUserId, List.of());
+    }
+
+    /** Creates the mandatory USER/SELF baseline and validated additional roles in the provisioning transaction. */
+    @Transactional
+    public UserInvitation invite(Long employeeId, Long initiatingUserId, List<InitialRoleAssignment> additionalRoles) {
         Employee employee = employeeRepository.findById(employeeId).orElseThrow(() -> new EmployeeNotFoundException(employeeId));
         CandidateStatus status = classify(employee);
         if (status != CandidateStatus.ELIGIBLE) {
@@ -117,12 +128,19 @@ public class UserOnboardingService {
             throw new BusinessRuleViolationException("Username " + username + " is already in use by another account - conflict, not auto-renamed");
         }
         ApplicationUser user = userRepository.save(new ApplicationUser(employee, username));
+        ensureBaselineUserRole(user);
+        for (InitialRoleAssignment additionalRole : additionalRoles) {
+            assignmentRepository.save(new UserRoleAssignment(user, additionalRole.roleCode(), additionalRole.scopeType(), null, initiatingUserId));
+        }
         UserInvitation invitation = issueInvitation(user, initiatingUserId);
         user.setStatus(UserAccountStatus.INVITED);
 
         auditLogRecorder.record("UserInvitation", invitation.getId(), AuditAction.CREATE, null,
                 Map.of("event", "USER_INVITED", "employeeId", employeeId, "initiatedBy", initiatingUserId));
         return invitation;
+    }
+
+    public record InitialRoleAssignment(String roleCode, ScopeType scopeType) {
     }
 
     /** Resend invalidates the previous active invitation atomically before issuing a new one (ONBOARDING_SECURITY_REQUIREMENTS.md §7). Takes the existing invitation's id (REST resource identity), not the user id. */
@@ -188,7 +206,19 @@ public class UserOnboardingService {
                 Map.of("event", "USER_ACTIVATED", "userId", user.getId()));
 
         sendActivationConfirmationBestEffort(invitation);
+        issueInitialPasswordSetupBestEffort(user);
         return ActivationOutcome.SUCCESS;
+    }
+
+    /** Password setup is a separate concern from provisioning (see InitialPasswordSetupService javadoc) - a failure here must never roll back activation, same rationale as sendActivationConfirmationBestEffort. */
+    private void issueInitialPasswordSetupBestEffort(ApplicationUser user) {
+        try {
+            initialPasswordSetupService.issueIfEligible(user, null);
+        } catch (RuntimeException e) {
+            log.warn("Initial password setup email failed for user {}", user.getId(), e);
+            auditLogRecorder.record("ApplicationUser", user.getId(), AuditAction.UPDATE, null,
+                    Map.of("event", "INITIAL_PASSWORD_SETUP_ISSUE_FAILED", "timestamp", Instant.now().toString()));
+        }
     }
 
     private void ensureBaselineUserRole(ApplicationUser user) {
@@ -211,9 +241,11 @@ public class UserOnboardingService {
                 log.warn("Activation confirmation skipped: initiator {} has no valid official email", initiatorUserId);
                 return;
             }
-            emailService.send(initiatorEmail, "HRMS account activated",
-                    "The HRMS account you provisioned for employee " + invitation.getUser().getEmployee().getId()
-                            + " was activated at " + invitation.getAcceptedAt() + ".");
+            Employee activatedEmployee = invitation.getUser().getEmployee();
+            String designation = activatedEmployee.getDesignation() == null ? null : activatedEmployee.getDesignation().getTitle();
+            OnboardingEmails.Content email = OnboardingEmails.activationConfirmation(
+                    activatedEmployee.getOfficialEmail(), activatedEmployee.getFullName(), designation, invitation.getAcceptedAt());
+            emailService.send(initiatorEmail, email.subject(), email.html());
         } catch (RuntimeException e) {
             log.warn("Activation confirmation email failed for invitation {}", invitation.getId(), e);
             auditLogRecorder.record("UserInvitation", invitation.getId(), AuditAction.UPDATE, null,
@@ -227,9 +259,9 @@ public class UserOnboardingService {
         Instant expiresAt = Instant.now().plusSeconds(validityHours * 3600);
         UserInvitation invitation = invitationRepository.save(new UserInvitation(user, initiatingUserId, hash, expiresAt));
 
-        String activationLink = frontendBaseUrl + "/activate?token=" + rawToken;
-        emailService.send(user.getUsername(), "JCI HRMS account activation",
-                "Activate your HRMS account within " + validityHours + " hours: " + activationLink);
+        String activationLink = applicationUrlBuilder.activationUrl(rawToken);
+        OnboardingEmails.Content email = OnboardingEmails.activation(activationLink, validityHours);
+        emailService.send(user.getUsername(), email.subject(), email.html());
         return invitation;
     }
 }

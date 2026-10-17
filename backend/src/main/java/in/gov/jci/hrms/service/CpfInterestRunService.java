@@ -492,7 +492,7 @@ public class CpfInterestRunService {
         BigDecimal projectedClosing = openingBalance.add(contributions).subtract(withdrawals).add(result.totalInterest());
 
         return new CpfInterestMemberBreakdown(employee.getId(), employee.getEmployeeCode(),
-                (employee.getFirstName() + " " + employee.getLastName()).trim(),
+                employee.firstAndLastName(),
                 openingBalance, contributions, withdrawals, eeInterest, erInterest, vpfInterest, result.totalInterest(), projectedClosing,
                 dataReviewRequired, dataReviewReason, anomaly.isPresent(), anomaly.orElse(null));
     }

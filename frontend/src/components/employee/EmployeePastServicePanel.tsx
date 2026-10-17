@@ -5,18 +5,9 @@ import { apiClient } from '../../api/client'
 import { describeApiError } from '../../lib/apiError'
 import { DatePicker } from '../common/DatePicker'
 import { ErrorState, LoadingState, SecondaryButton } from '../common/ui'
+import { PAST_SERVICE_ORGANIZATION_TYPE_OPTIONS, pastServiceOrganizationTypeLabel } from '../../lib/employeeOptions'
 import type { PastServiceOrganizationType, PastServicePayScalePattern, PastServiceRecordRequest, PastServiceRecordResponse } from '../../types/api'
 
-const ORGANIZATION_TYPES: PastServiceOrganizationType[] = [
-  'CENTRAL_GOVT',
-  'STATE_GOVT',
-  'CENTRAL_PSU',
-  'STATE_PSU',
-  'AUTONOMOUS_BODY',
-  'DEFENCE_ARMY_NAVY_AIRFORCE',
-  'PRIVATE_SECTOR',
-  'OTHER',
-]
 const PAY_SCALE_PATTERNS: PastServicePayScalePattern[] = ['IDA', 'CDA', 'CONSOLIDATED', 'OTHER']
 
 function emptyRequest(): PastServiceRecordRequest {
@@ -85,7 +76,7 @@ export function EmployeePastServicePanel({ employeeId }: { employeeId: number })
             </button>
           </div>
           <p className="text-xs text-slate-500">
-            {row.organizationType.replace(/_/g, ' ')} - {row.fromDate} to {row.toDate}
+            {pastServiceOrganizationTypeLabel(row.organizationType)} - {row.fromDate} to {row.toDate}
             {row.totalServiceDays != null ? ` (${row.totalServiceDays} days)` : ''}
           </p>
         </div>
@@ -110,9 +101,9 @@ export function EmployeePastServicePanel({ employeeId }: { employeeId: number })
                 onChange={(e) => setDraft({ ...draft, organizationType: e.target.value as PastServiceOrganizationType })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                {ORGANIZATION_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t.replace(/_/g, ' ')}
+                {PAST_SERVICE_ORGANIZATION_TYPE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>
@@ -151,7 +142,7 @@ export function EmployeePastServicePanel({ employeeId }: { employeeId: number })
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Last Drawn Basic</label>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Last Drawn Gross</label>
               <input
                 type="number"
                 step="0.01"

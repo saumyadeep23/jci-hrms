@@ -19,7 +19,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -49,14 +48,33 @@ class MobilePunchServiceTest {
     private GeofenceService geofenceService;
     @Mock
     private AttendanceAggregationService attendanceAggregationService;
+    @Mock
+    private in.gov.jci.hrms.repository.RegisteredDeviceRepository registeredDeviceRepository;
+    @Mock
+    private FaceTemplateService faceTemplateService;
+    @Mock
+    private AttendancePolicyService policyService;
+    @Mock
+    private PunchAttributionService attributionService;
+    @Mock
+    private AttendanceAuditService auditService;
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private MobilePunchService mobilePunchService;
+    private PunchSubmissionService punchSubmissionService;
     private Employee employee;
 
     @BeforeEach
     void setUp() {
-        mobilePunchService = new MobilePunchService(mobilePunchRepository, employeeRepository, geofenceService,
-                attendanceAggregationService);
+        // the real pipeline over mocked collaborators; "now" is pinned just after the punch times the tests use, so no clock-skew flag interferes
+        Clock serverNow = Clock.fixed(Instant.parse("2026-08-23T09:00:05Z"), ZoneId.of("UTC"));
+        PunchIngestService ingest = new PunchIngestService(mobilePunchRepository, employeeRepository, registeredDeviceRepository, geofenceService, faceTemplateService,
+                policyService, attributionService, auditService, attendanceAggregationService, serverNow);
+        punchSubmissionService = new PunchSubmissionService(ingest, mobilePunchRepository, transactionManager);
+        org.mockito.Mockito.lenient().when(policyService.current()).thenReturn(AttendancePolicyService.Policy.defaults());
+        org.mockito.Mockito.lenient().when(attributionService.attribute(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(LocalDate.of(2026, 8, 23));
+        mobilePunchService = new MobilePunchService(mobilePunchRepository, punchSubmissionService, policyService);
 
         Department department = new Department("ENG", "Engineering");
         Designation designation = new Designation("Field Officer");
@@ -67,7 +85,7 @@ class MobilePunchServiceTest {
 
     private MobilePunchRequest validRequest() {
         return new MobilePunchRequest(EMPLOYEE_ID, Instant.parse("2026-08-23T09:00:00Z"), PunchType.IN,
-                new BigDecimal("28.6139"), new BigDecimal("77.2090"), new BigDecimal("5.0"), "device-123", null);
+                new BigDecimal("28.6139"), new BigDecimal("77.2090"), new BigDecimal("5.0"), null, null);
     }
 
     @Test
@@ -109,6 +127,27 @@ class MobilePunchServiceTest {
     }
 
     @Test
+    void create_withDegradedBrowserAccuracy_preservesTheMeasurementForPersistence() {
+        MobilePunchRequest degradedAccuracy = new MobilePunchRequest(null, Instant.parse("2026-08-23T08:59:00.889Z"), PunchType.OUT,
+                new BigDecimal("28.4808"), new BigDecimal("77.3218"), new BigDecimal("1000000"), "device-123", null);
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        when(geofenceService.isWithinGeofence(any(Employee.class), any(BigDecimal.class), any(BigDecimal.class)))
+                .thenReturn(false);
+
+        ArgumentCaptor<MobilePunch> captor = ArgumentCaptor.forClass(MobilePunch.class);
+        when(mobilePunchRepository.saveAndFlush(captor.capture())).thenAnswer(inv -> {
+            MobilePunch saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 104L);
+            return saved;
+        });
+
+        MobilePunchResponse response = mobilePunchService.create(degradedAccuracy, EMPLOYEE_ID, false);
+
+        assertThat(response.id()).isEqualTo(104L);
+        assertThat(captor.getValue().getAccuracyMeters()).isEqualByComparingTo("1000000");
+    }
+
+    @Test
     void create_whenEmployeeMissing_throwsEmployeeNotFoundException() {
         when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.empty());
 
@@ -142,7 +181,7 @@ class MobilePunchServiceTest {
 
         mobilePunchService.create(validRequest(), EMPLOYEE_ID, false); // punchTime 2026-08-23T09:00:00Z = 2026-08-23T14:30 IST
 
-        verify(attendanceAggregationService).evaluateDay(EMPLOYEE_ID, LocalDate.of(2026, 8, 23));
+        verify(attendanceAggregationService).evaluateDay(EMPLOYEE_ID, LocalDate.of(2026, 8, 23), "LATE_PUNCH");
     }
 
     @Test
@@ -155,7 +194,7 @@ class MobilePunchServiceTest {
             ReflectionTestUtils.setField(saved, "id", 103L);
             return saved;
         });
-        when(attendanceAggregationService.evaluateDay(any(), any()))
+        when(attendanceAggregationService.evaluateDay(any(), any(), any()))
                 .thenThrow(new BusinessRuleViolationException("boom"));
 
         MobilePunchResponse response = mobilePunchService.create(validRequest(), EMPLOYEE_ID, false);
@@ -189,12 +228,13 @@ class MobilePunchServiceTest {
     }
 
     @Test
-    void create_forAnotherEmployee_whenOnBehalfOfOthersNotPermitted_throwsAccessDeniedException() {
+    void create_withClientEmployeeIdForAnotherEmployee_isRejected_andNothingIsSaved() {
         MobilePunchRequest forSomeoneElse = new MobilePunchRequest(99L, Instant.parse("2026-08-23T09:00:00Z"), PunchType.IN,
                 new BigDecimal("28.6139"), new BigDecimal("77.2090"), new BigDecimal("5.0"), "device-123", null);
 
         assertThatThrownBy(() -> mobilePunchService.create(forSomeoneElse, EMPLOYEE_ID, false))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        org.mockito.Mockito.verifyNoInteractions(mobilePunchRepository);
     }
 
     @Test
@@ -236,8 +276,7 @@ class MobilePunchServiceTest {
 
     @BeforeEach
     void setUpHistoryService() {
-        historyService = new MobilePunchService(mobilePunchRepository, employeeRepository, geofenceService,
-                attendanceAggregationService, FIXED_CLOCK);
+        historyService = new MobilePunchService(mobilePunchRepository, null, null, FIXED_CLOCK);
     }
 
     @Test

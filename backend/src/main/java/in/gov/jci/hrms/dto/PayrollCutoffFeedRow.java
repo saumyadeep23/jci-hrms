@@ -14,9 +14,11 @@ public record PayrollCutoffFeedRow(
         BigDecimal payableDays,
         BigDecimal lwpDays,
         int absentDays,
-        BigDecimal penaltyDays,
+        BigDecimal penaltyDays, // NET of validated condonation reversals
         BigDecimal approvedInServiceElDays,
         String financeOrderRef,
-        boolean isLocked
+        boolean isLocked,
+        BigDecimal grossLatePenaltyDays,
+        BigDecimal latePenaltyReversedDays
 ) {
 }

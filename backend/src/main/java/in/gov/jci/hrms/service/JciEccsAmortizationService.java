@@ -44,7 +44,8 @@ public class JciEccsAmortizationService {
     public BigDecimal computeMonthlyInterest(BigDecimal openingPrincipal, BigDecimal annualRatePercent) {
         return openingPrincipal.multiply(annualRatePercent)
                 .divide(HUNDRED, 10, RoundingMode.HALF_UP)
-                .divide(TWELVE, 2, RoundingMode.HALF_UP);
+                // JCIECCS policy: monthly reducing-balance interest is a whole rupee, rounded to nearest integer.
+                .divide(TWELVE, 0, RoundingMode.HALF_UP);
     }
 
     /**

@@ -17,8 +17,8 @@ import type {
 } from '../../../../types/api'
 import { emptyCtcItem, type LocalEmployment } from '../onboardingTypes'
 import { PensionSchemeSection } from '../../../../components/employee/PensionSchemeSection'
+import { RECRUITMENT_MODE_OPTIONS, recruitmentModeLabel, withCurrent } from '../../../../lib/employeeOptions'
 
-const RECRUITMENT_MODES: RecruitmentMode[] = ['DIRECT_RECRUITMENT', 'PROMOTION', 'DEPUTATION', 'COMPASSIONATE', 'ABSORPTION']
 const HEAD_TYPES: SalaryBreakdownHeadType[] = ['EARNING', 'DEDUCTION', 'EMPLOYER_STATUTORY', 'VENDOR_FEE']
 
 /** PIMS_SPEC.md Onboarding Step 6: 4-Tier Employment Category & Post Assignment. */
@@ -434,9 +434,9 @@ export function Step6Employment({ value, onChange }: { value: LocalEmployment; o
               onChange={(e) => onChange({ ...value, recruitmentMode: e.target.value as RecruitmentMode })}
               className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             >
-              {RECRUITMENT_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {m.replace(/_/g, ' ')}
+              {withCurrent(RECRUITMENT_MODE_OPTIONS, value.recruitmentMode, recruitmentModeLabel).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>

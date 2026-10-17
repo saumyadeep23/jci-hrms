@@ -24,7 +24,6 @@ import java.time.LocalDate;
 /** CPF Trust Members' List - GET /api/v1/payroll/trust/members(/summary), plus the member-scoped UAN-update and EPS-eligibility actions. Same role set as the rest of CpfTrustController. */
 @RestController
 @RequestMapping("/api/v1/payroll/trust/members")
-@PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN')")
 public class CpfTrustMemberController {
 
     private final CpfTrustMemberDirectoryService memberDirectoryService;
@@ -37,6 +36,7 @@ public class CpfTrustMemberController {
     }
 
     @GetMapping
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public Page<CpfTrustMemberResponse> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String search,
@@ -49,16 +49,19 @@ public class CpfTrustMemberController {
     }
 
     @GetMapping("/summary")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfTrustMemberSummaryResponse summary() {
         return memberDirectoryService.summary();
     }
 
     @GetMapping("/{employeeId}/eps-eligibility")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public CpfEpsEligibilityResponse epsEligibility(@PathVariable Long employeeId) {
         return epsEligibilityService.checkEligibility(employeeId);
     }
 
     @PutMapping("/{employeeId}/uan")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_PREPARE')")
     public CpfTrustMemberResponse updateUan(@PathVariable Long employeeId, @Valid @RequestBody UpdateUanRequest request) {
         return memberDirectoryService.updateUan(employeeId, request.uanNo());
     }

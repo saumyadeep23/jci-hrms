@@ -149,4 +149,9 @@ public class JciEccsLoanProduct {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    public void revise(BigDecimal maxAmount, int maxTenureMonths, boolean topupAllowed, BigDecimal topupMinRepaidPct, boolean active) {
+        this.maxAmount = maxAmount; this.maxTenureMonths = maxTenureMonths; this.topupAllowed = topupAllowed;
+        this.topupMinRepaidPct = topupMinRepaidPct; this.active = active;
+    }
 }

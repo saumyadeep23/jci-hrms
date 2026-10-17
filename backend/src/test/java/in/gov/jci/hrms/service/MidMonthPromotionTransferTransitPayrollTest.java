@@ -26,7 +26,6 @@ import in.gov.jci.hrms.entity.StateMaster;
 import in.gov.jci.hrms.entity.StateType;
 import in.gov.jci.hrms.entity.TransportAllowanceRate;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
-import in.gov.jci.hrms.repository.DailyAttendanceRepository;
 import in.gov.jci.hrms.repository.EmployeeNpsDeclarationRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.EmployeeVehicleAllotmentRepository;
@@ -40,6 +39,7 @@ import in.gov.jci.hrms.repository.PayrollMovementInputRepository;
 import in.gov.jci.hrms.repository.PayrollStatutoryParameterRepository;
 import in.gov.jci.hrms.repository.EmployeeCeaClaimRepository;
 import in.gov.jci.hrms.repository.PayrollTaxOverrideRepository;
+import in.gov.jci.hrms.repository.ProcurementAllowanceRateRepository;
 import in.gov.jci.hrms.repository.PtaxSlabRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import in.gov.jci.hrms.repository.StateMasterRepository;
@@ -124,10 +124,11 @@ class MidMonthPromotionTransferTransitPayrollTest {
     @Mock private EmployeeRepository employeeRepository;
     @Mock private RegularPayFixationRepository regularPayFixationRepository;
     @Mock private DaRateHistoryRepository daRateHistoryRepository;
-    @Mock private DailyAttendanceRepository dailyAttendanceRepository;
+    @Mock private PayrollAttendanceGateway payrollAttendanceGateway;
     @Mock private PayrollHraRateRepository payrollHraRateRepository;
     @Mock private TransportAllowanceRateRepository transportAllowanceRateRepository;
     @Mock private PtaxSlabRepository ptaxSlabRepository;
+    @Mock private ProcurementAllowanceRateRepository procurementAllowanceRateRepository;
     @Mock private StateMasterRepository stateMasterRepository;
     @Mock private PayrollStatutoryParameterRepository payrollStatutoryParameterRepository;
     @Mock private EmployeeNpsDeclarationRepository npsDeclarationRepository;
@@ -143,6 +144,9 @@ class MidMonthPromotionTransferTransitPayrollTest {
     @Mock private in.gov.jci.hrms.service.PayrollQueryService payrollQueryService;
     @Mock private CpfLoanPayrollRecoveryResolverService cpfLoanPayrollRecoveryResolverService;
     @Mock private JciEccsPayrollRecoveryResolverService jciEccsPayrollRecoveryResolverService;
+    @Mock private in.gov.jci.hrms.repository.TadaClaimRepository tadaClaimRepository;
+    @Mock private in.gov.jci.hrms.repository.MedicalClaimRepository medicalClaimRepository;
+    @Mock private in.gov.jci.hrms.repository.ArrearBillLineRepository arrearBillLineRepository;
     @Mock private in.gov.jci.hrms.repository.EmployeeDeputationRecordRepository deputationRecordRepository;
 
     private PayrollBatchComputationService service;
@@ -156,13 +160,15 @@ class MidMonthPromotionTransferTransitPayrollTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(payrollAttendanceGateway.lossOfPayDays(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(java.math.BigDecimal.ZERO);
         service = new PayrollBatchComputationService(payrollBatchRepository, payrollMonthlyRecordRepository,
                 payrollMonthlyHeadItemRepository, payrollMonthlyStatutoryItemRepository, employeeRepository, regularPayFixationRepository, daRateHistoryRepository,
-                dailyAttendanceRepository, payrollHraRateRepository, transportAllowanceRateRepository, ptaxSlabRepository,
-                stateMasterRepository, payrollStatutoryParameterRepository, npsDeclarationRepository, vehicleAllotmentRepository,
+                payrollAttendanceGateway, payrollHraRateRepository, transportAllowanceRateRepository, ptaxSlabRepository,
+                procurementAllowanceRateRepository, stateMasterRepository, payrollStatutoryParameterRepository, npsDeclarationRepository, vehicleAllotmentRepository,
                 quarterAllotmentService, encashmentRepository, payrollMovementInputRepository, payrollTdsEngine, payrollTaxOverrideRepository, ceaClaimRepository,
                 suspensionRecordRepository, suspensionNecRepository, deputationRecordRepository, payrollQueryService,
-                cpfLoanPayrollRecoveryResolverService, jciEccsPayrollRecoveryResolverService);
+                cpfLoanPayrollRecoveryResolverService, jciEccsPayrollRecoveryResolverService,
+                tadaClaimRepository, medicalClaimRepository, arrearBillLineRepository);
         when(cpfLoanPayrollRecoveryResolverService.resolve(any(), any())).thenReturn(CpfLoanPayrollRecoveryResolverService.RecoveryAmounts.ZERO);
         when(jciEccsPayrollRecoveryResolverService.resolve(any(), any())).thenReturn(JciEccsPayrollRecoveryResolverService.RecoveryAmounts.ZERO);
 

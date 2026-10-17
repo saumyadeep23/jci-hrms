@@ -12,17 +12,29 @@ import { FormErrorBanner } from '../common/FormErrorBanner'
 import { Badge, ErrorState, FieldError, LoadingState, PrimaryButton, errorInputClass } from '../common/ui'
 import { PincodeAddressFields, EMPTY_ADDRESS, type AddressValue } from './PincodeAddressFields'
 import { DocumentUploadField } from '../../pages/hr/onboarding/DocumentUploadField'
-import { PensionSchemeSection } from './PensionSchemeSection'
 import { EmployeeVehicleAllotmentSection } from './EmployeeVehicleAllotmentSection'
 import { EmployeeQualificationsPanel } from './EmployeeQualificationsPanel'
 import { EmployeePastServicePanel } from './EmployeePastServicePanel'
 import { EmployeeFamilyNomineesPanel } from './EmployeeFamilyNomineesPanel'
 import { EmployeeQuarterAllotmentsPanel } from './EmployeeQuarterAllotmentsPanel'
+import {
+  BLOOD_GROUP_OPTIONS,
+  BLOOD_GROUP_PLACEHOLDER,
+  DISABILITY_BAND_OPTIONS,
+  GENDER_OPTIONS,
+  MARITAL_STATUS_OPTIONS,
+  UDID_MAX_LENGTH,
+  normalisePersonName,
+  normaliseUdid,
+  udidError,
+  validatePersonNames,
+} from '../../lib/employeeOptions'
 import type {
   BloodGroup,
-  DepartmentResponse,
   DesignationResponse,
-  DpcResponse,
+  DisabilityBand,
+  DisabilityPercentageBand,
+  DisabilityTypeOption,
   EmployeeAddressRequest,
   EmployeeAddressResponse,
   EmployeeBankAccountRequest,
@@ -31,18 +43,27 @@ import type {
   EmployeeResponse,
   EmployeeStatus,
   Gender,
+  LanguageOption,
   MaritalStatus,
   Page,
-  PostMasterResponse,
-  RegionalOfficeResponse,
+  ReligionOption,
   Salutation,
   SocialCategory,
   SocialProfileRequest,
   SocialProfileResponse,
 } from '../../types/api'
 
+/** Display-only labels for the 5 approved bands (mirrors DisabilityPercentageBand.getLabel() server-side) - the bands themselves are a fixed, backend-validated 5-value set, not master data a frontend/backend pair could drift on. */
+const DISABILITY_BAND_LABELS: Record<DisabilityPercentageBand, string> = {
+  PCT_40_49: '40% - 49%',
+  PCT_50_59: '50% - 59%',
+  PCT_60_69: '60% - 69%',
+  PCT_70_79: '70% - 79%',
+  PCT_80_PLUS: '80% and above',
+}
+
 const TABS = [
-  'Personal & Bio-Data',
+  'Personal Details',
   'Employment & Post',
   'Contact',
   'Bank Account',
@@ -56,7 +77,6 @@ type Tab = (typeof TABS)[number]
 
 const PLACEHOLDER_PHONE_PATTERN = /^9{10}$|^900000/
 
-/** dd-MM-yyyy/ISO parsed via the local-time Date constructor (never `new Date(isoString)`) so a date-only value never shifts a day under a UTC-behind timezone - see lib/date.ts's own javadoc for why. */
 function isoToLocalDate(iso: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
   if (!m) return null
@@ -68,57 +88,28 @@ function toIso(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** Mirrors SuperannuationCalculator.lastDayRuleAnniversary (Java) - last day of the birth month at `age`, or the preceding month if born on the 1st. */
 function lastDayRuleAnniversary(dob: Date, age: number): Date {
   const targetYear = dob.getFullYear() + age
-  if (dob.getDate() === 1) {
-    return new Date(targetYear, dob.getMonth(), 0)
-  }
-  return new Date(targetYear, dob.getMonth() + 1, 0)
+  return dob.getDate() === 1 ? new Date(targetYear, dob.getMonth(), 0) : new Date(targetYear, dob.getMonth() + 1, 0)
 }
 
-/** doj + 5 years - 1 day - mirrors SuperannuationCalculator's Director term-end rule. */
 function directorTermEnd(doj: Date): Date {
   const d = new Date(doj.getFullYear() + 5, doj.getMonth(), doj.getDate())
   d.setDate(d.getDate() - 1)
   return d
 }
 
-interface SuperannuationPreview {
-  date: string
-  isDirector: boolean
-}
+interface SuperannuationPreview { date: string; isDirector: boolean }
 
-/**
- * Live, client-side mirror of SuperannuationCalculator.calculateSuperannuationDate (Java) /
- * fn_calculate_jci_superannuation_date (V31/V53/V54 DB trigger) - REGULAR staff retire at 58, Board
- * Directors at 60 or 5 years from date of joining (whichever is earlier). "Director" is read off the
- * selected designation's categoryType (the same signal the DB trigger now falls back to for a direct
- * designation edit like this one - see V54) or its grade-scale cadre (BOARD) as a secondary signal.
- * This is a preview only - the persisted, authoritative date still comes from the DB trigger once
- * the employee is actually saved.
- */
-function calculateSuperannuation(
-  dobIso: string,
-  dojIso: string,
-  designationId: string,
-  designations: DesignationResponse[],
-): SuperannuationPreview | null {
+function calculateSuperannuation(dobIso: string, dojIso: string, designationId: string, designations: DesignationResponse[]): SuperannuationPreview | null {
   const dob = isoToLocalDate(dobIso)
   if (!dob) return null
-
   const designation = designations.find((d) => String(d.id) === designationId)
   const isDirector = designation?.categoryType === 'Director' || designation?.cadre === 'BOARD'
-
   const ageBasedDate = lastDayRuleAnniversary(dob, isDirector ? 60 : 58)
-  if (!isDirector) {
-    return { date: toIso(ageBasedDate), isDirector: false }
-  }
-
+  if (!isDirector) return { date: toIso(ageBasedDate), isDirector: false }
   const doj = dojIso ? isoToLocalDate(dojIso) : null
-  if (!doj) {
-    return { date: toIso(ageBasedDate), isDirector: true }
-  }
+  if (!doj) return { date: toIso(ageBasedDate), isDirector: true }
   const termEndDate = directorTermEnd(doj)
   return { date: toIso(termEndDate < ageBasedDate ? termEndDate : ageBasedDate), isDirector: true }
 }
@@ -155,6 +146,12 @@ type EmployeeForm = {
   isEpsEligible: boolean
   isEpsHigherPensionEligible: boolean
   pranNumber: string
+  religionId: string
+  motherLanguageId: string
+  heightFeet: string
+  heightInches: string
+  serviceBookNumber: string
+  personalMarkOfIdentification: string
 }
 
 type BankForm = {
@@ -180,7 +177,7 @@ function employeeFormFrom(employee: EmployeeResponse): EmployeeForm {
     salutation: employee.salutation,
     firstName: employee.firstName,
     middleName: employee.middleName ?? '',
-    lastName: employee.lastName,
+    lastName: employee.lastName ?? '',
     gender: employee.gender,
     dateOfBirth: employee.dateOfBirth,
     maritalStatus: employee.maritalStatus,
@@ -207,6 +204,12 @@ function employeeFormFrom(employee: EmployeeResponse): EmployeeForm {
     isEpsEligible: employee.isEpsEligible,
     isEpsHigherPensionEligible: employee.isEpsHigherPensionEligible,
     pranNumber: employee.pranNumber ?? '',
+    religionId: employee.religionId != null ? String(employee.religionId) : '',
+    motherLanguageId: employee.motherLanguageId != null ? String(employee.motherLanguageId) : '',
+    heightFeet: employee.heightFeet != null ? String(employee.heightFeet) : '',
+    heightInches: employee.heightInches != null ? String(employee.heightInches) : '',
+    serviceBookNumber: employee.serviceBookNumber != null ? String(employee.serviceBookNumber) : '',
+    personalMarkOfIdentification: employee.personalMarkOfIdentification ?? '',
   }
 }
 
@@ -285,14 +288,7 @@ function EditEmployeeForm({
 }) {
   const { show } = useToast()
   const queryClient = useQueryClient()
-  const [tab, setTab] = useState<Tab>('Personal & Bio-Data')
-  // Family & Nominees saves independently via its own button/endpoint, not through this form's
-  // submit - the bug this guards against: a user fills that tab, clicks THIS button (identically
-  // labeled "Save Changes" and far more prominent - full-width, bottom of the modal, on every tab)
-  // instead of the panel's own, gets a false-positive "Employee updated." toast, and the modal closes
-  // with the family data never sent anywhere. Blocking this button while that tab has unsaved edits
-  // forces the user through the panel's own save first, so nothing gets silently discarded.
-  const [familyTabDirty, setFamilyTabDirty] = useState(false)
+  const [tab, setTab] = useState<Tab>('Personal Details')
 
   const presentAddress = addresses.find((a) => a.addressType === 'PRESENT')
   const permanentAddress = addresses.find((a) => a.addressType === 'PERMANENT')
@@ -307,30 +303,10 @@ function EditEmployeeForm({
   const [bankForm, setBankForm] = useState<BankForm>(() => bankFormFrom(primaryBankAccount))
   const initialBankForm = useMemo(() => bankFormFrom(primaryBankAccount), [primaryBankAccount])
 
-  const departmentsQuery = useQuery({
-    queryKey: ['departments-all'],
-    queryFn: async () => (await apiClient.get<Page<DepartmentResponse>>('/departments', { params: { size: 200 } })).data.content,
-  })
   const designationsQuery = useQuery({
     queryKey: ['designations-all'],
     queryFn: async () => (await apiClient.get<Page<DesignationResponse>>('/designations', { params: { size: 200 } })).data.content,
   })
-  const officesQuery = useQuery({
-    queryKey: ['regional-offices-all'],
-    queryFn: async () => (await apiClient.get<Page<RegionalOfficeResponse>>('/regional-offices', { params: { size: 500 } })).data.content,
-  })
-  const dpcsQuery = useQuery({
-    queryKey: ['dpcs-all'],
-    queryFn: async () => (await apiClient.get<Page<DpcResponse>>('/dpcs', { params: { size: 500 } })).data.content,
-  })
-  const availablePostsQuery = useQuery({
-    queryKey: ['posts-available-for-assignment', employee.id],
-    queryFn: async () =>
-      (
-        await apiClient.get<Page<PostMasterResponse>>('/v1/posts/available-for-assignment', { params: { employeeId: employee.id, size: 500 } })
-      ).data.content,
-  })
-
   const socialProfileQuery = useQuery({
     queryKey: ['employee-social-profile', employee.id],
     queryFn: async () => {
@@ -344,8 +320,11 @@ function EditEmployeeForm({
     socialCategory: 'GEN',
     subCasteCommunity: '',
     isPwbd: false,
-    disabilityType: '',
-    disabilityPercentage: null,
+    disabilityTypeId: null,
+    disabilityBand: null,
+    udid: '',
+    isExServiceman: false,
+    isEws: false,
   })
   useEffect(() => {
     if (socialProfileQuery.data) {
@@ -353,15 +332,49 @@ function EditEmployeeForm({
         socialCategory: socialProfileQuery.data.socialCategory,
         subCasteCommunity: socialProfileQuery.data.subCasteCommunity ?? '',
         isPwbd: socialProfileQuery.data.isPwbd,
-        disabilityType: socialProfileQuery.data.disabilityType ?? '',
-        disabilityPercentage: socialProfileQuery.data.disabilityPercentage ?? null,
+        disabilityTypeId: socialProfileQuery.data.disabilityTypeId ?? null,
+        disabilityBand: socialProfileQuery.data.disabilityBand ?? null,
+        udid: socialProfileQuery.data.udid ?? '',
+        isExServiceman: socialProfileQuery.data.isExServiceman,
+        isEws: socialProfileQuery.data.isEws,
       })
     }
   }, [socialProfileQuery.data])
   const socialProfileMutation = useMutation({
-    mutationFn: async () => apiClient.put(`/employees/${employee.id}/social-profile`, socialForm),
+    // The certified percentage is no longer written from this form (V146) - the band is authoritative and the historical value is kept as recorded.
+    mutationFn: async () =>
+      apiClient.put(`/employees/${employee.id}/social-profile`, {
+        ...socialForm,
+        disabilityPercentage: null,
+        disabilityBand: socialForm.isPwbd ? socialForm.disabilityBand : null,
+        udid: socialForm.isPwbd ? normaliseUdid(socialForm.udid) || null : null,
+      } satisfies SocialProfileRequest),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['employee-social-profile', employee.id] }),
   })
+  const socialFieldErrors = getFieldErrors(socialProfileMutation.error)
+  const udidFormatProblem = socialForm.isPwbd && socialForm.udid !== '' ? udidError(socialForm.udid, false) : null
+  // Controlled Disability Type dropdown source (V127) - backend master is authoritative (Spec Section 83/89).
+  const disabilityTypesQuery = useQuery({
+    queryKey: ['master', 'disability-types'],
+    queryFn: async () => (await apiClient.get<DisabilityTypeOption[]>('/v1/master/disability-types')).data,
+  })
+  // HR-approved suggested replacement for a retired legacy type - shown only, never applied automatically.
+  const suggestedCode = socialProfileQuery.data?.suggestedDisabilityTypeCode
+  const suggestedType = suggestedCode ? disabilityTypesQuery.data?.find((o) => o.code === suggestedCode) : undefined
+  // Controlled Religion/Mother Language dropdown sources (V126) - never hard-coded in React (Spec Section 71/11).
+  const religionsQuery = useQuery({
+    queryKey: ['master', 'religions'],
+    queryFn: async () => (await apiClient.get<ReligionOption[]>('/v1/master/religions')).data,
+  })
+  const languagesQuery = useQuery({
+    queryKey: ['master', 'languages'],
+    queryFn: async () => (await apiClient.get<LanguageOption[]>('/v1/master/languages')).data,
+  })
+  // Preview only (Spec Section 76) - backend derivation on save is authoritative.
+  const previewedMinorityClassification = useMemo(
+    () => religionsQuery.data?.find((r) => String(r.id) === form.religionId)?.minorityClassification ?? null,
+    [religionsQuery.data, form.religionId],
+  )
 
   const superannuationPreview = useMemo(
     () => calculateSuperannuation(form.dateOfBirth, form.dateOfJoining, form.designationId, designationsQuery.data ?? []),
@@ -382,38 +395,30 @@ function EditEmployeeForm({
     bankForm.bankIfsc !== initialBankForm.bankIfsc
 
   const updateMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (saveTab: 'Personal Details' | 'Contact' | 'Address' | 'Bank Account') => {
+      // The update API is a complete-record request. Start from the last saved employee record
+      // and overlay only the fields belonging to the active tab, so unsaved edits on another tab
+      // can never be submitted accidentally.
+      const saved = employeeFormFrom(employee)
+      const source: EmployeeForm = saveTab === 'Personal Details'
+        ? { ...saved, ...form, personalEmail: saved.personalEmail, officialEmail: saved.officialEmail, phone: saved.phone, officialMobile: saved.officialMobile }
+        : { ...saved, personalEmail: form.personalEmail, officialEmail: form.officialEmail, phone: form.phone, officialMobile: form.officialMobile }
       const employeePayload: EmployeeRequest = {
-        salutation: form.salutation,
-        firstName: form.firstName,
-        middleName: form.middleName || null,
-        lastName: form.lastName,
-        gender: form.gender,
-        dateOfBirth: form.dateOfBirth,
-        maritalStatus: form.maritalStatus,
-        bloodGroup: form.bloodGroup || null,
-        nationality: form.nationality,
-        motherTongue: form.motherTongue || null,
-        panNumber: form.panNumber,
-        cpfAcNo: form.cpfAcNo,
-        uanNo: form.uanNo || null,
-        aadhaarNumber: form.aadhaarNumber || null,
-        personalEmail: form.personalEmail,
-        officialEmail: form.officialEmail || null,
-        phone: form.phone,
-        officialMobile: form.officialMobile || null,
-        dateOfJoining: form.dateOfJoining,
-        departmentId: Number(form.departmentId),
-        designationId: Number(form.designationId),
-        roId: form.roId ? Number(form.roId) : null,
-        dpcId: form.dpcId ? Number(form.dpcId) : null,
-        status: form.status,
-        geofenceExempted: form.geofenceExempted,
-        postId: form.postId ? Number(form.postId) : null,
-        isNpsEligible: form.isNpsEligible,
-        isEpsEligible: form.isEpsEligible,
-        isEpsHigherPensionEligible: form.isEpsEligible ? form.isEpsHigherPensionEligible : false,
-        pranNumber: form.pranNumber || null,
+        salutation: source.salutation, firstName: normalisePersonName(source.firstName), middleName: normalisePersonName(source.middleName) || null,
+        lastName: normalisePersonName(source.lastName) || null, gender: source.gender, dateOfBirth: source.dateOfBirth,
+        maritalStatus: source.maritalStatus, bloodGroup: source.bloodGroup || null, nationality: source.nationality,
+        motherTongue: source.motherTongue || null, panNumber: source.panNumber, cpfAcNo: source.cpfAcNo,
+        uanNo: source.uanNo || null, aadhaarNumber: source.aadhaarNumber || null, personalEmail: source.personalEmail,
+        officialEmail: source.officialEmail || null, phone: source.phone, officialMobile: source.officialMobile || null,
+        dateOfJoining: source.dateOfJoining, departmentId: Number(source.departmentId), designationId: Number(source.designationId),
+        roId: source.roId ? Number(source.roId) : null, dpcId: source.dpcId ? Number(source.dpcId) : null,
+        status: source.status, geofenceExempted: source.geofenceExempted, postId: null,
+        isNpsEligible: source.isNpsEligible, isEpsEligible: source.isEpsEligible,
+        isEpsHigherPensionEligible: source.isEpsEligible ? source.isEpsHigherPensionEligible : false, pranNumber: source.pranNumber || null,
+        religionId: source.religionId ? Number(source.religionId) : null, motherLanguageId: source.motherLanguageId ? Number(source.motherLanguageId) : null,
+        heightFeet: source.heightFeet ? Number(source.heightFeet) : null, heightInches: source.heightInches ? Number(source.heightInches) : null,
+        serviceBookNumber: source.serviceBookNumber ? Number(source.serviceBookNumber) : null,
+        personalMarkOfIdentification: source.personalMarkOfIdentification || null,
       }
 
       const finalPresent = presentSameAsPermanent ? permanent : present
@@ -438,12 +443,15 @@ function EditEmployeeForm({
         pinCode: finalPresent.pinCode,
       }
 
-      await Promise.all([
-        apiClient.put(`/employees/${employee.id}`, employeePayload),
-        apiClient.put(`/v1/employees/${employee.id}/addresses`, permanentPayload),
-        apiClient.put(`/v1/employees/${employee.id}/addresses`, presentPayload),
-        bankFormDirty
-          ? apiClient.post(`/v1/employees/${employee.id}/bank-accounts`, {
+      if (saveTab === 'Personal Details' || saveTab === 'Contact') {
+        await apiClient.put(`/employees/${employee.id}`, employeePayload)
+      } else if (saveTab === 'Address') {
+        await Promise.all([
+          apiClient.put(`/v1/employees/${employee.id}/addresses`, permanentPayload),
+          apiClient.put(`/v1/employees/${employee.id}/addresses`, presentPayload),
+        ])
+      } else if (bankFormDirty) {
+        await apiClient.post(`/v1/employees/${employee.id}/bank-accounts`, {
               bankName: bankForm.bankName,
               bankBranch: bankForm.bankBranch,
               bankAccountNumber: bankForm.bankAccountNumber,
@@ -451,8 +459,7 @@ function EditEmployeeForm({
               bankIfsc: bankForm.bankIfsc,
               cancelledChequeS3Key: bankForm.cancelledChequeS3Key,
             } satisfies EmployeeBankAccountRequest)
-          : Promise.resolve(),
-      ])
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employees'] })
@@ -460,31 +467,41 @@ function EditEmployeeForm({
       queryClient.invalidateQueries({ queryKey: ['employee-360', employee.id] })
       queryClient.invalidateQueries({ queryKey: ['employee-addresses', employee.id] })
       queryClient.invalidateQueries({ queryKey: ['employee-bank-accounts', employee.id] })
-      queryClient.invalidateQueries({ queryKey: ['posts-available-for-assignment', employee.id] })
-      queryClient.invalidateQueries({ queryKey: ['posts-vacant'] })
-      show({ tone: 'success', message: 'Employee updated.' })
-      onClose()
+      show({ tone: 'success', message: 'Changes saved for this tab.' })
     },
   })
   const fieldErrors = getFieldErrors(updateMutation.error)
 
   const bankMismatch = bankFormDirty && bankForm.bankAccountNumber !== bankForm.reenterBankAccountNumber
 
+  // Same rules as Onboarding and the server, applied strictly only to the name parts changed in this edit, so an existing legacy name
+  // (e.g. one with a hyphen) never blocks an unrelated change. Middle/last name are optional.
+  const nameErrors = validatePersonNames(form, {
+    firstName: employee.firstName,
+    middleName: employee.middleName,
+    lastName: employee.lastName,
+  })
+  const firstNameError = nameErrors.firstName ?? fieldErrors?.firstName ?? null
+  const middleNameError = nameErrors.middleName ?? fieldErrors?.middleName ?? null
+  const lastNameError = nameErrors.lastName ?? fieldErrors?.lastName ?? null
+
+  const saveableTab = tab === 'Personal Details' || tab === 'Contact' || tab === 'Address' || tab === 'Bank Account'
   const formValid =
-    form.firstName.trim() !== '' && form.lastName.trim() !== '' && form.dateOfBirth !== '' &&
-    form.dateOfJoining !== '' && form.panNumber.trim() !== '' && form.cpfAcNo.trim() !== '' && form.personalEmail.trim() !== '' &&
-    form.phone.trim() !== '' && form.departmentId !== '' && form.designationId !== '' && !bankMismatch
+    (tab === 'Personal Details'
+      ? form.firstName.trim() !== '' && nameErrors.firstName === null && nameErrors.middleName === null && nameErrors.lastName === null &&
+        form.dateOfBirth !== '' && form.panNumber.trim() !== '' && form.cpfAcNo.trim() !== ''
+      : tab === 'Contact'
+        ? form.personalEmail.trim() !== '' && form.phone.trim().length === 10
+        : tab === 'Bank Account'
+          ? !bankMismatch
+          : true)
 
   return (
     <Modal title={`Edit ${employee.fullName}`} onClose={onClose} maxWidthClassName="max-w-4xl">
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (familyTabDirty) {
-            show({ tone: 'error', message: "You have unsaved Family & Nominees changes - click that tab's own \"Save Family & Nominees\" button first." })
-            return
-          }
-          updateMutation.mutate()
+          if (saveableTab) updateMutation.mutate(tab)
         }}
       >
         {updateMutation.isError && (
@@ -506,7 +523,7 @@ function EditEmployeeForm({
           ))}
         </div>
 
-        {tab === 'Personal & Bio-Data' && (
+        {tab === 'Personal Details' && (
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Salutation</label>
@@ -523,69 +540,81 @@ function EditEmployeeForm({
             </div>
             <div />
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">First Name</label>
+              <label htmlFor="edit-first-name" className="mb-1 block text-xs font-medium text-slate-600">First Name</label>
               <input
+                id="edit-first-name"
                 required
+                aria-invalid={firstNameError !== null}
                 value={form.firstName}
                 onChange={(e) => setForm({ ...form, firstName: e.target.value })}
-                className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm ${errorInputClass(Boolean(fieldErrors?.firstName))}`}
+                className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm ${errorInputClass(firstNameError !== null)}`}
               />
-              <FieldError message={fieldErrors?.firstName} />
+              <FieldError message={firstNameError} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Middle Name</label>
+              <label htmlFor="edit-middle-name" className="mb-1 block text-xs font-medium text-slate-600">Middle Name (optional)</label>
               <input
+                id="edit-middle-name"
+                aria-invalid={middleNameError !== null}
                 value={form.middleName}
                 onChange={(e) => setForm({ ...form, middleName: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm ${errorInputClass(middleNameError !== null)}`}
               />
+              <FieldError message={middleNameError} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Last Name</label>
+              <label htmlFor="edit-last-name" className="mb-1 block text-xs font-medium text-slate-600">Last Name (optional)</label>
               <input
-                required
+                id="edit-last-name"
+                aria-invalid={lastNameError !== null}
                 value={form.lastName}
                 onChange={(e) => setForm({ ...form, lastName: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm ${errorInputClass(lastNameError !== null)}`}
               />
+              <FieldError message={lastNameError} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Gender</label>
+              <label htmlFor="edit-gender" className="mb-1 block text-xs font-medium text-slate-600">Gender</label>
               <select
+                id="edit-gender"
                 value={form.gender}
                 onChange={(e) => setForm({ ...form, gender: e.target.value as Gender })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                <option value="MALE">Male</option>
-                <option value="FEMALE">Female</option>
-                <option value="OTHER">Other</option>
+                {GENDER_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Marital Status</label>
+              <label htmlFor="edit-marital-status" className="mb-1 block text-xs font-medium text-slate-600">Marital Status</label>
               <select
+                id="edit-marital-status"
                 value={form.maritalStatus}
                 onChange={(e) => setForm({ ...form, maritalStatus: e.target.value as MaritalStatus })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                <option value="SINGLE">Single</option>
-                <option value="MARRIED">Married</option>
-                <option value="WIDOWED">Widowed</option>
-                <option value="DIVORCED">Divorced</option>
-                <option value="OTHER">Other</option>
+                {MARITAL_STATUS_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Blood Group</label>
+              <label htmlFor="edit-blood-group" className="mb-1 block text-xs font-medium text-slate-600">Blood Group</label>
               <select
+                id="edit-blood-group"
                 value={form.bloodGroup}
                 onChange={(e) => setForm({ ...form, bloodGroup: (e.target.value || '') as BloodGroup | '' })}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               >
-                <option value="">Unknown</option>
-                {(['A_POSITIVE', 'A_NEGATIVE', 'B_POSITIVE', 'B_NEGATIVE', 'AB_POSITIVE', 'AB_NEGATIVE', 'O_POSITIVE', 'O_NEGATIVE'] as const).map((bg) => (
-                  <option key={bg} value={bg}>
-                    {bg.replace('_', ' ')}
+                <option value="">{BLOOD_GROUP_PLACEHOLDER}</option>
+                {BLOOD_GROUP_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>
@@ -659,13 +688,103 @@ function EditEmployeeForm({
                 On record: {employee.aadhaarRefNumber ?? 'none'}. Enter a new 12-digit Aadhaar only to replace it.
               </p>
             </div>
+            {form.motherTongue && !form.motherLanguageId && (
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Mother Tongue</label>
+              {/* Legacy free-text value (V27) - reference only, never a competing editable SSOT
+                  alongside the controlled Mother Language dropdown below (Spec Section 12/ML10). */}
+              <label className="mb-1 block text-xs font-medium text-slate-600">Legacy Mother Tongue (reference only)</label>
               <input
+                readOnly
                 value={form.motherTongue}
-                onChange={(e) => setForm({ ...form, motherTongue: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                placeholder="Not recorded"
+                className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500"
               />
+            </div>
+            )}
+
+            <div className="col-span-2 mt-2 rounded-md border border-slate-200 p-3">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Religion, Mother Language &amp; Bio-Data</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Religion</label>
+                  <select
+                    value={form.religionId}
+                    onChange={(e) => setForm({ ...form, religionId: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    <option value="">Select...</option>
+                    {religionsQuery.data?.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">National Minority Classification</label>
+                  <input
+                    readOnly
+                    value={previewedMinorityClassification ? previewedMinorityClassification.replaceAll('_', ' ') : ''}
+                    placeholder="Select a Religion"
+                    className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-400">Derived from Religion - not independently editable.</p>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Mother Language</label>
+                  <select
+                    value={form.motherLanguageId}
+                    onChange={(e) => setForm({ ...form, motherLanguageId: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    <option value="">Select...</option>
+                    {languagesQuery.data?.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Service Book Number</label>
+                  <input
+                    type="number"
+                    value={form.serviceBookNumber}
+                    onChange={(e) => setForm({ ...form, serviceBookNumber: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Height</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Feet"
+                      value={form.heightFeet}
+                      onChange={(e) => setForm({ ...form, heightFeet: e.target.value })}
+                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="11"
+                      placeholder="Inches"
+                      value={form.heightInches}
+                      onChange={(e) => setForm({ ...form, heightInches: e.target.value })}
+                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Personal Mark of Identification</label>
+                  <input
+                    value={form.personalMarkOfIdentification}
+                    onChange={(e) => setForm({ ...form, personalMarkOfIdentification: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="col-span-2 mt-2 rounded-md border border-slate-200 p-3">
@@ -682,7 +801,7 @@ function EditEmployeeForm({
                         onChange={(e) => setSocialForm({ ...socialForm, socialCategory: e.target.value as SocialCategory })}
                         className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                       >
-                        {(['GEN', 'SC', 'ST', 'OBC_NCL', 'EWS', 'OTHER'] as SocialCategory[]).map((c) => (
+                        {(['GEN', 'SC', 'ST', 'OBC_NCL', 'OTHER'] as SocialCategory[]).map((c) => (
                           <option key={c} value={c}>
                             {c.replace('_', '-')}
                           </option>
@@ -697,11 +816,43 @@ function EditEmployeeForm({
                         className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                       />
                     </div>
+                    {/* EWS / Ex-Servicemen: employee-level Personal Details
+                        & Bio-Data attributes (PIMS Personal Particulars
+                        Phase 2) - never Family & Nominee (Spec Section
+                        75-78). HR retains direct edit here per Spec Section
+                        79-80/91; an employee only ever reaches these three
+                        fields through the ESS change-request flow, not this
+                        modal. */}
+                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={socialForm.isExServiceman}
+                        onChange={(e) => setSocialForm({ ...socialForm, isExServiceman: e.target.checked })}
+                      />
+                      Ex-Serviceman
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={socialForm.isEws}
+                        onChange={(e) => setSocialForm({ ...socialForm, isEws: e.target.checked })}
+                      />
+                      Economically Weaker Section (EWS)
+                    </label>
                     <label className="flex items-center gap-2 text-sm text-slate-700">
                       <input
                         type="checkbox"
                         checked={socialForm.isPwbd}
-                        onChange={(e) => setSocialForm({ ...socialForm, isPwbd: e.target.checked })}
+                        onChange={(e) =>
+                          setSocialForm({
+                            ...socialForm,
+                            isPwbd: e.target.checked,
+                            // DIS23/24 client-side too - unchecking Disability clears type/band/UDID in the same change.
+                            disabilityTypeId: e.target.checked ? socialForm.disabilityTypeId : null,
+                            disabilityBand: e.target.checked ? socialForm.disabilityBand : null,
+                            udid: e.target.checked ? socialForm.udid : '',
+                          })
+                        }
                       />
                       Person with Benchmark Disability (PwBD)
                     </label>
@@ -709,25 +860,94 @@ function EditEmployeeForm({
                     {socialForm.isPwbd && (
                       <>
                         <div>
-                          <label className="mb-1 block text-xs font-medium text-slate-600">Disability Type</label>
-                          <input
-                            value={socialForm.disabilityType ?? ''}
-                            onChange={(e) => setSocialForm({ ...socialForm, disabilityType: e.target.value })}
-                            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                          />
+                          <label htmlFor="edit-disability-type" className="mb-1 block text-xs font-medium text-slate-600">Disability Type</label>
+                          <select
+                            id="edit-disability-type"
+                            aria-invalid={Boolean(socialFieldErrors?.disabilityTypeId)}
+                            value={socialForm.disabilityTypeId ?? ''}
+                            onChange={(e) =>
+                              setSocialForm({ ...socialForm, disabilityTypeId: e.target.value ? Number(e.target.value) : null })
+                            }
+                            className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm ${errorInputClass(Boolean(socialFieldErrors?.disabilityTypeId))}`}
+                          >
+                            <option value="">Select...</option>
+                            {disabilityTypesQuery.data?.map((option) => (
+                              <option key={option.id} value={option.id}>
+                                {option.label}
+                              </option>
+                            ))}
+                            {/* A retired legacy type stays visible (never blanked); HR replaces it deliberately. */}
+                            {socialProfileQuery.data?.disabilityTypeActive === false &&
+                              socialProfileQuery.data.disabilityTypeId != null &&
+                              !disabilityTypesQuery.data?.some((o) => o.id === socialProfileQuery.data?.disabilityTypeId) && (
+                                <option value={socialProfileQuery.data.disabilityTypeId}>
+                                  {socialProfileQuery.data.disabilityTypeLabel ?? 'Existing type'} (retired - HR review)
+                                </option>
+                              )}
+                          </select>
+                          <FieldError message={socialFieldErrors?.disabilityTypeId} />
+                          {socialProfileQuery.data?.disabilityTypeActive === false && (
+                            <p role="status" className="mt-1 text-xs text-amber-700">
+                              This disability type has been retired.
+                              {suggestedType
+                                ? ` Suggested replacement: ${suggestedType.label} - not applied automatically; select it to confirm.`
+                                : ' HR review needed to choose a current type.'}
+                            </p>
+                          )}
                         </div>
                         <div>
-                          <label className="mb-1 block text-xs font-medium text-slate-600">Disability Percentage</label>
+                          <label htmlFor="edit-disability-band" className="mb-1 block text-xs font-medium text-slate-600">Disability Percentage</label>
+                          <select
+                            id="edit-disability-band"
+                            aria-invalid={Boolean(socialFieldErrors?.disabilityBand)}
+                            value={socialForm.disabilityBand ?? ''}
+                            onChange={(e) => setSocialForm({ ...socialForm, disabilityBand: (e.target.value || null) as DisabilityBand | null })}
+                            className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm ${errorInputClass(Boolean(socialFieldErrors?.disabilityBand))}`}
+                          >
+                            <option value="">Select...</option>
+                            {DISABILITY_BAND_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                          <FieldError message={socialFieldErrors?.disabilityBand} />
+                          <p className="mt-1 text-xs text-slate-400">
+                            Double TA eligibility:{' '}
+                            {socialForm.disabilityBand === 'AT_LEAST_40' ? 'eligible' : socialForm.disabilityBand === 'BELOW_40' ? 'not eligible' : 'not yet determined'}{' '}
+                            (derived from this band by the server).
+                          </p>
+                          {socialProfileQuery.data?.disabilityPercentage != null && (
+                            <p className="mt-1 text-xs text-slate-400">
+                              Historical certified percentage on record: {socialProfileQuery.data.disabilityPercentage}%
+                              {socialProfileQuery.data.disabilityPercentageBand
+                                ? ` (${DISABILITY_BAND_LABELS[socialProfileQuery.data.disabilityPercentageBand]})`
+                                : ''}{' '}
+                              - kept for reference, no longer edited here.
+                            </p>
+                          )}
+                          {socialProfileQuery.data?.legacyPercentageConflict && (
+                            <p role="status" className="mt-1 text-xs text-amber-700">
+                              The band on record disagrees with the historical certified percentage - HR to verify against the certificate.
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          <label htmlFor="edit-udid" className="mb-1 block text-xs font-medium text-slate-600">UDID (Unique Disability ID)</label>
                           <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            value={socialForm.disabilityPercentage ?? ''}
-                            onChange={(e) =>
-                              setSocialForm({ ...socialForm, disabilityPercentage: e.target.value === '' ? null : Number(e.target.value) })
-                            }
-                            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                            id="edit-udid"
+                            maxLength={UDID_MAX_LENGTH}
+                            autoComplete="off"
+                            aria-invalid={Boolean(udidFormatProblem ?? socialFieldErrors?.udid)}
+                            value={socialForm.udid ?? ''}
+                            onChange={(e) => setSocialForm({ ...socialForm, udid: normaliseUdid(e.target.value) })}
+                            placeholder="AB1234567890123456"
+                            className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm uppercase ${errorInputClass(Boolean(udidFormatProblem ?? socialFieldErrors?.udid))}`}
                           />
+                          <FieldError message={udidFormatProblem ?? socialFieldErrors?.udid} />
+                          {socialProfileQuery.data?.udidMissing && !socialForm.udid && (
+                            <p role="status" className="mt-1 text-xs text-amber-700">No UDID is recorded for this employee yet - please capture it from the disability certificate.</p>
+                          )}
                         </div>
                       </>
                     )}
@@ -752,147 +972,52 @@ function EditEmployeeForm({
         )}
 
         {tab === 'Employment & Post' && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-4">
+            <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              Employment, posting, location and status are controlled through their dedicated workflow. They are shown here for reference only.
+            </div>
+            <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Employment Type</label>
               <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 {employee.employmentCategory ?? 'Not set'}
               </p>
-              <p className="mt-1 text-[11px] text-slate-400">Change via the Promotion or Contract/Deployment Renewal workflow, not here.</p>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Sanctioned Post</label>
-              <select
-                value={form.postId}
-                onChange={(e) => {
-                  const postId = e.target.value
-                  const post = (availablePostsQuery.data ?? []).find((p) => String(p.id) === postId)
-                  setForm({
-                    ...form,
-                    postId,
-                    departmentId: post ? String(post.departmentId) : form.departmentId,
-                    designationId: post ? String(post.designationId) : form.designationId,
-                    roId: post?.roId != null ? String(post.roId) : form.roId,
-                  })
-                }}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="">No post assigned</option>
-                {(availablePostsQuery.data ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.postCode} - {p.title} ({p.departmentName} / {p.designationTitle})
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1 text-[11px] text-slate-400">Selecting a post syncs Department/Designation/Regional Office below to match it.</p>
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+                {employee.postCode ? `${employee.postCode} - ${employee.postTitle}` : 'No post assigned'}
+              </p>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Department</label>
-              <select
-                required
-                value={form.departmentId}
-                onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="">Select...</option>
-                {(departmentsQuery.data ?? []).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">{employee.departmentName}</p>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Designation</label>
-              <select
-                required
-                value={form.designationId}
-                onChange={(e) => setForm({ ...form, designationId: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="">Select...</option>
-                {(designationsQuery.data ?? []).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.title}
-                  </option>
-                ))}
-              </select>
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">{employee.designationTitle}</p>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Regional Office</label>
-              <select
-                value={form.roId}
-                onChange={(e) => setForm({ ...form, roId: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="">None</option>
-                {(officesQuery.data ?? []).map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.code} - {o.name}
-                  </option>
-                ))}
-              </select>
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">{employee.roName ?? 'Not assigned'}</p>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">DPC Unit</label>
-              <select
-                value={form.dpcId}
-                onChange={(e) => setForm({ ...form, dpcId: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="">None</option>
-                {(dpcsQuery.data ?? []).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} - {d.name}
-                  </option>
-                ))}
-              </select>
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">{employee.dpcName ?? 'Not assigned'}</p>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Date of Joining</label>
-              <DatePicker value={form.dateOfJoining} onChange={(v) => setForm({ ...form, dateOfJoining: v })} hasError={Boolean(fieldErrors?.dateOfJoining)} />
-              <FieldError message={fieldErrors?.dateOfJoining} />
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">{formatDate(employee.dateOfJoining)}</p>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value as EmployeeStatus })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-                <option value="TERMINATED">Terminated</option>
-              </select>
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">{employee.status}</p>
             </div>
-
-            <label className="col-span-2 flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={form.geofenceExempted}
-                onChange={(e) => setForm({ ...form, geofenceExempted: e.target.checked })}
-              />
-              Geofence Exempted
-            </label>
-
-            <div className="col-span-2">
-              <PensionSchemeSection
-                value={{
-                  isNpsEligible: form.isNpsEligible,
-                  isEpsEligible: form.isEpsEligible,
-                  isEpsHigherPensionEligible: form.isEpsHigherPensionEligible,
-                  pranNumber: form.pranNumber,
-                }}
-                onChange={(patch) => setForm({ ...form, ...patch })}
-              />
             </div>
-
-            <div className="col-span-2">
-              <EmployeeVehicleAllotmentSection employeeId={employee.id} />
-            </div>
+            <EmployeeVehicleAllotmentSection employeeId={employee.id} />
           </div>
         )}
 
@@ -1034,21 +1159,14 @@ function EditEmployeeForm({
 
         {tab === 'Qualifications' && <EmployeeQualificationsPanel employeeId={employee.id} />}
         {tab === 'Past Service' && <EmployeePastServicePanel employeeId={employee.id} />}
-        {tab === 'Family & Nominees' && <EmployeeFamilyNomineesPanel employeeId={employee.id} onDirtyChange={setFamilyTabDirty} />}
+        {tab === 'Family & Nominees' && <EmployeeFamilyNomineesPanel employeeId={employee.id} />}
         {tab === 'Company Accommodation' && <EmployeeQuarterAllotmentsPanel employeeId={employee.id} />}
 
-        {familyTabDirty && (
-          <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-amber-600">
-            <AlertTriangle size={13} /> Unsaved Family &amp; Nominees changes - use that tab's own "Save Family &amp; Nominees" button before saving here.
-          </p>
+        {saveableTab && (
+          <PrimaryButton type="submit" disabled={updateMutation.isPending || !formValid} className="mt-2 w-full justify-center">
+            {tab === 'Bank Account' ? 'Save Bank Account' : `Save ${tab}`}
+          </PrimaryButton>
         )}
-        <PrimaryButton
-          type="submit"
-          disabled={updateMutation.isPending || !formValid || familyTabDirty}
-          className="mt-2 w-full justify-center"
-        >
-          Save Changes
-        </PrimaryButton>
       </form>
     </Modal>
   )

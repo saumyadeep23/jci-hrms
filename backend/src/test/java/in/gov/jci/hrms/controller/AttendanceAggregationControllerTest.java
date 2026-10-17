@@ -26,7 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AttendanceAggregationController.class)
-@Import({SecurityConfig.class, AttendanceAggregationSecurity.class})
+@Import({WebMvcSecuritySliceConfig.class, AttendanceAggregationSecurity.class})
 class AttendanceAggregationControllerTest {
 
     @Autowired

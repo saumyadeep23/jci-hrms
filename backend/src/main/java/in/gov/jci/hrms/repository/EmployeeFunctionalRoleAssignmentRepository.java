@@ -31,6 +31,19 @@ public interface EmployeeFunctionalRoleAssignmentRepository extends JpaRepositor
     List<EmployeeFunctionalRoleAssignment> findActiveByEmployeeId(@Param("employeeId") Long employeeId,
                                                                    @Param("targetDate") LocalDate targetDate);
 
+    @Query("SELECT a FROM EmployeeFunctionalRoleAssignment a WHERE a.role.roleCode = :roleCode "
+            + "AND a.active = true AND a.validFrom <= :targetDate AND (a.validTo IS NULL OR a.validTo >= :targetDate)")
+    List<EmployeeFunctionalRoleAssignment> findActiveByRoleCode(@Param("roleCode") String roleCode,
+                                                                  @Param("targetDate") LocalDate targetDate);
+
+    /** Narrower check: single employee holds roleCode as of targetDate. Used by LiaisonOfficerValidationService. */
+    @Query("SELECT COUNT(a) > 0 FROM EmployeeFunctionalRoleAssignment a WHERE a.role.roleCode = :roleCode "
+            + "AND a.employee.id = :employeeId AND a.active = true "
+            + "AND a.validFrom <= :targetDate AND (a.validTo IS NULL OR a.validTo >= :targetDate)")
+    boolean existsActiveByRoleCodeAndEmployeeId(@Param("roleCode") String roleCode,
+                                                 @Param("employeeId") Long employeeId,
+                                                 @Param("targetDate") LocalDate targetDate);
+
     /** GET /api/v1/master/functional-roles/assignments - each filter applied only when non-null; activeOnly is never null (controller defaults it). */
     @Query("SELECT a FROM EmployeeFunctionalRoleAssignment a WHERE "
             + "(:roleCode IS NULL OR a.role.roleCode = :roleCode) AND "

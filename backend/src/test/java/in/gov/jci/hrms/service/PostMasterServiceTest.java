@@ -53,6 +53,8 @@ class PostMasterServiceTest {
     private RegionalOfficeRepository regionalOfficeRepository;
     @Mock
     private DepartmentalPurchaseCentreRepository dpcRepository;
+    @Mock
+    private in.gov.jci.hrms.repository.PostMasterVersionRepository versionRepository;
 
     private PostMasterService postMasterService;
 
@@ -62,7 +64,7 @@ class PostMasterServiceTest {
     @BeforeEach
     void setUp() {
         postMasterService = new PostMasterService(postMasterRepository, postIncumbencyRepository,
-                departmentRepository, designationRepository, regionalOfficeRepository, dpcRepository);
+                departmentRepository, designationRepository, regionalOfficeRepository, dpcRepository, versionRepository);
 
         department = new Department("ENG", "Engineering");
         ReflectionTestUtils.setField(department, "id", DEPARTMENT_ID);

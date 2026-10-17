@@ -37,6 +37,7 @@ public class JciEccsSettlementController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsSettlementResponse> list() {
         return settlementRepository.findAll().stream().map(JciEccsSettlementResponse::from).toList();
     }
@@ -48,6 +49,7 @@ public class JciEccsSettlementController {
     }
 
     @PostMapping("/{employeeId}/calculate")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_SETTLE')")
     public JciEccsSettlementResponse calculate(@PathVariable Long employeeId, Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);
         return JciEccsSettlementResponse.from(noDuesService.calculate(employeeId, performedByEmployeeId));
@@ -57,7 +59,7 @@ public class JciEccsSettlementController {
     // settlement approval action - narrowed off the class-level SUPER_ADMIN grant, keeping only the two
     // functional domain roles the class-level already lists.
     @PostMapping("/{employeeId}/clear")
-    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN')")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_SETTLE')")
     public JciEccsSettlementResponse clear(@PathVariable Long employeeId, @Valid @RequestBody JciEccsClearNoDuesRequest request,
                                             Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);

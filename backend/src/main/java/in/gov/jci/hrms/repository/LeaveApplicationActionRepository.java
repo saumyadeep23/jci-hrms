@@ -13,4 +13,9 @@ public interface LeaveApplicationActionRepository extends JpaRepository<LeaveApp
             + "LEFT JOIN FETCH a.forwardedTo ft LEFT JOIN FETCH ft.designation "
             + "WHERE a.application.id = :applicationId ORDER BY a.createdAt ASC")
     List<LeaveApplicationAction> findByApplicationIdOrderByCreatedAtAsc(Long applicationId);
+
+    @Query("SELECT a FROM LeaveApplicationAction a JOIN FETCH a.application ap JOIN FETCH ap.employee e "
+            + "JOIN FETCH ap.leaveType lt LEFT JOIN FETCH a.forwardedTo ft "
+            + "WHERE a.actionBy.id = :employeeId ORDER BY a.createdAt DESC")
+    List<LeaveApplicationAction> findOutboxByActionByEmployeeId(Long employeeId);
 }

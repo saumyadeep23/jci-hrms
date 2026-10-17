@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: in.gov.jci.hrms.security.WorkforcePlanningSecurityTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 45.76 s -- in in.gov.jci.hrms.security.WorkforcePlanningSecurityTest

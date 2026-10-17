@@ -11,5 +11,8 @@ public interface ApplicationUserRepository extends JpaRepository<ApplicationUser
 
     Optional<ApplicationUser> findByUsername(String username);
 
+    /** The Forgot Password form asks for the employee's official email, which is authoritative even if a legacy username differs. */
+    Optional<ApplicationUser> findByEmployee_OfficialEmailIgnoreCase(String officialEmail);
+
     boolean existsByUsername(String username);
 }

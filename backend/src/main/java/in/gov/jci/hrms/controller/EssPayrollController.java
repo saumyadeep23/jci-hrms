@@ -5,7 +5,7 @@ import in.gov.jci.hrms.dto.EssSalarySlipSummaryResponse;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.security.SecurityUtils;
 import in.gov.jci.hrms.service.EssPayrollService;
-import in.gov.jci.hrms.service.pdf.SalarySlipPdfGenerator;
+import in.gov.jci.hrms.service.pdf.SalarySlipJasperReportService;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -23,11 +23,11 @@ import java.util.List;
 public class EssPayrollController {
 
     private final EssPayrollService essPayrollService;
-    private final SalarySlipPdfGenerator salarySlipPdfGenerator;
+    private final SalarySlipJasperReportService salarySlipJasperReportService;
 
-    public EssPayrollController(EssPayrollService essPayrollService, SalarySlipPdfGenerator salarySlipPdfGenerator) {
+    public EssPayrollController(EssPayrollService essPayrollService, SalarySlipJasperReportService salarySlipJasperReportService) {
         this.essPayrollService = essPayrollService;
-        this.salarySlipPdfGenerator = salarySlipPdfGenerator;
+        this.salarySlipJasperReportService = salarySlipJasperReportService;
     }
 
     @GetMapping("/api/v1/ess/salary-slips")
@@ -45,8 +45,9 @@ public class EssPayrollController {
     @GetMapping("/api/v1/ess/salary-slips/{tranId}/download")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<byte[]> download(@PathVariable Long tranId, Authentication authentication) {
-        EssSalarySlipDetailResponse slip = essPayrollService.getDetail(requireCurrentEmployeeId(authentication), tranId);
-        byte[] pdf = salarySlipPdfGenerator.generate(slip);
+        Long employeeId = requireCurrentEmployeeId(authentication);
+        EssSalarySlipDetailResponse slip = essPayrollService.getDetail(employeeId, tranId);
+        byte[] pdf = salarySlipJasperReportService.generate(employeeId, tranId);
         ContentDisposition disposition = ContentDisposition.attachment()
                 .filename("salary-slip-" + slip.year() + "-" + String.format("%02d", slip.month()) + ".pdf")
                 .build();

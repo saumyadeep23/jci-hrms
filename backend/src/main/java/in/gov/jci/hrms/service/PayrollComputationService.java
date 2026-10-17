@@ -15,7 +15,6 @@ import in.gov.jci.hrms.entity.RegionalOffice;
 import in.gov.jci.hrms.entity.ScaleType;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
-import in.gov.jci.hrms.repository.DailyAttendanceRepository;
 import in.gov.jci.hrms.repository.EmployeeSuperannuationDetailsRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import org.springframework.stereotype.Service;
@@ -75,18 +74,18 @@ public class PayrollComputationService {
     private static final BigDecimal EPS_RATE = new BigDecimal("0.0833");
     private static final BigDecimal EPS_WAGE_CEILING = new BigDecimal("15000.00");
 
-    private final DailyAttendanceRepository dailyAttendanceRepository;
+    private final PayrollAttendanceGateway payrollAttendanceGateway;
     private final DaRateHistoryRepository daRateHistoryRepository;
     private final PayrollRateProperties rateProperties;
     private final EmployeeSuperannuationDetailsRepository superannuationDetailsRepository;
     private final RegularPayFixationRepository regularPayFixationRepository;
 
-    public PayrollComputationService(DailyAttendanceRepository dailyAttendanceRepository,
+    public PayrollComputationService(PayrollAttendanceGateway payrollAttendanceGateway,
                                       DaRateHistoryRepository daRateHistoryRepository,
                                       PayrollRateProperties rateProperties,
                                       EmployeeSuperannuationDetailsRepository superannuationDetailsRepository,
                                       RegularPayFixationRepository regularPayFixationRepository) {
-        this.dailyAttendanceRepository = dailyAttendanceRepository;
+        this.payrollAttendanceGateway = payrollAttendanceGateway;
         this.daRateHistoryRepository = daRateHistoryRepository;
         this.rateProperties = rateProperties;
         this.superannuationDetailsRepository = superannuationDetailsRepository;
@@ -121,31 +120,16 @@ public class PayrollComputationService {
      * "August 2026" (year=2026, month=8) runs 2026-07-26 to 2026-08-25.
      */
     public CycleDates deriveCycleDates(int cycleYear, int cycleMonth) {
-        LocalDate endDate = LocalDate.of(cycleYear, cycleMonth, 25);
-        LocalDate startDate = endDate.minusMonths(1).withDayOfMonth(26);
-        return new CycleDates(startDate, endDate);
+        PayrollAttendancePeriod period = PayrollAttendancePeriod.of(cycleYear, cycleMonth);
+        return new CycleDates(period.start(), period.end());
     }
 
     /**
-     * ABSENT days count as 1.0 LOP day, HALF_DAY as 0.5. A day with no
-     * daily_attendance row at all is NOT counted as LOP - there's no batch
-     * process in this system yet that populates one row per employee per
-     * working day, so an absent row is the only positive evidence of a
-     * loss-of-pay day this service has to go on.
+     * Loss-of-pay days are NOT decided here. They are the unpaid days of the FINALISED attendance snapshot (Attendance and Leave already decided absence, lateness, leave pay
+     * consequence, condonation...). Fails closed with ATTENDANCE_PERIOD_NOT_FINALISED when the period has no finalised snapshot - there is no raw-row fallback.
      */
     public BigDecimal computeLopDays(Long employeeId, LocalDate cycleStart, LocalDate cycleEnd) {
-        List<DailyAttendance> records =
-                dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(employeeId, cycleStart, cycleEnd);
-
-        BigDecimal lopDays = BigDecimal.ZERO;
-        for (DailyAttendance record : records) {
-            if (record.getStatus() == AttendanceStatus.ABSENT) {
-                lopDays = lopDays.add(BigDecimal.ONE);
-            } else if (record.getStatus() == AttendanceStatus.HALF_DAY) {
-                lopDays = lopDays.add(HALF_DAY);
-            }
-        }
-        return lopDays;
+        return payrollAttendanceGateway.lossOfPayDays(employeeId, cycleStart, cycleEnd);
     }
 
     /**

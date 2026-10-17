@@ -1,0 +1,1 @@
+package in.gov.jci.hrms.dto; import jakarta.validation.constraints.*; import java.time.LocalDate; public record RpPromotionOrderRequest(@NotNull Long panelEntryId,@NotNull Long targetPostId,@NotNull LocalDate effectiveDate,@NotBlank String orderNumber,@NotBlank String idempotencyKey){}

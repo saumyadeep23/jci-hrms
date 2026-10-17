@@ -1,0 +1,1 @@
+package in.gov.jci.hrms.repository; import in.gov.jci.hrms.entity.RpPromotionSenioritySignal; import org.springframework.data.jpa.repository.JpaRepository; import java.util.UUID; public interface RpPromotionSenioritySignalRepository extends JpaRepository<RpPromotionSenioritySignal,Long>{ boolean existsByOrder_Id(UUID orderId); }

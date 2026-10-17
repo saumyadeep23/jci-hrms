@@ -19,7 +19,6 @@ import in.gov.jci.hrms.entity.PayrollMonthlyRecord;
 import in.gov.jci.hrms.entity.RegularPayFixation;
 import in.gov.jci.hrms.entity.ScaleType;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
-import in.gov.jci.hrms.repository.DailyAttendanceRepository;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
 import in.gov.jci.hrms.repository.EmployeeCeaClaimRepository;
 import in.gov.jci.hrms.repository.EmployeeDeputationRecordRepository;
@@ -37,6 +36,7 @@ import in.gov.jci.hrms.repository.PayrollMonthlyStatutoryItemRepository;
 import in.gov.jci.hrms.repository.PayrollMovementInputRepository;
 import in.gov.jci.hrms.repository.PayrollStatutoryParameterRepository;
 import in.gov.jci.hrms.repository.PayrollTaxOverrideRepository;
+import in.gov.jci.hrms.repository.ProcurementAllowanceRateRepository;
 import in.gov.jci.hrms.repository.PtaxSlabRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import in.gov.jci.hrms.repository.StateMasterRepository;
@@ -83,6 +83,7 @@ class DeputationLifecycleTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(payrollAttendanceGateway.lossOfPayDays(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(java.math.BigDecimal.ZERO);
         lifecycleService = new DeputationLifecycleService(deputationRepository, employeeRepository);
 
         Department department = new Department("ENG", "Engineering");
@@ -167,10 +168,11 @@ class DeputationLifecycleTest {
     @Mock private PayrollMonthlyStatutoryItemRepository payrollMonthlyStatutoryItemRepository;
     @Mock private RegularPayFixationRepository regularPayFixationRepository;
     @Mock private DaRateHistoryRepository daRateHistoryRepository;
-    @Mock private DailyAttendanceRepository dailyAttendanceRepository;
+    @Mock private PayrollAttendanceGateway payrollAttendanceGateway;
     @Mock private PayrollHraRateRepository payrollHraRateRepository;
     @Mock private TransportAllowanceRateRepository transportAllowanceRateRepository;
     @Mock private PtaxSlabRepository ptaxSlabRepository;
+    @Mock private ProcurementAllowanceRateRepository procurementAllowanceRateRepository;
     @Mock private StateMasterRepository stateMasterRepository;
     @Mock private PayrollStatutoryParameterRepository payrollStatutoryParameterRepository;
     @Mock private EmployeeNpsDeclarationRepository npsDeclarationRepository;
@@ -186,6 +188,9 @@ class DeputationLifecycleTest {
     @Mock private in.gov.jci.hrms.service.PayrollQueryService payrollQueryService;
     @Mock private CpfLoanPayrollRecoveryResolverService cpfLoanPayrollRecoveryResolverService;
     @Mock private JciEccsPayrollRecoveryResolverService jciEccsPayrollRecoveryResolverService;
+    @Mock private in.gov.jci.hrms.repository.TadaClaimRepository tadaClaimRepository;
+    @Mock private in.gov.jci.hrms.repository.MedicalClaimRepository medicalClaimRepository;
+    @Mock private in.gov.jci.hrms.repository.ArrearBillLineRepository arrearBillLineRepository;
 
     private PayrollBatchComputationService payrollBatchService;
     private PayrollBatch batch;
@@ -194,11 +199,12 @@ class DeputationLifecycleTest {
     private void setUpPayrollBatchService() {
         payrollBatchService = new PayrollBatchComputationService(payrollBatchRepository, payrollMonthlyRecordRepository,
                 payrollMonthlyHeadItemRepository, payrollMonthlyStatutoryItemRepository, employeeRepository, regularPayFixationRepository,
-                daRateHistoryRepository, dailyAttendanceRepository, payrollHraRateRepository, transportAllowanceRateRepository,
-                ptaxSlabRepository, stateMasterRepository, payrollStatutoryParameterRepository, npsDeclarationRepository,
+                daRateHistoryRepository, payrollAttendanceGateway, payrollHraRateRepository, transportAllowanceRateRepository,
+                ptaxSlabRepository, procurementAllowanceRateRepository, stateMasterRepository, payrollStatutoryParameterRepository, npsDeclarationRepository,
                 vehicleAllotmentRepository, quarterAllotmentService, encashmentRepository, payrollMovementInputRepository,
                 payrollTdsEngine, payrollTaxOverrideRepository, ceaClaimRepository, suspensionRecordRepository, suspensionNecRepository,
-                deputationRepository, payrollQueryService, cpfLoanPayrollRecoveryResolverService, jciEccsPayrollRecoveryResolverService);
+                deputationRepository, payrollQueryService, cpfLoanPayrollRecoveryResolverService, jciEccsPayrollRecoveryResolverService,
+                tadaClaimRepository, medicalClaimRepository, arrearBillLineRepository);
         when(cpfLoanPayrollRecoveryResolverService.resolve(any(), any())).thenReturn(CpfLoanPayrollRecoveryResolverService.RecoveryAmounts.ZERO);
         when(jciEccsPayrollRecoveryResolverService.resolve(any(), any())).thenReturn(JciEccsPayrollRecoveryResolverService.RecoveryAmounts.ZERO);
 
@@ -218,7 +224,7 @@ class DeputationLifecycleTest {
         when(regularPayFixationRepository.findByEmployee_IdOrderByEffectiveFromAsc(1L)).thenReturn(List.of(fixation));
         when(daRateHistoryRepository.findTopByScaleTypeAndActiveTrueAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(ScaleType.IDA, periodEnd))
                 .thenReturn(Optional.of(new in.gov.jci.hrms.entity.DaRateHistory(ScaleType.IDA, LocalDate.of(2020, 4, 1), new BigDecimal("17.00"), true)));
-        when(dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(1L, periodStart, periodEnd)).thenReturn(List.of());
+        when(payrollAttendanceGateway.lossOfPayDays(1L, periodStart, periodEnd)).thenReturn(BigDecimal.ZERO);
         when(quarterAllotmentService.isHraSuppressed(1L, periodStart, periodEnd)).thenReturn(false);
         when(quarterAllotmentService.findActiveOccupancy(1L, periodStart, periodEnd)).thenReturn(Optional.empty());
         when(payrollHraRateRepository.findActiveOn(periodEnd)).thenReturn(List.of(

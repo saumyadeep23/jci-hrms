@@ -3,19 +3,10 @@ import { apiClient } from '../../api/client'
 import { formatDate } from '../../lib/date'
 import { Badge, EmptyState, ErrorState, LoadingState } from '../common/ui'
 import { Modal } from '../common/Modal'
-import type { LeaveEncashmentResponse, LeaveEntitlementBalanceResponse, LeaveLedgerEntryResponse, LeaveLedgerSource } from '../../types/api'
+import { SOURCE_LABELS } from '../../lib/leaveLedger'
+import { useState } from 'react'
+import type { LeaveBalanceResponse, LeaveEncashmentResponse, LeaveEntitlementBalanceResponse, LeaveLedgerEntryResponse } from '../../types/api'
 
-const SOURCE_LABELS: Record<LeaveLedgerSource, string> = {
-  AUTO_LATE_DEDUCTION: 'Late Attendance Deduction',
-  COMMUTED_LEAVE_HPL_DEBIT: 'Commuted Leave (HPL Debit)',
-  BASELINE_TAKEON: 'Baseline Take-On',
-  EL_SEMI_ANNUAL_ACCRUAL: 'Semi-Annual Accrual',
-  EL_EOL_LAPSE_DEDUCTION: 'EOL Lapse Deduction',
-  EL_ENCASHMENT_DEBIT: 'Encashment Debit',
-  ATTENDANCE_PENALTY_REFUND: 'Attendance Penalty Refund',
-  TRANSFER_JT_CONVERSION: 'Unavailed Joining Time (Transfer)',
-  TERMINAL_ENCASHMENT: 'Terminal Settlement Encashment',
-}
 
 function SummaryStat({ label, value, tone }: { label: string; value: string; tone?: 'amber' }) {
   return (
@@ -28,7 +19,11 @@ function SummaryStat({ label, value, tone }: { label: string; value: string; ton
 
 /** An application still holding an encashable-EL reservation - HR gate pending, or HR approved but Finance gate still pending. */
 function isUnderProcess(app: LeaveEncashmentResponse): boolean {
-  return app.hrApprovalStatus === 'PENDING' || (app.hrApprovalStatus === 'APPROVED' && app.financeApprovalStatus === 'PENDING')
+  // A withdrawal releases the reservation in LeaveEncashmentService.withdraw().
+  // It must therefore never appear as an active hold alongside a later claim.
+  return app.withdrawnAt === null && (
+    app.hrApprovalStatus === 'PENDING' || (app.hrApprovalStatus === 'APPROVED' && app.financeApprovalStatus === 'PENDING')
+  )
 }
 
 type Row =
@@ -49,32 +44,55 @@ type Row =
  * so the ledger's own ending balance would otherwise look 20 days too high
  * for as long as the claim stays undecided.
  */
-export function ElLedgerModal({ employeeId, employeeLabel, onClose }: { employeeId: number; employeeLabel: string; onClose: () => void }) {
+export function ElLedgerModal({ employeeId, employeeLabel, onClose, self = false }: { employeeId: number; employeeLabel: string; onClose: () => void; self?: boolean }) {
   const year = new Date().getFullYear()
+  // Statutory Leave Account: EL and HPL are separate ledgers of the same immutable statutory ledger. Read-only - no balance editing anywhere.
+  const [leaveType, setLeaveType] = useState<'EL' | 'HPL'>('EL')
+  // The signed-in employee's own authoritative pool (backend leave-balances/mine); for UNIFIED_ACTIVE it replaces the legacy encashable/enjoyable split.
+  const poolQuery = useQuery({
+    queryKey: ['leave-balances-mine', year],
+    enabled: self,
+    queryFn: async () => (await apiClient.get<LeaveBalanceResponse[]>('/leave-balances/mine', { params: { year } })).data,
+  })
+  const pool = poolQuery.data?.find((b) => b.leaveTypeCode === leaveType)
+  const unified = pool?.authorityState === 'UNIFIED_ACTIVE'
 
   const balanceQuery = useQuery({
-    queryKey: ['leave-entitlement-balance-by-employee', employeeId, year],
+    queryKey: [self ? 'leave-entitlement-balance-mine' : 'leave-entitlement-balance-by-employee', employeeId, year],
     queryFn: async () =>
-      (await apiClient.get<LeaveEntitlementBalanceResponse[]>(`/v1/leave-entitlement-balance/by-employee/${employeeId}`, {
+      (await apiClient.get<LeaveEntitlementBalanceResponse[]>(
+        self ? '/v1/leave-entitlement-balance/mine' : `/v1/leave-entitlement-balance/by-employee/${employeeId}`,
+        {
         params: { year },
-      })).data,
+        },
+      )).data,
   })
   const el = balanceQuery.data?.find((b) => b.leaveTypeCode === 'EL')
 
   const ledgerQuery = useQuery({
-    queryKey: ['leave-ledger-entries-el', employeeId],
+    queryKey: ['leave-ledger-entries', leaveType, employeeId],
     queryFn: async () =>
       (await apiClient.get<LeaveLedgerEntryResponse[]>('/leave-ledger-entries', {
-        params: { employeeId, leaveTypeCode: 'EL' },
+        params: { employeeId, leaveTypeCode: leaveType },
       })).data,
   })
 
   const applicationsQuery = useQuery({
-    queryKey: ['leave-encashment-by-employee', employeeId],
-    queryFn: async () => (await apiClient.get<LeaveEncashmentResponse[]>(`/v1/admin/leave/encashment/by-employee/${employeeId}`)).data,
+    queryKey: [self ? 'leave-encashment-mine' : 'leave-encashment-by-employee', employeeId],
+    queryFn: async () => (await apiClient.get<LeaveEncashmentResponse[]>(
+      self ? '/v1/self-service/leave/encashment/mine' : `/v1/admin/leave/encashment/by-employee/${employeeId}`,
+    )).data,
   })
-  const underProcess = (applicationsQuery.data ?? []).filter(isUnderProcess)
+  const underProcess = leaveType === 'EL' ? (applicationsQuery.data ?? []).filter(isUnderProcess) : []
   const reservedDays = underProcess.reduce((sum, app) => sum + app.elDaysClaimed, 0)
+  // The statutory EL account is one account: the main credit is capped at 300
+  // days and any verified excess is retained as Separate EL Credit. The legacy
+  // encashable/enjoyable projection may already exclude reservations, so it
+  // must not be used to calculate this audit view.
+  const mainElCredit = el?.currentBalance ?? null
+  const separateElCredit = el?.separateAccountCurrent ?? null
+  const availableBeforeHold = mainElCredit == null || separateElCredit == null ? null : mainElCredit + separateElCredit
+  const availableAfterHold = availableBeforeHold == null ? null : Math.max(0, availableBeforeHold - reservedDays)
 
   const rows: Row[] = [
     ...(ledgerQuery.data ?? []).map((entry): Row => ({ kind: 'ledger', date: entry.entryDate, entry })),
@@ -87,45 +105,61 @@ export function ElLedgerModal({ employeeId, employeeLabel, onClose }: { employee
   // same time) - seeding at openingBalance would double-count that entry's own effect on top of
   // the balance it establishes. A hold row subtracts like a debit, since that's exactly what a
   // reservation does to available balance even before it becomes a real ledger entry.
-  let running = 0
-  const withRunningBalance = rows.map((row) => {
-    running += row.kind === 'ledger' ? row.entry.deltaDays : -row.application.elDaysClaimed
-    return { row, balanceAfter: running }
-  })
+  const withRunningBalance = rows.reduce<{ row: Row; balanceAfter: number }[]>((acc, row) => {
+    const previous = acc.length > 0 ? acc[acc.length - 1].balanceAfter : 0
+    acc.push({ row, balanceAfter: previous + (row.kind === 'ledger' ? row.entry.deltaDays : -row.application.elDaysClaimed) })
+    return acc
+  }, [])
   const mostRecentFirst = [...withRunningBalance].reverse()
 
-  const isLoading = balanceQuery.isLoading || ledgerQuery.isLoading || applicationsQuery.isLoading
+  const isLoading = balanceQuery.isLoading || ledgerQuery.isLoading || applicationsQuery.isLoading || (self && poolQuery.isLoading)
   const isError = balanceQuery.isError || ledgerQuery.isError || applicationsQuery.isError
 
   return (
-    <Modal title={`EL Ledger - ${employeeLabel}`} onClose={onClose} maxWidthClassName="max-w-3xl">
+    <Modal title={`${self ? 'My Leave Account' : leaveType + ' Ledger'} - ${employeeLabel}`} onClose={onClose} maxWidthClassName="max-w-3xl">
       {isLoading && <LoadingState label="Loading EL ledger..." />}
       {isError && <ErrorState message="Could not load the EL ledger for this employee." />}
 
       {!isLoading && !isError && (
         <>
+          {self && (
+            <div className="mb-3 flex gap-2">
+              {(['EL', 'HPL'] as const).map((t) => (
+                <button key={t} type="button" onClick={() => setLeaveType(t)} className={`rounded-full px-3 py-1 text-xs font-medium ${leaveType === t ? 'bg-brand-forest text-white' : 'bg-slate-100 text-slate-600'}`}>{t === 'EL' ? 'Earned Leave' : 'Half Pay Leave'}</button>
+              ))}
+            </div>
+          )}
+          {unified && pool && (
+            <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <SummaryStat label="Credited" value={pool.creditedDays.toFixed(2)} />
+              <SummaryStat label="Used / encashed" value={pool.usedDays.toFixed(2)} />
+              <SummaryStat label="Held by pending requests" value={(pool.reservedDays + (pool.reservedBufferDays ?? 0)).toFixed(2)} tone="amber" />
+              <SummaryStat label="Available (single statutory pool)" value={(pool.unifiedAvailableDays ?? pool.availableDays).toFixed(2)} />
+            </div>
+          )}
+          {pool?.authorityState === 'RECONCILIATION_REQUIRED' && <p className="mb-3 rounded bg-amber-50 p-2 text-xs text-amber-800">This account is awaiting statutory reconciliation; balances are not authoritative yet.</p>}
+          {!unified && leaveType === 'EL' && (
           <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <SummaryStat label="Opening" value={el ? el.openingBalance.toFixed(2) : '—'} />
-            <SummaryStat label="Accrued" value={el ? el.creditedDays.toFixed(2) : '—'} />
+            <SummaryStat label="Main EL Credit" value={mainElCredit?.toFixed(2) ?? '—'} />
+            <SummaryStat label="Separate EL Credit" value={separateElCredit?.toFixed(2) ?? '—'} />
             <SummaryStat label="Availed (Physical)" value={el ? el.availedDays.toFixed(2) : '—'} />
             <SummaryStat label="Encashed" value={el ? el.encashedDays.toFixed(2) : '—'} />
-            <SummaryStat label="Available (Enjoyable)" value={el ? el.enjoyableAvailable.toFixed(2) : '—'} />
-            <SummaryStat label="Available (Encashable)" value={el ? el.encashableAvailable.toFixed(2) : '—'} />
+            <SummaryStat label="Total EL Credit" value={availableBeforeHold?.toFixed(2) ?? '—'} />
             <SummaryStat label="Under Process (Hold)" value={reservedDays.toFixed(2)} tone="amber" />
-            {/* Computed from the split, not trusted from el.availableBalance directly - same reasoning as LeaveBalanceSplitCard/LeaveApplicationForm's own totalEl derivation. */}
             <SummaryStat
-              label="Total Available"
-              value={el ? (el.encashableAvailable + el.enjoyableAvailable).toFixed(2) : '—'}
+              label="Available after hold"
+              value={availableAfterHold?.toFixed(2) ?? '—'}
             />
           </div>
-          {el && (
+          )}
+          {el && !unified && leaveType === 'EL' && (
             <p className="mb-4 text-[11px] text-slate-400">
-              Opening {el.openingBalance.toFixed(2)} - Availed {el.availedDays.toFixed(2)} - Encashed {el.encashedDays.toFixed(2)} - Under
-              Process {reservedDays.toFixed(2)} = Total Available {(el.encashableAvailable + el.enjoyableAvailable).toFixed(2)}
+              Main EL Credit {mainElCredit?.toFixed(2) ?? '—'} + Separate EL Credit {separateElCredit?.toFixed(2) ?? '—'} - Under
+              Process {reservedDays.toFixed(2)} = Available after hold {availableAfterHold?.toFixed(2) ?? '—'}
             </p>
           )}
 
-          {mostRecentFirst.length === 0 && <EmptyState message="No EL ledger entries recorded yet." />}
+          {mostRecentFirst.length === 0 && <EmptyState message={`No ${leaveType} ledger entries recorded yet.`} />}
           {mostRecentFirst.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] border-collapse text-xs">

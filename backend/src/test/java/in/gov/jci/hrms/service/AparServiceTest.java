@@ -85,7 +85,7 @@ class AparServiceTest {
     }
 
     private EmployeeAparRequest validRequest() {
-        return new EmployeeAparRequest(CYCLE_ID, EMPLOYEE_ID, REPORTING_OFFICER_ID, REVIEWING_OFFICER_ID, ACCEPTING_AUTHORITY_ID);
+        return new EmployeeAparRequest(CYCLE_ID, EMPLOYEE_ID, REPORTING_OFFICER_ID, REVIEWING_OFFICER_ID, ACCEPTING_AUTHORITY_ID, null);
     }
 
     private EmployeeApar aparWith(EmployeeAparStatus status) {
@@ -114,6 +114,53 @@ class AparServiceTest {
 
         assertThat(response.status()).isEqualTo(EmployeeAparStatus.DRAFT);
         assertThat(response.reportingOfficerId()).isEqualTo(REPORTING_OFFICER_ID);
+    }
+
+    /** HR's explicit override capability: the note is recorded for audit (EmployeeApar.authorityDerivationNote,
+     * a @Transient field - never a persisted column), but the frozen officer ids are exactly what HR submitted. */
+    @Test
+    void initiate_withOverrideNote_recordsItOnTheEntity_butNeverAltersTheFrozenSnapshot() {
+        when(aparCycleService.findOrThrow(CYCLE_ID)).thenReturn(cycle);
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        when(employeeRepository.findById(REPORTING_OFFICER_ID)).thenReturn(Optional.of(reportingOfficer));
+        when(employeeRepository.findById(REVIEWING_OFFICER_ID)).thenReturn(Optional.of(reviewingOfficer));
+        when(employeeRepository.findById(ACCEPTING_AUTHORITY_ID)).thenReturn(Optional.of(acceptingAuthority));
+        EmployeeAparRequest requestWithOverride = new EmployeeAparRequest(
+                CYCLE_ID, EMPLOYEE_ID, REPORTING_OFFICER_ID, REVIEWING_OFFICER_ID, ACCEPTING_AUTHORITY_ID,
+                "acceptingAuthority: HR override (suggested EMP-777, chose EMP-005)");
+        EmployeeApar[] captured = new EmployeeApar[1];
+        when(employeeAparRepository.saveAndFlush(any(EmployeeApar.class))).thenAnswer(inv -> {
+            EmployeeApar saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", APAR_ID);
+            captured[0] = saved;
+            return saved;
+        });
+
+        EmployeeAparResponse response = aparService.initiate(requestWithOverride);
+
+        assertThat(response.acceptingAuthorityId()).isEqualTo(ACCEPTING_AUTHORITY_ID);
+        assertThat(captured[0].getAuthorityDerivationNote()).contains("HR override");
+        assertThat(captured[0].getAuthorityDerivationNote()).contains("EMP-005");
+    }
+
+    @Test
+    void initiate_withoutOverrideNote_leavesDerivationNoteNull() {
+        when(aparCycleService.findOrThrow(CYCLE_ID)).thenReturn(cycle);
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        when(employeeRepository.findById(REPORTING_OFFICER_ID)).thenReturn(Optional.of(reportingOfficer));
+        when(employeeRepository.findById(REVIEWING_OFFICER_ID)).thenReturn(Optional.of(reviewingOfficer));
+        when(employeeRepository.findById(ACCEPTING_AUTHORITY_ID)).thenReturn(Optional.of(acceptingAuthority));
+        EmployeeApar[] captured = new EmployeeApar[1];
+        when(employeeAparRepository.saveAndFlush(any(EmployeeApar.class))).thenAnswer(inv -> {
+            EmployeeApar saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", APAR_ID);
+            captured[0] = saved;
+            return saved;
+        });
+
+        aparService.initiate(validRequest());
+
+        assertThat(captured[0].getAuthorityDerivationNote()).isNull();
     }
 
     @Test

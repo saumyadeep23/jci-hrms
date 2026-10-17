@@ -25,12 +25,12 @@ public class LeaveLedgerEntryController {
     }
 
     /**
-     * FINANCE_ADMIN is added on top of attendanceAggSec's own self-or-HR_ADMIN/SUPER_ADMIN rule
+     * Finance gate reviewers are added on top of attendanceAggSec's own self-or-HR_ADMIN/SUPER_ADMIN rule
      * (not folded into that shared bean, which other, non-leave endpoints also use) so a Finance
      * (Gate 2) reviewer can pull up an employee's EL ledger from the encashment admin review queue.
      */
     @GetMapping
-    @PreAuthorize("isAuthenticated() and (@attendanceAggSec.canEvaluateFor(authentication, #employeeId) or hasRole('FINANCE_ADMIN'))")
+    @PreAuthorize("isAuthenticated() and (@attendanceAggSec.canEvaluateFor(authentication, #employeeId) or hasAnyRole('FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB'))")
     public List<LeaveLedgerEntryResponse> list(@RequestParam(required = false) Long employeeId,
                                                 @RequestParam(required = false) String leaveTypeCode,
                                                 Authentication authentication) {

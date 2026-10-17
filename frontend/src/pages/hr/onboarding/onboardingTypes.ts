@@ -2,6 +2,7 @@ import type {
   BloodGroup,
   CourseType,
   DivisionClass,
+  DisabilityBand,
   DocumentCategory,
   EmploymentCategory,
   Gender,
@@ -32,7 +33,7 @@ export const EMPTY_PERSONAL: OnboardingPersonalDetailsRequest = {
   maritalStatus: 'SINGLE' as MaritalStatus,
   bloodGroup: null as BloodGroup | null,
   nationality: 'Indian',
-  motherTongue: '',
+  motherTongue: null,
   panNumber: '',
   cpfAcNo: '',
   uanNo: '',
@@ -41,26 +42,36 @@ export const EMPTY_PERSONAL: OnboardingPersonalDetailsRequest = {
   officialEmail: '',
   phone: '',
   officialMobile: '',
+  religionId: null,
+  motherLanguageId: null,
+  heightFeet: null,
+  heightInches: null,
+  personalMarkOfIdentification: null,
 }
 
 export interface LocalSocialProfile {
   socialCategory: SocialCategory
   subCasteCommunity: string
   isPwbd: boolean
-  disabilityType: string
-  disabilityPercentage: string
+  /** Controlled dropdown selection (disability_type_master, V127) - authoritative going forward. Replaces the old free-text disabilityType field in this wizard's UI (PIMS Personal Particulars Phase 2). */
+  disabilityTypeId: number | null
+  /** V146: the two-value band (required when isPwbd) - replaces the certified-percentage input; Double TA eligibility is derived from it server-side. */
+  disabilityBand: DisabilityBand | null
+  /** V146: Unique Disability ID (required when isPwbd), kept normalised (upper-case). */
+  udid: string
   isExServiceman: boolean
-  isSportsQuota: boolean
+  isEws: boolean
 }
 
 export const EMPTY_SOCIAL_PROFILE: LocalSocialProfile = {
   socialCategory: 'GEN',
   subCasteCommunity: '',
   isPwbd: false,
-  disabilityType: '',
-  disabilityPercentage: '',
+  disabilityTypeId: null,
+  disabilityBand: null,
+  udid: '',
   isExServiceman: false,
-  isSportsQuota: false,
+  isEws: false,
 }
 
 export interface LocalAddress {

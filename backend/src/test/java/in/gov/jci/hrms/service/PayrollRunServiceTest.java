@@ -278,4 +278,39 @@ class PayrollRunServiceTest {
 
         assertThat(responses).isEmpty();
     }
+
+    // ---- CONFIRMED routing: salary payroll covers payroll-active employees only ----
+    @Test
+    void compute_skipsSeparatedEmployees_andRoutesTheirStrandedLiabilitiesToSupplementary() {
+        PayrollRun run = runFrom(1L, PayrollRunStatus.DRAFT);
+        Employee active = employee(10L);
+        Employee retired = employee(20L);
+        retired.setStatus(in.gov.jci.hrms.entity.EmployeeStatus.RETIRED);
+        LeaveFinancialRevisionService revisionService = org.mockito.Mockito.mock(LeaveFinancialRevisionService.class);
+        payrollRunService.setLeaveFinancialRevisionService(revisionService);
+        LeaveEncashmentApplication strandedEncashment = org.mockito.Mockito.mock(LeaveEncashmentApplication.class);
+        org.mockito.Mockito.lenient().when(strandedEncashment.getEmployee()).thenReturn(retired);
+        when(encashmentRepository.findByFinanceApprovalStatusAndPayrollRunIsNull(ApprovalStatus.APPROVED)).thenReturn(List.of(strandedEncashment));
+        when(revisionService.pendingArrearEventsByEmployee()).thenReturn(java.util.Map.of());
+
+        when(payrollRunRepository.findById(1L)).thenReturn(Optional.of(run));
+        when(salaryHeadMasterRepository.findAll()).thenReturn(List.of(
+                head(1L, "BASIC", HeadType.EARNING), head(2L, "DA", HeadType.EARNING), head(3L, "HRA", HeadType.EARNING), head(4L, "TA", HeadType.EARNING),
+                head(5L, "EPF_EE", HeadType.DEDUCTION), head(6L, "EPF_ER", HeadType.EMPLOYER_CONTRIBUTION), head(7L, "EPS_ER", HeadType.EMPLOYER_CONTRIBUTION)));
+        when(employeeRepository.findAll()).thenReturn(List.of(active, retired));
+        PayrollComputationService.PayrollComputationResult result = new PayrollComputationService.PayrollComputationResult(
+                new BigDecimal("50000.00"), new BigDecimal("8500.00"), new BigDecimal("14040.00"), new BigDecimal("1872.00"),
+                new BigDecimal("7020.00"), new BigDecimal("5770.50"), new BigDecimal("1249.50"),
+                new BigDecimal("74412.00"), new BigDecimal("7020.00"), new BigDecimal("7020.00"),
+                new BigDecimal("67392.00"), BigDecimal.ZERO, false);
+        when(payrollComputationService.compute(any(Employee.class), any(PayrollRun.class))).thenReturn(result);
+        when(payslipRepository.saveAndFlush(any(Payslip.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        payrollRunService.compute(1L);
+
+        org.mockito.Mockito.verify(payslipRepository, org.mockito.Mockito.times(1)).saveAndFlush(any(Payslip.class));      // the retired employee is NOT salary-computed
+        org.mockito.Mockito.verify(payrollComputationService, org.mockito.Mockito.never()).compute(org.mockito.ArgumentMatchers.eq(retired), any());
+        org.mockito.Mockito.verify(leaveEncashmentService).routeToSupplementaryIfNonActive(strandedEncashment);           // liability handed to the supplementary route
+        org.mockito.Mockito.verify(revisionService).routePendingForNonActive(any(), org.mockito.ArgumentMatchers.eq(java.util.Set.of(10L)));
+    }
 }

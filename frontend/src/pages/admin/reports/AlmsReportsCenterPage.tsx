@@ -17,8 +17,15 @@ import type {
   RegionalOfficeResponse,
 } from '../../../types/api'
 
-type TabKey = 'muster' | 'payroll' | 'circular53' | 'ccsForm1' | 'encashment'
+type AttendanceHistoryReportRow = {
+  employeeId: number; employeeCode: string; employeeName: string; officeName: string; attendanceDate: string
+  inTime: string | null; outTime: string | null; totalWorkingHours: number | null; detailStatus: string | null
+  remarks: string | null; resultSource: string | null; unresolvedReason: string | null; regularized: boolean
+}
+
+type TabKey = 'attendanceHistory' | 'muster' | 'payroll' | 'circular53' | 'ccsForm1' | 'encashment'
 const TABS: { key: TabKey; label: string }[] = [
+  { key: 'attendanceHistory', label: 'HR Attendance History' },
   { key: 'muster', label: 'Statutory Muster Roll (Form II)' },
   { key: 'payroll', label: '25th Payroll Cutoff Feed' },
   { key: 'circular53', label: 'Circular 53 Concession Compliance' },
@@ -40,6 +47,10 @@ const MUSTER_CODE_TONE: Record<string, string> = {
   LWP: 'bg-red-100 text-red-700',
   ABS: 'bg-red-100 text-red-700',
 }
+
+const PHYSICAL_ATTENDANCE_STATUSES = new Set([
+  'PRESENT', 'GRACE_APPLIED', 'LATE_SHORT_HOURS', 'REQUIRES_REGULARIZATION', 'UNAUTHORIZED_LATE',
+])
 
 /** Local Y/M/D -> "yyyy-MM-dd", with no pass through UTC (unlike `.toISOString()`, which reinterprets a local-midnight Date in UTC and can shift the calendar date by one day for any IST browser - this system is IST-only, see CLAUDE.md). */
 function toIsoDate(d: Date): string {
@@ -94,6 +105,7 @@ export function AlmsReportsCenterPage() {
   const [cadre, setCadre] = useState('')
   const [search, setSearch] = useState('')
   const [tab, setTab] = useState<TabKey>('muster')
+  const [attendanceHistoryPage, setAttendanceHistoryPage] = useState(0)
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('')
   const [ccsYear, setCcsYear] = useState(new Date().getFullYear());
 
@@ -122,6 +134,12 @@ export function AlmsReportsCenterPage() {
         })
       ).data,
     enabled: tab === 'muster',
+  })
+
+  const attendanceHistoryQuery = useQuery({
+    queryKey: ['alms-attendance-history', startDate, endDate, officeIdNum, search, attendanceHistoryPage],
+    queryFn: async () => (await apiClient.get<Page<AttendanceHistoryReportRow>>('/v1/reports/alms/attendance-history', { params: { startDate, endDate, officeId: officeIdNum, search: search || undefined, page: attendanceHistoryPage, size: 200 } })).data,
+    enabled: tab === 'attendanceHistory',
   })
 
   const payrollQuery = useQuery({
@@ -170,12 +188,22 @@ export function AlmsReportsCenterPage() {
   ]
 
   const filteredMuster = (musterQuery.data?.content ?? []).filter((r) => matchesSearch(r.employeeCode, r.employeeName, search))
+  const filteredAttendanceHistory = (attendanceHistoryQuery.data?.content ?? []).filter((r) => matchesSearch(r.employeeCode, r.employeeName, search))
   const musterColumns = useMemo(() => musterCycleColumns(startDate, endDate), [startDate, endDate])
+  const selectedDayCount = musterColumns.length
+  const today = toIsoDate(new Date())
+  const futureHistoryDays = filteredAttendanceHistory.filter((row) => row.attendanceDate > today).length
+  const evaluatedHistoryRows = filteredAttendanceHistory.filter((row) => row.detailStatus !== 'NOT_EVALUATED')
+  const historyHeadcount = selectedDayCount > 0 ? Math.floor((attendanceHistoryQuery.data?.totalElements ?? 0) / selectedDayCount) : 0
 
   // ---- KPI ribbon ----
-  const headcount = filteredMuster.length
+  const headcount = tab === 'attendanceHistory' ? historyHeadcount : filteredMuster.length
   const avgAttendancePct =
-    headcount > 0
+    tab === 'attendanceHistory'
+      ? (evaluatedHistoryRows.length > 0
+          ? (evaluatedHistoryRows.filter((row) => PHYSICAL_ATTENDANCE_STATUSES.has(row.detailStatus ?? '')).length / evaluatedHistoryRows.length) * 100
+          : 0)
+      : headcount > 0
       ? (filteredMuster.reduce((sum, r) => sum + (r.totalCycleDays > 0 ? r.presentDays / r.totalCycleDays : 0), 0) / headcount) * 100
       : 0
   const lateConcessionStrikes = (circular53Query.data ?? []).reduce((sum, r) => sum + r.concessionLateCount + r.concessionEarlyCount, 0)
@@ -184,6 +212,7 @@ export function AlmsReportsCenterPage() {
 
   function exportReport(format: 'XLSX' | 'CSV') {
     const reportTypeMap: Record<TabKey, string> = {
+      attendanceHistory: 'ATTENDANCE_HISTORY',
       muster: 'MUSTER_ROLL',
       payroll: 'PAYROLL_FEED',
       circular53: 'CIRCULAR53',
@@ -191,11 +220,11 @@ export function AlmsReportsCenterPage() {
       encashment: 'ENCASHMENT_REGISTER',
     }
     const params: Record<string, string | number> = { reportType: reportTypeMap[tab], format }
-    if (tab === 'muster' || tab === 'payroll' || tab === 'encashment') {
+    if (tab === 'attendanceHistory' || tab === 'muster' || tab === 'payroll' || tab === 'encashment') {
       params.startDate = startDate
       params.endDate = endDate
     }
-    if ((tab === 'muster' || tab === 'payroll' || tab === 'circular53') && officeIdNum) params.officeId = officeIdNum
+    if ((tab === 'attendanceHistory' || tab === 'muster' || tab === 'payroll' || tab === 'circular53') && officeIdNum) params.officeId = officeIdNum
     if (tab === 'muster' && cadre) params.cadre = cadre
     if (tab === 'circular53') params.yearMonth = yearMonth
     if (tab === 'ccsForm1') {
@@ -220,11 +249,11 @@ export function AlmsReportsCenterPage() {
       {/* Parameter ribbon */}
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-3">
-          <DateField label="Cycle Start" value={startDate} onChange={setStartDate} className="w-36" />
-          <DateField label="Cycle End" value={endDate} onChange={setEndDate} className="w-36" />
+          <DateField label="Cycle Start" value={startDate} onChange={(value) => { setStartDate(value); setAttendanceHistoryPage(0) }} className="w-36" />
+          <DateField label="Cycle End" value={endDate} onChange={(value) => { setEndDate(value); setAttendanceHistoryPage(0) }} className="w-36" />
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Office</label>
-            <select value={officeId} onChange={(e) => setOfficeId(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+            <select value={officeId} onChange={(e) => { setOfficeId(e.target.value); setAttendanceHistoryPage(0) }} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
               <option value="">All Offices</option>
               {offices.map((o) => (
                 <option key={o.label} value={o.id}>
@@ -247,7 +276,7 @@ export function AlmsReportsCenterPage() {
             <label className="mb-1 block text-xs font-medium text-slate-600">Search</label>
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setAttendanceHistoryPage(0) }}
               placeholder="Employee code or name..."
               className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
             />
@@ -291,7 +320,7 @@ export function AlmsReportsCenterPage() {
           <button
             key={t.key}
             type="button"
-            onClick={() => setTab(t.key)}
+            onClick={() => { setTab(t.key); if (t.key === 'attendanceHistory') setAttendanceHistoryPage(0) }}
             className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${tab === t.key ? 'bg-brand-forest text-white' : 'bg-slate-100 text-slate-600'}`}
           >
             {t.label}
@@ -343,6 +372,42 @@ export function AlmsReportsCenterPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {tab === 'attendanceHistory' && (
+        <Card className="print-sheet">
+          <p className="mb-3 text-xs text-slate-500">Authoritative daily-attendance decisions for all employees in the selected period. This report does not read raw device data directly.</p>
+          {futureHistoryDays > 0 && <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">{futureHistoryDays} future day{futureHistoryDays === 1 ? '' : 's'} in this selection are awaiting evaluation. Choose an end date of {formatDate(today)} or earlier to review completed attendance only.</p>}
+          {attendanceHistoryQuery.isLoading && <LoadingState label="Loading attendance history..." />}
+          {attendanceHistoryQuery.isError && <ErrorState message="Could not load HR attendance history." />}
+          {attendanceHistoryQuery.data && filteredAttendanceHistory.length === 0 && <EmptyState message="No attendance records for this period/filter." />}
+          {filteredAttendanceHistory.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1250px] border-collapse text-xs">
+                <thead><tr className="border-b border-slate-300 text-left text-slate-500">
+                  <th className="py-2 pr-3">Employee</th><th className="py-2 pr-3">Office</th><th className="py-2 pr-3">Date</th><th className="py-2 pr-3">IN</th><th className="py-2 pr-3">OUT</th><th className="py-2 pr-3">Service hours</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Remarks</th><th className="py-2 pr-3">Source</th><th className="py-2">Exception</th>
+                </tr></thead>
+                <tbody>{filteredAttendanceHistory.map((row) => (
+                  <tr key={`${row.employeeId}-${row.attendanceDate}`} className="border-b border-slate-100">
+                    <td className="py-2 pr-3 font-medium">{row.employeeCode} - {row.employeeName}</td><td className="py-2 pr-3 text-slate-500">{row.officeName}</td><td className="py-2 pr-3">{formatDate(row.attendanceDate)}</td>
+                    <td className="py-2 pr-3">{formatAttendanceTime(row.inTime)}</td><td className="py-2 pr-3">{formatAttendanceTime(row.outTime)}</td><td className="py-2 pr-3">{row.totalWorkingHours == null ? '—' : `${Number(row.totalWorkingHours).toFixed(2)} Hrs`}</td>
+                    <td className="py-2 pr-3"><Badge tone={row.unresolvedReason ? 'warning' : row.detailStatus === 'ABSENT' ? 'danger' : 'neutral'}>{row.detailStatus ?? '—'}{row.regularized ? ' (regularized)' : ''}</Badge></td>
+                    <td className="py-2 pr-3 text-slate-500">{row.remarks ?? '—'}</td><td className="py-2 pr-3 text-slate-500">{row.resultSource ?? '—'}</td><td className="py-2">{row.unresolvedReason ?? '—'}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          {attendanceHistoryQuery.data && attendanceHistoryQuery.data.totalPages > 1 && (
+            <div className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-600">
+              <span>Showing {attendanceHistoryPage * attendanceHistoryQuery.data.size + 1}–{Math.min((attendanceHistoryPage + 1) * attendanceHistoryQuery.data.size, attendanceHistoryQuery.data.totalElements)} of {attendanceHistoryQuery.data.totalElements} daily records.</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={attendanceHistoryPage === 0} onClick={() => setAttendanceHistoryPage((page) => page - 1)} className="rounded border border-slate-300 px-2 py-1 disabled:cursor-not-allowed disabled:opacity-50">Previous</button>
+                <button type="button" disabled={attendanceHistoryPage >= attendanceHistoryQuery.data.totalPages - 1} onClick={() => setAttendanceHistoryPage((page) => page + 1)} className="rounded border border-slate-300 px-2 py-1 disabled:cursor-not-allowed disabled:opacity-50">Next</button>
+              </div>
             </div>
           )}
         </Card>
@@ -469,14 +534,12 @@ export function AlmsReportsCenterPage() {
           {ccsForm1Query.data && (
             <div>
               <div className="mb-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div className="rounded-md bg-slate-50 p-2"><p className="text-xs text-slate-400">Opening Enjoyable</p><p className="font-semibold">{ccsForm1Query.data.openingEnjoyable.toFixed(2)}</p></div>
-                <div className="rounded-md bg-slate-50 p-2"><p className="text-xs text-slate-400">Opening Encashable</p><p className="font-semibold">{ccsForm1Query.data.openingEncashable.toFixed(2)}</p></div>
-                <div className="rounded-md bg-slate-50 p-2"><p className="text-xs text-slate-400">Advance Credit Enjoyable</p><p className="font-semibold">{ccsForm1Query.data.advanceCreditEnjoyable.toFixed(2)}</p></div>
-                <div className="rounded-md bg-slate-50 p-2"><p className="text-xs text-slate-400">Advance Credit Encashable</p><p className="font-semibold">{ccsForm1Query.data.advanceCreditEncashable.toFixed(2)}</p></div>
+                <div className="rounded-md bg-slate-50 p-2"><p className="text-xs text-slate-400">Opening EL Credit</p><p className="font-semibold">{ccsForm1Query.data.openingElCredit.toFixed(2)}</p></div>
+                <div className="rounded-md bg-slate-50 p-2"><p className="text-xs text-slate-400">Advance EL Credit</p><p className="font-semibold">{ccsForm1Query.data.advanceElCredit.toFixed(2)}</p></div>
                 <div className="rounded-md bg-slate-50 p-2"><p className="text-xs text-slate-400">EOL Deduction</p><p className="font-semibold">{ccsForm1Query.data.eolDeduction.toFixed(2)}</p></div>
-                <div className="rounded-md bg-emerald-50 p-2"><p className="text-xs text-slate-400">Closing Enjoyable</p><p className="font-semibold">{ccsForm1Query.data.closingEnjoyable.toFixed(2)}</p></div>
-                <div className="rounded-md bg-emerald-50 p-2"><p className="text-xs text-slate-400">Closing Encashable</p><p className="font-semibold">{ccsForm1Query.data.closingEncashable.toFixed(2)}</p></div>
-                <div className="rounded-md bg-emerald-50 p-2"><p className="text-xs text-slate-400">Total Balance</p><p className="font-semibold">{ccsForm1Query.data.totalBalance.toFixed(2)}</p></div>
+                <div className="rounded-md bg-emerald-50 p-2"><p className="text-xs text-slate-400">Closing EL Credit</p><p className="font-semibold">{ccsForm1Query.data.closingElCredit.toFixed(2)}</p></div>
+                <div className="rounded-md bg-amber-50 p-2"><p className="text-xs text-slate-400">Separate EL Credit</p><p className="font-semibold">{ccsForm1Query.data.separateElCredit.toFixed(2)}</p></div>
+                <div className="rounded-md bg-emerald-50 p-2"><p className="text-xs text-slate-400">Total EL Credit</p><p className="font-semibold">{ccsForm1Query.data.totalElCredit.toFixed(2)}</p></div>
               </div>
 
               <div className="overflow-x-auto">
@@ -566,4 +629,10 @@ function matchesSearch(code: string, name: string, query: string): boolean {
   if (!query.trim()) return true
   const q = query.trim().toLowerCase()
   return code.toLowerCase().includes(q) || name.toLowerCase().includes(q)
+}
+
+function formatAttendanceTime(value: string | null): string {
+  if (!value) return '—'
+  const time = value.includes('T') ? value.split('T')[1] : value
+  return time.slice(0, 8)
 }

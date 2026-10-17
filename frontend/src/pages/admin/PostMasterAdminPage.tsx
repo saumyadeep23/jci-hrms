@@ -43,6 +43,7 @@ const VACANCY_TONE: Record<VacancyStatus, 'success' | 'warning' | 'neutral' | 'd
   VACANT: 'warning',
   FROZEN: 'neutral',
   ABOLISHED: 'danger',
+  APPROVED_PENDING: 'warning',
 }
 
 const EMPTY_ROS: RegionalOfficeResponse[] = []
