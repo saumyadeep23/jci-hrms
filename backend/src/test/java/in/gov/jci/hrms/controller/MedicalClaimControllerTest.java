@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithAnonymousUser;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
@@ -33,8 +34,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * VAPT readiness audit (VAPT_READINESS_REPORT.md RVAPT-C1): the controller under test is off by
+ * default everywhere (hrms.features.medical-claims.enabled=false) because the module is not yet
+ * released/security-tested - this test explicitly turns the flag on for its own isolated slice
+ * context so it can keep verifying the controller's existing behaviour without that flag ever
+ * needing to be true in a real deployment.
+ */
 @WebMvcTest(MedicalClaimController.class)
 @Import(WebMvcSecuritySliceConfig.class)
+@TestPropertySource(properties = "hrms.features.medical-claims.enabled=true")
 @WithMockUser(roles = "HR_ADMIN")
 class MedicalClaimControllerTest {
 
@@ -56,7 +65,8 @@ class MedicalClaimControllerTest {
     private MedicalClaimResponse responseWithStatus(ReimbursementClaimStatus status) {
         Instant now = Instant.now();
         return new MedicalClaimResponse(1L, "MC-2026-001", 1L, "EMP-001", null, null,
-                new BigDecimal("500.00"), null, status, null, null, null, now, now, List.of());
+                new BigDecimal("500.00"), null, status, null, null, null,
+                null, null, null, null, false, 0, now, now, List.of(), List.of());
     }
 
     @Test

@@ -84,6 +84,20 @@ class LeaveBaselineTakeOnServiceTest {
     }
 
     @Test
+    void history_includesUploadsBeyondTheFirstHundredLeaveTypeEntries() {
+        var uploaded = java.util.stream.IntStream.range(0, 125)
+                .mapToObj(i -> new in.gov.jci.hrms.entity.LeaveBaselineInitialization(
+                        employee, elType, LocalDate.of(2026, 1, 1), BigDecimal.valueOf(i)))
+                .toList();
+        when(baselineRepository.findAllByOrderByCreatedAtDesc()).thenReturn(uploaded);
+
+        var result = service.history();
+
+        assertThat(result).hasSize(125);
+        assertThat(result.get(124).openingBalance()).isEqualByComparingTo("124");
+    }
+
+    @Test
     void takeOn_forRegularEmployee_succeeds() {
         EmployeeEmploymentCategory category = new EmployeeEmploymentCategory(employee, EmploymentCategory.REGULAR);
         when(employmentCategoryRepository.findByEmployeeId(1L)).thenReturn(Optional.of(category));

@@ -22,7 +22,8 @@ class DailyConsequenceTest {
     @Test
     void presentGraceHolidayWeekoffTourAreFullyPayable() {
         for (AttendanceDetailStatus s : new AttendanceDetailStatus[]{AttendanceDetailStatus.PRESENT, AttendanceDetailStatus.GRACE_APPLIED, AttendanceDetailStatus.HOLIDAY,
-                AttendanceDetailStatus.WEEKOFF, AttendanceDetailStatus.ON_TOUR, AttendanceDetailStatus.REQUIRES_REGULARIZATION}) {
+                AttendanceDetailStatus.WEEKOFF, AttendanceDetailStatus.WORKED_HOLIDAY, AttendanceDetailStatus.WORKED_WEEKOFF,
+                AttendanceDetailStatus.ON_TOUR, AttendanceDetailStatus.REQUIRES_REGULARIZATION}) {
             assertSplit(DailyConsequence.resolve(s, null, false, false), "1", "0", "0", "0");
         }
     }

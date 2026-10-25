@@ -66,8 +66,19 @@ public class JciEccsLoanController {
         return loanService.list("ALL".equalsIgnoreCase(status) ? null : JciEccsLoanStatus.valueOf(status));
     }
 
+    /** Self-service "My Loans" (merged Loans & Advances dashboard) - every loan (any status) the caller's
+     * own JCIECCS membership has ever held. Widened with @jciEccsSec.isSelf alongside the existing
+     * admin/JCIECCS_VIEW grant, mirroring CpfLoanController's own employee/{employeeId} self-access. */
+    @GetMapping("/employee/{employeeId}")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW') "
+            + "or @jciEccsSec.isSelf(authentication, #employeeId)")
+    public List<JciEccsLoanResponse> byEmployee(@PathVariable Long employeeId) {
+        return loanService.listByEmployee(employeeId);
+    }
+
     @GetMapping("/{loanId}/schedule")
-    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
+    @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW') "
+            + "or @jciEccsSec.isSelfLoan(authentication, #loanId)")
     public List<JciEccsLoanScheduleResponse> schedule(@PathVariable Long loanId) {
         return loanService.getSchedule(loanId);
     }

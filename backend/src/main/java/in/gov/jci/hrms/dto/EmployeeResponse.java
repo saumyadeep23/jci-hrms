@@ -180,6 +180,18 @@ public record EmployeeResponse(
         );
     }
 
+    /** VAPT remediation (RVAPT-H2/SEC-027): returns a copy with panNumber replaced - used to mask it for a viewer who isn't the employee themselves or an HR_ADMIN/HR_ADMIN_PERS reviewer (see RbacSecurity.mayViewUnmaskedEmployeePii). Every other field is unchanged. */
+    public EmployeeResponse withPanNumber(String replacementPanNumber) {
+        return new EmployeeResponse(id, employeeCode, cpfAcNo, uanNo, salutation, firstName, middleName, lastName, fullName,
+                gender, dateOfBirth, maritalStatus, bloodGroup, nationality, motherTongue, replacementPanNumber, aadhaarRefNumber,
+                personalEmail, officialEmail, phone, officialMobile, dateOfJoining, departmentId, departmentName, designationId,
+                designationTitle, roId, roName, dpcId, dpcName, payScaleId, payScaleGrade, status, geofenceExempted, officeType,
+                createdAt, updatedAt, employmentCategory, superannuationDate, postId, postCode, postTitle, isNpsEligible,
+                isEpsEligible, isEpsHigherPensionEligible, pranNumber, religionId, religionCode, religionLabel,
+                nationalMinorityClassification, heightFeet, heightInches, serviceBookNumber, motherLanguageId, motherLanguageLabel,
+                personalMarkOfIdentification);
+    }
+
     /**
      * DPC/SUB_DPC when posted to a DPC; otherwise whatever the posted RO
      * row's own officeType says (HEAD_OFFICE is itself an RO row - e.g. the

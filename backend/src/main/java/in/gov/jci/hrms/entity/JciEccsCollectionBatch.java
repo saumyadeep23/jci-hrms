@@ -33,6 +33,13 @@ public class JciEccsCollectionBatch {
     @Column(name = "payroll_run_id", nullable = false, length = 50)
     private String payrollRunId;
 
+    /** Salary period of a pre-payroll JCIECCS demand. Legacy Batch-ID snapshots leave these null. */
+    @Column(name = "salary_year")
+    private Integer salaryYear;
+
+    @Column(name = "salary_month")
+    private Integer salaryMonth;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "cycle_id", nullable = false)
     private HrmsPayrollCycle cycle;
@@ -78,6 +85,10 @@ public class JciEccsCollectionBatch {
     public String getPayrollRunId() {
         return payrollRunId;
     }
+
+    public Integer getSalaryYear() { return salaryYear; }
+    public Integer getSalaryMonth() { return salaryMonth; }
+    public void setSalaryPeriod(int salaryYear, int salaryMonth) { this.salaryYear = salaryYear; this.salaryMonth = salaryMonth; }
 
     public HrmsPayrollCycle getCycle() {
         return cycle;

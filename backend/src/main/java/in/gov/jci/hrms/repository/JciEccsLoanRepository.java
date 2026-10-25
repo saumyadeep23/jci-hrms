@@ -14,6 +14,8 @@ import java.util.Optional;
 
 public interface JciEccsLoanRepository extends JpaRepository<JciEccsLoan, Long> {
 
+    boolean existsByIdAndMember_Id(Long id, Long memberId);
+
     Optional<JciEccsLoan> findByLoanIssueId(String loanIssueId);
 
     List<JciEccsLoan> findByMember_IdOrderByCreatedAtDesc(Long memberId);

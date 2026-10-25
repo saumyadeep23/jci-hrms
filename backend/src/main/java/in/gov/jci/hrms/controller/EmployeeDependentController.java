@@ -3,6 +3,7 @@ package in.gov.jci.hrms.controller;
 import in.gov.jci.hrms.dto.DependentRequest;
 import in.gov.jci.hrms.dto.DependentResponse;
 import in.gov.jci.hrms.entity.PimsVerificationDomain;
+import in.gov.jci.hrms.security.RbacPermission;
 import in.gov.jci.hrms.service.EmployeeDependentService;
 import in.gov.jci.hrms.service.PimsDomainLockGuard;
 import jakarta.validation.Valid;
@@ -32,8 +33,16 @@ public class EmployeeDependentController {
         this.lockGuard = lockGuard;
     }
 
+    /**
+     * CEA HR Verification tab (V265) needs a claimed employee's full dependent list to show
+     * alongside a claim under review, but its reviewers hold {@code CEA_HR_VIEW} (granted to
+     * HR_ADMIN_PERS/HR_MAKER_PERS), not necessarily the flat {@code HR_ADMIN} role this endpoint
+     * otherwise requires - added read-only, additive to the existing HR_ADMIN/self checks; create/
+     * update/delete below are untouched.
+     */
     @GetMapping
-    @PreAuthorize("hasRole('HR_ADMIN') or @employeeSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("hasRole('HR_ADMIN') or @employeeSecurity.isSelf(authentication, #employeeId) "
+            + "or @rbac.hasPermission(authentication, '" + RbacPermission.CEA_HR_VIEW + "')")
     public List<DependentResponse> list(@PathVariable Long employeeId) {
         return dependentService.listByEmployee(employeeId);
     }

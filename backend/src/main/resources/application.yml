@@ -83,12 +83,49 @@ management:
 # A local-disk stand-in for the eventual S3 bucket; swap the
 # DocumentStorageService bean for an S3-backed one when that's provisioned.
 hrms:
+  # VAPT readiness audit (VAPT_READINESS_REPORT.md RVAPT-C1): off everywhere by default - Medical
+  # Claim is not a released, security-tested module (MedicalClaimController/MedicalClaimService
+  # have no ownership/scope check). Do not set this true in any real deployment until that is
+  # fixed and verified - see MedicalClaimController's own javadoc.
+  features:
+    medical-claims:
+      enabled: ${HRMS_FEATURE_MEDICAL_CLAIMS_ENABLED:false}
+  medical:
+    # MED-7: the Department.code whose POST-08 DIRECTOR authority is "Director Finance" for the
+    # mandatory concurrence gate - resolved by code (not a numeric id, which would be fragile
+    # across environments) at call time, every time, never cached. JCI's existing department is
+    # FINANCE & ACCOUNTS (code 20002), not a separate department named Finance. This selects the
+    # department scope only; POST-08 must still resolve its effective Director configuration and
+    # eligible incumbent. Other environments may override the department code explicitly.
+    finance-department-code: ${HRMS_MEDICAL_FINANCE_DEPARTMENT_CODE:20002}
   storage:
     local-dir: ${HRMS_STORAGE_LOCAL_DIR:./uploads}
   document-vault:
     # The value is an identifier only; the base64-encoded 32-byte KEK is injected
     # through HRMS_DOCUMENT_VAULT_KEK_BASE64 and must never be committed.
     kek-id: ${HRMS_DOCUMENT_VAULT_KEK_ID:}
+  # Session-concurrency and account-lockout policy (V248) - see LoginAuthService/AuthSessionService.
+  auth:
+    # How long a password-login session cookie/JWT stays valid (and how long its auth_sessions row stays ACTIVE).
+    session-ttl-hours: ${HRMS_AUTH_SESSION_TTL_HOURS:12}
+    # A pagehide logout is best-effort; this short heartbeat grace releases a session after a
+    # browser crash or close that cannot deliver the beacon.
+    browser-close-grace-minutes: ${HRMS_AUTH_BROWSER_CLOSE_GRACE_MINUTES:2}
+    concurrent-session:
+      # true (default): a second valid login while a session is already active is rejected (a
+      # security email is sent, see LoginSecurityEmails) instead of creating a second session.
+      # false is an explicit operational kill-switch: the newest login always supersedes the
+      # previous session instead of being blocked - see AuthSessionService.createSession javadoc.
+      enabled: ${HRMS_CONCURRENT_SESSION_POLICY_ENABLED:true}
+    lockout:
+      # Consecutive failed attempts (within failure-window-minutes) that trigger the one-time
+      # warning email, and that lock the account outright. Must be lockThreshold > warningThreshold.
+      warning-threshold: ${HRMS_LOGIN_WARNING_THRESHOLD:7}
+      lock-threshold: ${HRMS_LOGIN_LOCK_THRESHOLD:10}
+      # Rolling window the consecutive-failure count resets against - a failure older than this
+      # many minutes before the most recent one starts a fresh streak (and a fresh warning-email
+      # eligibility) rather than accumulating indefinitely.
+      failure-window-minutes: ${HRMS_LOGIN_FAILURE_WINDOW_MINUTES:30}
   # RBAC_SECURITY_REQUIREMENTS.md / ONBOARDING_SECURITY_REQUIREMENTS.md - see
   # SystemAdminBootstrapRunner / UserOnboardingService.
   bootstrap:
@@ -114,6 +151,30 @@ hrms:
     port: ${HRMS_SMTP_PORT:587}
     username: ${HRMS_SMTP_USERNAME:it@jcimail.in}
     from-address: ${HRMS_SMTP_FROM_ADDRESS:it@jcimail.in}
+  # Biometric attendance gate vendor seams (docs/security/BIOMETRIC_DEVICE_GATE.md) - both OFF by
+  # default; the shipped fail-closed stubs (UnavailableLivenessProvider/EmbeddingCosineFaceMatchProvider)
+  # remain active until explicitly enabled. Enabling compreface is a deliberate, scoped departure
+  # from the "never a raw image" guarantee of the default embedding path - read that doc's CompreFace
+  # section (and get compliance sign-off per CLAUDE.md) before setting it true outside local dev.
+  biometric:
+    compreface:
+      enabled: ${HRMS_BIOMETRIC_COMPREFACE_ENABLED:false}
+      base-url: ${HRMS_BIOMETRIC_COMPREFACE_BASE_URL:http://localhost:8000}
+      # CompreFace Recognition service API key (create a Recognition service + application in the
+      # CompreFace admin UI, see docker/compreface/README.md) - never commit a real value.
+      api-key: ${HRMS_BIOMETRIC_COMPREFACE_API_KEY:}
+      connect-timeout-ms: ${HRMS_BIOMETRIC_COMPREFACE_CONNECT_TIMEOUT_MS:3000}
+      read-timeout-ms: ${HRMS_BIOMETRIC_COMPREFACE_READ_TIMEOUT_MS:5000}
+    minivision:
+      enabled: ${HRMS_BIOMETRIC_MINIVISION_ENABLED:false}
+      # Base URL of the local inference sidecar wrapping the Minivision Silent-Face-Anti-Spoofing
+      # model - see docker/minivision/README.md. This codebase does not ship or download model weights.
+      base-url: ${HRMS_BIOMETRIC_MINIVISION_BASE_URL:http://localhost:8001}
+      connect-timeout-ms: ${HRMS_BIOMETRIC_MINIVISION_CONNECT_TIMEOUT_MS:3000}
+      read-timeout-ms: ${HRMS_BIOMETRIC_MINIVISION_READ_TIMEOUT_MS:8000}
+      score-threshold: ${HRMS_BIOMETRIC_MINIVISION_SCORE_THRESHOLD:0.90}
+      min-frames: ${HRMS_BIOMETRIC_MINIVISION_MIN_FRAMES:1}
+      max-frames: ${HRMS_BIOMETRIC_MINIVISION_MAX_FRAMES:8}
 
 # PLACEHOLDER figures, not confirmed JCI wage-settlement policy - see
 # PayrollRateProperties javadoc. Override once the real numbers are known.

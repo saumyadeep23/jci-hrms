@@ -104,4 +104,44 @@ public class JciEccsAmortizationService {
 
         return schedule;
     }
+
+    /**
+     * Side-effect-free installment-by-installment projection for a loan/restructure/top-up that has not
+     * been submitted yet (self-service "Check Eligibility & Apply" preview). Mirrors {@link #generateSchedule}'s
+     * own principal/interest/final-installment math exactly (same standard-installment, reducing-balance
+     * interest and "final installment absorbs the remainder" rules) but returns plain preview rows instead
+     * of persisted {@link JciEccsLoanSchedule} entities tied to real payroll cycles - a cycle for a loan
+     * that does not exist yet cannot be authoritatively resolved, so installments are numbered 1..N rather
+     * than dated.
+     */
+    public List<JciEccsLoanInstallmentPreview> previewInstallments(BigDecimal principal, int tenureMonths, BigDecimal annualRatePercent,
+                                                                     boolean doubleFirstInstallmentInterest) {
+        int standardInstallment = computeStandardPrincipalInstallment(principal, tenureMonths);
+        List<JciEccsLoanInstallmentPreview> rows = new ArrayList<>(tenureMonths);
+        BigDecimal openingPrincipal = principal;
+
+        for (int i = 0; i < tenureMonths; i++) {
+            boolean isFinalInstallment = i == tenureMonths - 1;
+            int principalDue = isFinalInstallment ? openingPrincipal.setScale(0, RoundingMode.HALF_UP).intValueExact() : standardInstallment;
+
+            BigDecimal interestDue = computeMonthlyInterest(openingPrincipal, annualRatePercent);
+            if (i == 0 && doubleFirstInstallmentInterest) {
+                interestDue = interestDue.multiply(TWO);
+            }
+
+            BigDecimal closingPrincipal = isFinalInstallment
+                    ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                    : openingPrincipal.subtract(BigDecimal.valueOf(principalDue));
+
+            rows.add(new JciEccsLoanInstallmentPreview(i + 1, openingPrincipal, principalDue, interestDue, closingPrincipal));
+            openingPrincipal = closingPrincipal;
+        }
+
+        return rows;
+    }
+
+    /** One row of {@link #previewInstallments}. */
+    public record JciEccsLoanInstallmentPreview(int installmentNo, BigDecimal openingPrincipal, int principalDue,
+                                                 BigDecimal interestDue, BigDecimal closingPrincipal) {
+    }
 }

@@ -80,10 +80,12 @@ class BiometricAttendanceGateIT extends LeavePolicyFixture {
         return Base64.getEncoder().encodeToString(signer.sign());
     }
 
+    private static final byte[] JPEG_FRAME = new byte[]{(byte) 0xFF, (byte) 0xD8, 1, 2, 3};
+
     private BiometricPunchVerifyRequest verifyRequest(UUID sessionRef, String deviceIdentifier, String signatureBase64, String faceProbe, Instant punchTime) {
         return new BiometricPunchVerifyRequest(sessionRef, PunchType.IN, deviceIdentifier, UUID.randomUUID(), punchTime, new BigDecimal("28.6139"),
                 new BigDecimal("77.2090"), new BigDecimal("5"), 330, 1L, signatureBase64, "BLINK",
-                Base64.getEncoder().encodeToString("liveness-clip".getBytes()), List.of(punchTime), faceProbe,
+                List.of(Base64.getEncoder().encodeToString(JPEG_FRAME)), List.of(Instant.now()), faceProbe, null,
                 AttestationProvider.Platform.ANDROID_PLAY_INTEGRITY, "attestation-token");
     }
 

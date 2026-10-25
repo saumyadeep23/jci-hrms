@@ -1,94 +1,46 @@
-import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { apiClient } from '../../../api/client'
 import { ErrorState, PageHeader, PrimaryButton } from '../../../components/common/ui'
+import { Modal } from '../../../components/common/Modal'
 import { describeApiError } from '../../../lib/apiError'
-import type { JciEccsCollectionBatchResponse } from '../../../types/api'
+import type { JciEccsMonthlyDemandListResponse, JciEccsMonthlyDemandPreviewResponse } from '../../../types/api'
 
-/**
- * Route: /jcieccs/payroll-recovery/demands - POST /api/jcieccs/payroll/batches/{payrollRunId}/snapshot
- * (JciEccsCollectionSnapshotService). payrollRunId is the PayrollBatch id. Idempotent: a repeat call for
- * the same payrollRunId returns the already-locked snapshot without recalculating. Columns map directly
- * to the payroll salary heads this snapshot feeds: Thrift = head 47, Term Principal = head 52,
- * Term Interest = head 53, Emergency Principal = head 54, Emergency Interest = head 55.
- */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const money = (amount: number | null | undefined) => `₹${Number(amount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const todayCycle = () => { const now = new Date(); const period = now.getDate() <= 25 ? now : new Date(now.getFullYear(), now.getMonth() + 1, 1); return { year: period.getFullYear(), month: period.getMonth() + 1 } }
+
 export function PayrollDemandsPage() {
-  const [payrollRunId, setPayrollRunId] = useState('')
-
-  const snapshotMutation = useMutation({
-    mutationFn: async () => (await apiClient.post<JciEccsCollectionBatchResponse>(`/jcieccs/payroll/batches/${payrollRunId}/snapshot`)).data,
-  })
-
-  const batch = snapshotMutation.data
-
-  return (
-    <div>
-      <PageHeader title="Monthly Demand Schedules" description="Request/review the locked JCIECCS collection snapshot for a payroll batch (heads 47, 52, 53, 54, 55)" />
-
-      <div className="mb-4 flex items-end gap-2">
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Payroll Run ID (Payroll Batch ID)</label>
-          <input
-            value={payrollRunId}
-            onChange={(e) => setPayrollRunId(e.target.value)}
-            className="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <PrimaryButton disabled={!payrollRunId || snapshotMutation.isPending} onClick={() => snapshotMutation.mutate()}>
-          {snapshotMutation.isPending ? 'Requesting...' : 'Request / Review Snapshot'}
-        </PrimaryButton>
-      </div>
-
-      {snapshotMutation.isError && <ErrorState message={describeApiError(snapshotMutation.error, 'Could not load/create this snapshot.')} />}
-
-      {batch && (
-        <div>
-          <div className="mb-3 flex gap-4 text-sm text-slate-600">
-            <span>
-              Cycle: <strong>{batch.cycleCode}</strong>
-            </span>
-            <span>
-              Status: <strong>{batch.batchStatus}</strong>
-            </span>
-            <span>
-              Total Expected: <strong>₹{batch.totalExpectedAmount.toFixed(2)}</strong>
-            </span>
-          </div>
-          <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Employee ID</th>
-                  <th className="px-3 py-2 text-right">Thrift (Head 47)</th>
-                  <th className="px-3 py-2 text-right">Term Principal (Head 52)</th>
-                  <th className="px-3 py-2 text-right">Term Interest (Head 53)</th>
-                  <th className="px-3 py-2 text-right">Emergency Principal (Head 54)</th>
-                  <th className="px-3 py-2 text-right">Emergency Interest (Head 55)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {batch.details.map((d) => (
-                  <tr key={d.id} className="border-b border-slate-100 last:border-0">
-                    <td className="px-3 py-2">{d.employeeId}</td>
-                    <td className="px-3 py-2 text-right">{d.thriftAmount.toFixed(2)}</td>
-                    <td className="px-3 py-2 text-right">{d.termPrincipal}</td>
-                    <td className="px-3 py-2 text-right">{d.termInterest.toFixed(2)}</td>
-                    <td className="px-3 py-2 text-right">{d.emergencyPrincipal}</td>
-                    <td className="px-3 py-2 text-right">{d.emergencyInterest.toFixed(2)}</td>
-                  </tr>
-                ))}
-                {batch.details.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-sm text-slate-400">
-                      No members have any JCIECCS dues this cycle.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </div>
-  )
+  const current = todayCycle(); const [searchParams] = useSearchParams(); const queryClient = useQueryClient()
+  const routeYear = Number(searchParams.get('year')); const routeMonth = Number(searchParams.get('month'))
+  const [tab, setTab] = useState<'initiate' | 'log'>('initiate')
+  const [salaryYear, setSalaryYear] = useState(Number.isInteger(routeYear) && routeYear >= 2000 ? routeYear : current.year)
+  const [salaryMonth, setSalaryMonth] = useState(Number.isInteger(routeMonth) && routeMonth >= 1 && routeMonth <= 12 ? routeMonth : current.month)
+  const [requested, setRequested] = useState(false); const [confirmOpen, setConfirmOpen] = useState(false); const [selectedDemandId, setSelectedDemandId] = useState<number | null>(null)
+  const [logFy, setLogFy] = useState(''); const [logYear, setLogYear] = useState(''); const [logMonth, setLogMonth] = useState('')
+  const years = useMemo(() => [current.year - 2, current.year - 1, current.year, current.year + 1], [current.year])
+  const previewQuery = useQuery({ queryKey: ['jcieccs-demand-preview', salaryYear, salaryMonth], enabled: requested, queryFn: async () => (await apiClient.get<JciEccsMonthlyDemandPreviewResponse>('/jcieccs/payroll/demands/preview', { params: { salaryYear, salaryMonth } })).data })
+  const detailsQuery = useQuery({ queryKey: ['jcieccs-demand-details', selectedDemandId], enabled: selectedDemandId !== null, queryFn: async () => (await apiClient.get<JciEccsMonthlyDemandPreviewResponse>(`/jcieccs/payroll/demands/${selectedDemandId}`)).data })
+  const logQuery = useQuery({ queryKey: ['jcieccs-demand-log', logFy, logYear, logMonth], queryFn: async () => (await apiClient.get<JciEccsMonthlyDemandListResponse[]>('/jcieccs/payroll/demands', { params: { financialYear: logFy || undefined, salaryYear: logYear || undefined, salaryMonth: logMonth || undefined } })).data })
+  const submitMutation = useMutation({ mutationFn: async () => (await apiClient.post<JciEccsMonthlyDemandPreviewResponse>('/jcieccs/payroll/demands', { salaryYear, salaryMonth })).data, onSuccess: () => { setConfirmOpen(false); previewQuery.refetch(); queryClient.invalidateQueries({ queryKey: ['jcieccs-demand-log'] }) } })
+  const withdrawMutation = useMutation({ mutationFn: async (id: number) => apiClient.delete(`/jcieccs/payroll/demands/${id}`), onSuccess: () => { setSelectedDemandId(null); setRequested(false); queryClient.removeQueries({ queryKey: ['jcieccs-demand-preview'] }); queryClient.invalidateQueries({ queryKey: ['jcieccs-demand-log'] }) } })
+  const preview = detailsQuery.data ?? (requested ? previewQuery.data : undefined)
+  return <div>
+    <PageHeader title="Monthly Demand Schedules" description="Prepare a member-wise recovery demand before payroll, then track its payroll and disbursal lifecycle." />
+    <div className="mb-5 border-b border-slate-200"><button onClick={() => setTab('initiate')} className={`mr-5 border-b-2 px-3 py-2 text-sm font-medium ${tab === 'initiate' ? 'border-emerald-700 text-emerald-800' : 'border-transparent text-slate-500'}`}>Initiate Demand</button><button onClick={() => setTab('log')} className={`border-b-2 px-3 py-2 text-sm font-medium ${tab === 'log' ? 'border-emerald-700 text-emerald-800' : 'border-transparent text-slate-500'}`}>Demand Log</button></div>
+    {tab === 'initiate' && <>
+      <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Demand submission is permitted only for the current salary cycle. It becomes a Payroll Readiness requirement and supplies Heads 47, 52, 53, 54 and 55.</div>
+      <div className="mb-5 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-4"><Select label="Salary Year" value={String(salaryYear)} onChange={(value) => { setSalaryYear(Number(value)); setRequested(false); setSelectedDemandId(null) }} options={years.map(String)} /><Select label="Salary Month" value={String(salaryMonth)} onChange={(value) => { setSalaryMonth(Number(value)); setRequested(false); setSelectedDemandId(null) }} options={MONTHS.map((month, index) => `${index + 1}:${month}`)} valueFromOption={(o) => o.split(':')[0]} labelFromOption={(o) => o.split(':')[1]} /><PrimaryButton disabled={previewQuery.isFetching} onClick={() => { setSelectedDemandId(null); requested ? previewQuery.refetch() : setRequested(true) }}>{previewQuery.isFetching ? 'Loading...' : 'Preview Demand'}</PrimaryButton></div>
+      {previewQuery.isError && <ErrorState message={describeApiError(previewQuery.error, 'Could not prepare the demand preview.')} />}{submitMutation.isError && <ErrorState message={describeApiError(submitMutation.error, 'Could not submit this demand.')} />}{preview && <DemandPreview preview={preview} onSubmit={() => setConfirmOpen(true)} />}
+      {confirmOpen && preview && <Modal title="Submit JCIECCS monthly demand" onClose={() => !submitMutation.isPending && setConfirmOpen(false)} maxWidthClassName="max-w-lg"><p className="text-sm text-slate-700">Lock the member-wise demand for <strong>{MONTHS[salaryMonth - 1]} {salaryYear}</strong>, totalling <strong>{money(preview.totalExpectedAmount)}</strong>?</p><p className="mt-2 text-sm text-slate-600">It will be used by payroll and cannot be amended through this screen after submission.</p><div className="mt-5 flex justify-end gap-2"><button className="rounded-md border border-slate-300 px-3 py-2 text-sm" onClick={() => setConfirmOpen(false)}>Cancel</button><PrimaryButton onClick={() => submitMutation.mutate()} disabled={submitMutation.isPending}>{submitMutation.isPending ? 'Submitting...' : 'Confirm & Submit Demand'}</PrimaryButton></div></Modal>}
+    </>}
+    {tab === 'log' && <><div className="mb-4 flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-white p-4"><Select label="Financial Year" value={logFy} onChange={setLogFy} options={['', ...years.map((year) => `${year}-${year + 1}`)]} labelFromOption={(option) => option || 'All Financial Years'} /><Select label="Year" value={logYear} onChange={setLogYear} options={['', ...years.map(String)]} labelFromOption={(option) => option || 'All Years'} /><Select label="Month" value={logMonth} onChange={setLogMonth} options={['', ...MONTHS.map((month, index) => `${index + 1}:${month}`)]} valueFromOption={(option) => option ? option.split(':')[0] : ''} labelFromOption={(option) => option ? option.split(':')[1] : 'All Months'} /></div><DemandLog rows={logQuery.data ?? []} selectedId={selectedDemandId} onDetails={setSelectedDemandId} onWithdraw={(id) => withdrawMutation.mutate(id)} withdrawing={withdrawMutation.isPending} />{logQuery.isError && <ErrorState message={describeApiError(logQuery.error, 'Could not load the demand log.')} />}{detailsQuery.isError && <ErrorState message={describeApiError(detailsQuery.error, 'Could not load demand details.')} />}{preview && <div className="mt-5"><DemandPreview preview={preview} /></div>}</>}
+  </div>
 }
+
+function Select({ label, value, onChange, options, valueFromOption = (option: string) => option, labelFromOption = (option: string) => option }: { label: string; value: string; onChange: (value: string) => void; options: string[]; valueFromOption?: (option: string) => string; labelFromOption?: (option: string) => string }) { return <div><label className="mb-1 block text-xs font-medium text-slate-600">{label}</label><select value={value} onChange={(e) => onChange(e.target.value)} className="rounded-md border border-slate-300 px-3 py-2 text-sm">{options.map((option) => <option key={option} value={valueFromOption(option)}>{labelFromOption(option)}</option>)}</select></div> }
+
+function DemandLog({ rows, selectedId, onDetails, onWithdraw, withdrawing }: { rows: JciEccsMonthlyDemandListResponse[]; selectedId: number | null; onDetails: (id: number) => void; onWithdraw: (id: number) => void; withdrawing: boolean }) { return <section className="rounded-lg border border-slate-200 bg-white p-4"><h2 className="mb-3 text-base font-semibold">Demand Log</h2><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-3 py-2">Salary Month</th><th className="px-3 py-2">FY</th><th className="px-3 py-2 text-right">Demand Amount</th><th className="px-3 py-2">Initiated By</th><th className="px-3 py-2">Initiated On</th><th className="px-3 py-2">Status</th><th className="px-3 py-2 text-right">Action</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className={selectedId === row.id ? 'border-b bg-emerald-50' : 'border-b'}><td className="px-3 py-2">{MONTHS[row.salaryMonth - 1]} {row.salaryYear}</td><td className="px-3 py-2">{row.financialYear}</td><td className="px-3 py-2 text-right">{money(row.totalExpectedAmount)}</td><td className="px-3 py-2">{row.initiatedByName ?? 'System'}{row.initiatedByCode ? ` (${row.initiatedByCode})` : ''}</td><td className="px-3 py-2">{new Date(row.submittedAt).toLocaleString('en-IN')}</td><td className="px-3 py-2"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-medium">{row.status.replaceAll('_', ' ')}</span><div className="mt-1 text-xs text-slate-500">{row.statusDescription}</div></td><td className="px-3 py-2 text-right"><button onClick={() => onDetails(row.id)} className="mr-2 rounded border px-2 py-1 text-xs">Details</button>{row.withdrawAllowed && <button disabled={withdrawing} onClick={() => { if (window.confirm('Withdraw this queued demand?')) onWithdraw(row.id) }} className="rounded border border-red-300 px-2 py-1 text-xs text-red-700">Withdraw</button>}</td></tr>)}{rows.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-500">No demands match the selected filters.</td></tr>}</tbody></table></div></section> }
+
+function DemandPreview({ preview, onSubmit }: { preview: JciEccsMonthlyDemandPreviewResponse; onSubmit?: () => void }) { return <div><div className="mb-3 flex flex-wrap items-center gap-4 text-sm"><span>Cycle: <strong>{preview.cycleCode}</strong></span><span>Total: <strong>{money(preview.totalExpectedAmount)}</strong></span><span className="rounded-full bg-amber-100 px-2 py-1 text-xs">{preview.alreadySubmitted ? 'SUBMITTED & LOCKED' : 'PREVIEW — NOT SUBMITTED'}</span>{!preview.alreadySubmitted && onSubmit && <PrimaryButton onClick={onSubmit}>Submit Demand</PrimaryButton>}</div><div className="overflow-x-auto rounded-lg border bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-3 py-2">Emp. Code</th><th className="px-3 py-2">Emp. Name</th><th className="px-3 py-2">Membership Code</th><th className="px-3 py-2 text-right">Thrift (47)</th><th className="px-3 py-2 text-right">Term Principal (52)</th><th className="px-3 py-2 text-right">Term Interest (53)</th><th className="px-3 py-2 text-right">Emergency Principal (54)</th><th className="px-3 py-2 text-right">Emergency Interest (55)</th><th className="px-3 py-2 text-right">Total</th></tr></thead><tbody>{preview.details.map((row) => <tr key={row.id ?? `${row.employeeId}-${row.memberId}`} className="border-t"><td className="px-3 py-2">{row.employeeCode ?? row.employeeId}</td><td className="px-3 py-2">{row.employeeName ?? '—'}</td><td className="px-3 py-2">{row.membershipCode ?? '—'}</td><td className="px-3 py-2 text-right">{money(row.thriftAmount)}</td><td className="px-3 py-2 text-right">{money(row.termPrincipal)}</td><td className="px-3 py-2 text-right">{money(row.termInterest)}</td><td className="px-3 py-2 text-right">{money(row.emergencyPrincipal)}</td><td className="px-3 py-2 text-right">{money(row.emergencyInterest)}</td><td className="px-3 py-2 text-right font-medium">{money(row.totalSnapshotAmount)}</td></tr>)}</tbody><tfoot className="border-t-2 bg-slate-50 font-semibold"><tr><td colSpan={8} className="px-3 py-2 text-right">Total Demand</td><td className="px-3 py-2 text-right">{money(preview.totalExpectedAmount)}</td></tr></tfoot></table></div></div> }

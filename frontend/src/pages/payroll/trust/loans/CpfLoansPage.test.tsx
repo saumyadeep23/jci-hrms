@@ -64,6 +64,15 @@ function mockRoutes(loans: CpfLoanApplicationResponse[] = [loan()], overrides: R
   mockApi({
     'GET /v1/payroll/trust/loans/all': pageOf(loans),
     'GET /v1/payroll/trust/loans/1/recovery-history': [],
+    'GET /v1/payroll/trust/loans/1/projected-schedule': {
+      available: true,
+      unavailableReason: null,
+      assumptionNote: 'Projected assuming every future payroll cycle recovers exactly the standard installment amount shown.',
+      installments: [
+        { installmentNo: 11, phase: 'PRINCIPAL', amount: 5000, balanceAfter: 45000 },
+        { installmentNo: 12, phase: 'PRINCIPAL', amount: 5000, balanceAfter: 40000 },
+      ],
+    },
     'GET /v1/payroll/trust/loans/1/settlement-quote': {
       loanId: 1, elapsedMonths: 3, outstandingBalance: 50000, outstandingInterest: 5000,
       originalProjectedInterest: 6000, recomputedStatutoryInterest: 5000, interestRebateAmount: 1000, netPayoffAmount: 54000,
@@ -154,7 +163,7 @@ describe('CPF Loan Detail Drawer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('shows the recovery-schedule-unavailable message and the recovery history empty state', async () => {
+  it('shows the projected recovery schedule and the recovery history empty state', async () => {
     mockRoutes()
     const user = userEvent.setup()
     renderWithProviders(<CpfLoansPage />)
@@ -164,10 +173,32 @@ describe('CPF Loan Detail Drawer', () => {
     const dialog = await screen.findByRole('dialog')
 
     await user.click(within(dialog).getByRole('button', { name: 'Recovery Schedule' }))
-    expect(within(dialog).getByText(/Detailed recovery schedule is not available/i)).toBeInTheDocument()
+    const scheduleTable = await within(dialog).findByRole('table', { name: 'Projected recovery schedule' })
+    expect(within(scheduleTable).getByText('11')).toBeInTheDocument()
+    expect(within(scheduleTable).getAllByText('PRINCIPAL')).toHaveLength(2)
 
     await user.click(within(dialog).getByRole('button', { name: 'Recovery History' }))
     expect(await within(dialog).findByText(/No recovery history recorded/i)).toBeInTheDocument()
+  })
+
+  it('shows a clear unavailable state when the loan has not been disbursed yet', async () => {
+    mockRoutes([loan({ status: 'APPLIED' })], {
+      'GET /v1/payroll/trust/loans/1/projected-schedule': {
+        available: false,
+        unavailableReason: 'This loan is APPLIED - a recovery schedule only exists once a loan is DISBURSED',
+        assumptionNote: null,
+        installments: [],
+      },
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<CpfLoansPage />)
+
+    const table = await screen.findByRole('table', { name: 'CPF loan register' })
+    await user.click(within(table).getByText('5041'))
+    const dialog = await screen.findByRole('dialog')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Recovery Schedule' }))
+    expect(await within(dialog).findByText(/only exists once a loan is DISBURSED/i)).toBeInTheDocument()
   })
 })
 

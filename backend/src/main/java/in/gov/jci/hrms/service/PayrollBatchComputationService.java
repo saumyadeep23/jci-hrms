@@ -29,6 +29,9 @@ import in.gov.jci.hrms.entity.LeaveEncashmentApplication;
 import in.gov.jci.hrms.entity.MedicalClaim;
 import in.gov.jci.hrms.entity.PaymentChannel;
 import in.gov.jci.hrms.entity.PayrollBatch;
+import in.gov.jci.hrms.entity.PayrollBatchCalculationAttempt;
+import in.gov.jci.hrms.entity.PayrollBatchCalculationAttemptStatus;
+import in.gov.jci.hrms.entity.PayrollMonthlyTdsComputation;
 import in.gov.jci.hrms.entity.ReimbursementClaimStatus;
 import in.gov.jci.hrms.entity.TadaClaim;
 import in.gov.jci.hrms.entity.PayrollBatchStatus;
@@ -47,9 +50,13 @@ import in.gov.jci.hrms.entity.StateMaster;
 import in.gov.jci.hrms.entity.TransportAllowanceRate;
 import in.gov.jci.hrms.entity.VehicleAllotmentStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
+import in.gov.jci.hrms.exception.CalculationInProgressException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
 import in.gov.jci.hrms.repository.EmployeeNpsDeclarationRepository;
+import in.gov.jci.hrms.repository.EmployeeTaxRegimeRepository;
+import in.gov.jci.hrms.repository.PayrollBatchCalculationAttemptRepository;
+import in.gov.jci.hrms.repository.PayrollMonthlyTdsComputationRepository;
 import in.gov.jci.hrms.repository.EmployeeCeaClaimRepository;
 import in.gov.jci.hrms.repository.EmployeeDeputationRecordRepository;
 import in.gov.jci.hrms.repository.EmployeeSuspensionNecRepository;
@@ -282,6 +289,10 @@ public class PayrollBatchComputationService {
     private final TadaClaimRepository tadaClaimRepository;
     private final MedicalClaimRepository medicalClaimRepository;
     private final ArrearBillLineRepository arrearBillLineRepository;
+    private final PayrollMonthlyTdsComputationRepository payrollMonthlyTdsComputationRepository;
+    private final EmployeeTaxRegimeRepository employeeTaxRegimeRepository;
+    private final PayrollBatchCalculationAttemptRepository payrollBatchCalculationAttemptRepository;
+    private final SalaryTdsFinalizationGateService salaryTdsFinalizationGateService;
 
     public PayrollBatchComputationService(PayrollBatchRepository payrollBatchRepository,
                                            PayrollMonthlyRecordRepository payrollMonthlyRecordRepository,
@@ -313,7 +324,11 @@ public class PayrollBatchComputationService {
                                            JciEccsPayrollRecoveryResolverService jciEccsPayrollRecoveryResolverService,
                                            TadaClaimRepository tadaClaimRepository,
                                            MedicalClaimRepository medicalClaimRepository,
-                                           ArrearBillLineRepository arrearBillLineRepository) {
+                                           ArrearBillLineRepository arrearBillLineRepository,
+                                           PayrollMonthlyTdsComputationRepository payrollMonthlyTdsComputationRepository,
+                                           EmployeeTaxRegimeRepository employeeTaxRegimeRepository,
+                                           PayrollBatchCalculationAttemptRepository payrollBatchCalculationAttemptRepository,
+                                           SalaryTdsFinalizationGateService salaryTdsFinalizationGateService) {
         this.payrollBatchRepository = payrollBatchRepository;
         this.payrollMonthlyRecordRepository = payrollMonthlyRecordRepository;
         this.payrollMonthlyHeadItemRepository = payrollMonthlyHeadItemRepository;
@@ -345,6 +360,10 @@ public class PayrollBatchComputationService {
         this.tadaClaimRepository = tadaClaimRepository;
         this.medicalClaimRepository = medicalClaimRepository;
         this.arrearBillLineRepository = arrearBillLineRepository;
+        this.payrollMonthlyTdsComputationRepository = payrollMonthlyTdsComputationRepository;
+        this.employeeTaxRegimeRepository = employeeTaxRegimeRepository;
+        this.payrollBatchCalculationAttemptRepository = payrollBatchCalculationAttemptRepository;
+        this.salaryTdsFinalizationGateService = salaryTdsFinalizationGateService;
     }
 
     /** An inclusive [start, end] span of calendar dates. */
@@ -426,13 +445,21 @@ public class PayrollBatchComputationService {
 
     @Transactional
     public PayrollBatch processBatch(Long batchId) {
-        PayrollBatch batch = findBatchOrThrow(batchId);
+        // No live-attempt check here: processBatch() is either (a) called from
+        // processBatchForAttempt(), which IS the one live attempt the partial unique index allows -
+        // checking here would reject the computation on its own in-flight attempt - or (b) called
+        // directly with no attempt tracking at all (pre-existing callers/tests). The liveness gate
+        // belongs to the OTHER operations (prepare/approve/reopen/finalizeBatch) that must not act
+        // while a computation is in flight; see those methods.
+        PayrollBatch batch = payrollBatchRepository.lockForUpdate(batchId)
+                .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
         if (batch.getStatus() != PayrollBatchStatus.DRAFT && batch.getStatus() != PayrollBatchStatus.CALCULATED) {
             throw new BusinessRuleViolationException(
                     "Payroll batch " + batchId + " must be DRAFT or CALCULATED to (re)compute but is " + batch.getStatus());
         }
 
         payrollMonthlyRecordRepository.deleteByBatch_Id(batchId);
+        payrollMonthlyTdsComputationRepository.deleteByPayrollBatch_IdAndBatchRunVersion(batchId, batch.getRunVersion());
         for (LeaveEncashmentApplication released : encashmentRepository.findByPayrollBatch_IdAndPayrollProcessedFalse(batchId)) {
             released.setPayrollBatch(null);
         }
@@ -483,7 +510,10 @@ public class PayrollBatchComputationService {
             // than a dedicated head of their own.
             List<TadaClaim> tadaClaimsForBatch = tadaClaimRepository.findByEmployee_IdAndStatusAndPaymentChannelAndPickedUpForPaymentFalse(
                     employee.getId(), ReimbursementClaimStatus.APPROVED_BY_FINANCE, PaymentChannel.SALARY_BATCH);
-            List<MedicalClaim> medicalClaimsForBatch = medicalClaimRepository.findByEmployee_IdAndStatusAndPaymentChannelAndPickedUpForPaymentFalse(
+            // MED-7: the DF/MD gate (payment_ready_from_authority_gate) is enforced here structurally -
+            // a medical claim can never be swept into payroll without it, regardless of status/channel.
+            List<MedicalClaim> medicalClaimsForBatch = medicalClaimRepository
+                    .findByEmployee_IdAndStatusAndPaymentChannelAndPickedUpForPaymentFalseAndPaymentReadyFromAuthorityGateTrue(
                     employee.getId(), ReimbursementClaimStatus.APPROVED_BY_FINANCE, PaymentChannel.SALARY_BATCH);
             List<ArrearBillLine> arrearLinesForBatch = arrearBillLineRepository.findByEmployee_IdAndPaymentChannelAndPayrollBatchIsNullAndBatch_Status(
                     employee.getId(), PaymentChannel.SALARY_BATCH, ArrearBillBatchStatus.ROUTED);
@@ -532,6 +562,28 @@ public class PayrollBatchComputationService {
         batch.setTotalDeductions(totalDeductions);
         batch.setTotalNet(totalNet);
         batch.setStatus(PayrollBatchStatus.CALCULATED);
+        return batch;
+    }
+
+    /**
+     * The single atomic unit a calculation attempt uses: the batch lock, the computation itself
+     * (via processBatch(), a plain self-invocation sharing this transaction - see that method's own
+     * comment on why it does NOT re-check attempt liveness), the run_version bump, and the attempt's
+     * completion all commit together or not at all - there is no window where payroll data is
+     * written but the attempt is still live. Setting run_version BEFORE calling processBatch() is
+     * what lets saveTdsComputationSnapshot() (called from inside processBatch()) tag this run's
+     * snapshots with the correct (new, bumped) version using nothing more than batch.getRunVersion().
+     * A thrown exception rolls this whole transaction back untouched; the caller (PayrollBatchController)
+     * is responsible for then marking the attempt FAILED in its own REQUIRES_NEW transaction.
+     */
+    @Transactional
+    public PayrollBatch processBatchForAttempt(Long batchId, PayrollBatchCalculationAttempt attempt) {
+        PayrollBatch batch = payrollBatchRepository.lockForUpdate(batchId)
+                .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
+        batch.setRunVersion(attempt.getTargetRunVersion());
+        batch = processBatch(batchId);
+        attempt.setStatus(PayrollBatchCalculationAttemptStatus.COMPLETED);
+        attempt.setCompletedAt(Instant.now());
         return batch;
     }
 
@@ -607,6 +659,7 @@ public class PayrollBatchComputationService {
                             batch.getSalMonth(), batch.getSalYear(), subsistenceAllowance, subsistenceAllowance, basicPlusDa,
                             employee.isNpsEligible() && hasPran(employee));
                     tdsAmount = round(tds.finalAmount());
+                    saveTdsComputationSnapshot(batch, employee, tds);
                 }
             }
 
@@ -888,6 +941,7 @@ public class PayrollBatchComputationService {
                 batch.getSalMonth(), batch.getSalYear(), grossAmount, regularMonthlyGross, basicPlusDa,
                 employee.isNpsEligible() && hasPran(employee));
         BigDecimal tdsAmount = round(tds.finalAmount());
+        saveTdsComputationSnapshot(batch, employee, tds);
 
         // Part 13/14 - the CPF Trust loan recovery resolver runs alongside every other statutory
         // deduction head computed here; RecoveryAmounts.ZERO for the overwhelming majority of employees
@@ -1289,7 +1343,13 @@ public class PayrollBatchComputationService {
 
     @Transactional
     public PayrollBatch finalizeBatch(Long batchId, Long finalizedByEmployeeId) {
-        PayrollBatch batch = findBatchOrThrow(batchId);
+        PayrollBatch batch = payrollBatchRepository.lockForUpdate(batchId)
+                .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
+        if (payrollBatchCalculationAttemptRepository.existsByPayrollBatch_IdAndStatusIn(batchId,
+                List.of(PayrollBatchCalculationAttemptStatus.INITIATED, PayrollBatchCalculationAttemptStatus.RUNNING))) {
+            throw new CalculationInProgressException(
+                    "Payroll batch " + batchId + " has a calculation in progress - try again once it completes");
+        }
         if (batch.getStatus() != PayrollBatchStatus.CALCULATED) {
             throw new BusinessRuleViolationException(
                     "Payroll batch " + batchId + " must be CALCULATED to finalize but is " + batch.getStatus());
@@ -1298,6 +1358,11 @@ public class PayrollBatchComputationService {
             throw new BusinessRuleViolationException(
                     "Payroll batch " + batchId + " has no computed records - run calculate first");
         }
+        // TDS Workspace fail-closed gate: every employee THIS RUN actually produced a record for
+        // must have an APPROVED SalaryTdsEntry at the batch's current run_version - checks the run's
+        // real PayrollMonthlyRecord set, never a fresh ACTIVE-status query (status can drift between
+        // calculation and finalisation).
+        salaryTdsFinalizationGateService.assertAllApproved(batchId);
 
         for (LeaveEncashmentApplication encashment : encashmentRepository.findByPayrollBatch_Id(batchId)) {
             encashment.setPayrollProcessed(true);
@@ -1349,6 +1414,22 @@ public class PayrollBatchComputationService {
     private PayrollBatch findBatchOrThrow(Long batchId) {
         return payrollBatchRepository.findById(batchId)
                 .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
+    }
+
+    /**
+     * TDS Workspace: the durable, override-free snapshot PayrollTdsEngine.TdsResult otherwise never
+     * leaves behind - see PayrollMonthlyTdsComputation's own javadoc. Tagged with batch.getRunVersion()
+     * AS OF THIS CALL - processBatchForAttempt() sets that to the attempt's target version before
+     * calling into this computation, so a rerun's snapshots land under the new version without this
+     * method needing to know anything about attempts itself.
+     */
+    private void saveTdsComputationSnapshot(PayrollBatch batch, Employee employee, PayrollTdsEngine.TdsResult tds) {
+        boolean defaultRegime = employeeTaxRegimeRepository
+                .findByEmployee_IdAndFinancialYear(employee.getId(), batch.getFinancialYear()).isEmpty();
+        payrollMonthlyTdsComputationRepository.save(new PayrollMonthlyTdsComputation(
+                batch, batch.getRunVersion(), employee, batch.getFinancialYear(), batch.getSalMonth(), batch.getSalYear(),
+                tds.calculatedAmount(), tds.finalAmount(), tds.regime(), defaultRegime,
+                tds.projectedAnnualGross(), tds.projectedAnnualTax()));
     }
 
     /**

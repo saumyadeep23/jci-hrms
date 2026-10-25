@@ -37,6 +37,7 @@ export function EmployeeOnboardingPage() {
   const [manageUserId, setManageUserId] = useState<number | null>(null)
   const [showRoleReference, setShowRoleReference] = useState(false)
   const [resetTarget, setResetTarget] = useState<EmployeeOnboardingSummary | null>(null)
+  const [unlockTarget, setUnlockTarget] = useState<EmployeeOnboardingSummary | null>(null)
   const directory = useQuery({
     queryKey: ['employee-onboarding-directory'],
     queryFn: async () => (await apiClient.get<EmployeeOnboardingSummary[]>('/admin/users/onboarding-directory')).data,
@@ -60,6 +61,7 @@ export function EmployeeOnboardingPage() {
   const revokeRole = useMutation({ mutationFn: async (assignmentId: number) => apiClient.delete(`/admin/users/roles/${assignmentId}`), onSuccess: () => { managedAccess.refetch(); directory.refetch() } })
   const resendInvitation = useMutation({ mutationFn: async (invitationId: number) => apiClient.post(`/admin/onboarding/${invitationId}/resend`), onSuccess: () => directory.refetch() })
   const passwordReset = useMutation({ mutationFn: async (userId: number) => (await apiClient.post<AdminPasswordResetResponse>(`/admin/users/${userId}/password-reset`)).data, onSuccess: () => setResetTarget(null) })
+  const unlockAccount = useMutation({ mutationFn: async ({ userId, reason }: { userId: number; reason: string }) => apiClient.post(`/admin/users/${userId}/unlock`, { reason }), onSuccess: () => { setUnlockTarget(null); directory.refetch() } })
   const rows = useMemo(() => (directory.data ?? []).filter((employee) => {
     const needle = search.trim().toLowerCase()
     return (view === 'all' || employee.onboarded) && (status === 'ALL' || employee.onboardingStatus === status)
@@ -103,7 +105,7 @@ export function EmployeeOnboardingPage() {
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Employee code</th><th className="px-4 py-3">Employee name</th><th className="px-4 py-3">Designation</th><th className="px-4 py-3">Official e-mail</th><th className="px-4 py-3">Onboarding status</th><th className="px-4 py-3">Action</th></tr></thead>
-          <tbody>{visibleRows.map((employee) => <tr key={employee.employeeId} className="border-t border-slate-100"><td className="px-4 py-3 font-medium text-slate-700">{employee.employeeCode}</td><td className="px-4 py-3">{employee.employeeName}</td><td className="px-4 py-3">{employee.designation}</td><td className="px-4 py-3">{employee.officialEmail ?? <span className="text-amber-700">Official email not configured</span>}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${employee.onboarded ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{employee.onboardingStatus === 'Invitation pending' ? 'Awaiting Activation' : employee.onboardingStatus}</span></td><td className="px-4 py-3"><div className="flex flex-wrap gap-3">{employee.userId !== null && hasPermission('USER_VIEW') && <button onClick={() => setAccessUserId(employee.userId)} className="font-medium text-brand-forest hover:underline">View Access</button>}{employee.accountStatus === 'INVITED' && employee.invitationId !== null && hasPermission('USER_INVITE_RESEND') && <button disabled={resendInvitation.isPending} onClick={() => resendInvitation.mutate(employee.invitationId!)} className="font-medium text-brand-forest hover:underline disabled:text-slate-400">{resendInvitation.isPending ? 'Resending…' : 'Resend Invitation'}</button>}{canResetPassword(employee, me?.userId ?? null, hasPermission('USER_PASSWORD_RESET')) && <button onClick={() => setResetTarget(employee)} className="font-medium text-brand-forest hover:underline">Reset Password</button>}{!employee.onboarded && employee.userId === null && hasPermission('USER_INVITE') && <button disabled={!isOfficialEmail(employee.officialEmail)} onClick={() => setSelected(employee)} className="font-medium text-brand-forest hover:underline disabled:cursor-not-allowed disabled:text-slate-400">Onboard employee</button>}{employee.userId !== null && hasPermission('USER_ROLE_ASSIGN') && employee.userId !== me?.userId && <button onClick={() => setManageUserId(employee.userId)} className="font-medium text-brand-forest hover:underline">Manage Roles</button>}{employee.userId === null && !hasPermission('USER_INVITE') && <span className="text-slate-400">—</span>}</div></td></tr>)}</tbody>
+          <tbody>{visibleRows.map((employee) => <tr key={employee.employeeId} className="border-t border-slate-100"><td className="px-4 py-3 font-medium text-slate-700">{employee.employeeCode}</td><td className="px-4 py-3">{employee.employeeName}</td><td className="px-4 py-3">{employee.designation}</td><td className="px-4 py-3">{employee.officialEmail ?? <span className="text-amber-700">Official email not configured</span>}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${employee.onboarded ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{employee.onboardingStatus === 'Invitation pending' ? 'Awaiting Activation' : employee.onboardingStatus}</span></td><td className="px-4 py-3"><div className="flex flex-wrap gap-3">{employee.userId !== null && hasPermission('USER_VIEW') && <button onClick={() => setAccessUserId(employee.userId)} className="font-medium text-brand-forest hover:underline">View Access</button>}{employee.accountStatus === 'INVITED' && employee.invitationId !== null && hasPermission('USER_INVITE_RESEND') && <button disabled={resendInvitation.isPending} onClick={() => resendInvitation.mutate(employee.invitationId!)} className="font-medium text-brand-forest hover:underline disabled:text-slate-400">{resendInvitation.isPending ? 'Resending…' : 'Resend Invitation'}</button>}{canResetPassword(employee, me?.userId ?? null, hasPermission('USER_PASSWORD_RESET')) && <button onClick={() => setResetTarget(employee)} className="font-medium text-brand-forest hover:underline">Reset Password</button>}{employee.accountStatus === 'LOCKED' && employee.userId !== null && hasPermission('USER_UNLOCK') && <button onClick={() => setUnlockTarget(employee)} className="font-medium text-amber-700 hover:underline">Unlock Account</button>}{!employee.onboarded && employee.userId === null && hasPermission('USER_INVITE') && <button disabled={!isOfficialEmail(employee.officialEmail)} onClick={() => setSelected(employee)} className="font-medium text-brand-forest hover:underline disabled:cursor-not-allowed disabled:text-slate-400">Onboard employee</button>}{employee.userId !== null && hasPermission('USER_ROLE_ASSIGN') && employee.userId !== me?.userId && <button onClick={() => setManageUserId(employee.userId)} className="font-medium text-brand-forest hover:underline">Manage Roles</button>}{employee.userId === null && !hasPermission('USER_INVITE') && <span className="text-slate-400">—</span>}</div></td></tr>)}</tbody>
         </table>
         {rows.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No employees match this view.</p>}
       </div>
@@ -113,6 +115,7 @@ export function EmployeeOnboardingPage() {
       {showRoleReference && <RoleReferenceDialog data={roleCatalogue.data} loading={roleCatalogue.isLoading} failed={roleCatalogue.isError} onClose={() => setShowRoleReference(false)} />}
       {manageUserId !== null && <ManageRolesDialog data={managedAccess.data} loading={managedAccess.isLoading || roleCatalogue.isLoading} failed={managedAccess.isError || roleCatalogue.isError} catalogue={roleCatalogue.data ?? []} mutationFailed={assignRole.isError || revokeRole.isError} onClose={() => setManageUserId(null)} onAssign={(roleCode, scopeType) => assignRole.mutate({ roleCode, scopeType })} onRevoke={(assignmentId) => revokeRole.mutate(assignmentId)} />}
       {resetTarget && <ResetPasswordDialog employee={resetTarget} pending={passwordReset.isPending} failed={passwordReset.isError} onClose={() => setResetTarget(null)} onConfirm={() => passwordReset.mutate(resetTarget.userId!)} />}
+      {unlockTarget && <UnlockAccountDialog employee={unlockTarget} pending={unlockAccount.isPending} failed={unlockAccount.isError} onClose={() => setUnlockTarget(null)} onConfirm={(reason) => unlockAccount.mutate({ userId: unlockTarget.userId!, reason })} />}
     </>}
     </>}
   </div>
@@ -122,7 +125,13 @@ function Summary({ label, value }: { label: string; value: number }) { return <d
 function isOfficialEmail(email: string | null): boolean { return Boolean(email && /^[^@\s]+@jcimail\.in$/i.test(email.trim())) }
 
 interface RoleCatalogueItem { roleCode: string; description: string; financialAuthority: boolean; applicableScopes: string[]; permissions: string[] }
-interface UserAccessResponse { userId: number; employeeId: number; employeeCode: string; employeeName: string; designation: string; officialEmail: string | null; accountStatus: string; roles: Array<{ assignmentId: number; roleCode: string; description: string; scopeType: string; scopeValue: number | null }>; effectivePermissions: string[] }
+interface UserAccessResponse {
+  userId: number; employeeId: number; employeeCode: string; employeeName: string; designation: string; officialEmail: string | null; accountStatus: string
+  failedLoginAttempts: number; lockedAt: string | null
+  roles: Array<{ assignmentId: number; roleCode: string; description: string; scopeType: string; scopeValue: number | null }>
+  effectivePermissions: string[]
+  activeSession: { ipAddress: string | null; userAgent: string | null; issuedAt: string; lastActivityAt: string; expiresAt: string } | null
+}
 interface AdminPasswordResetResponse { status: 'RESET_EMAIL_SENT'; message: string }
 
 function canResetPassword(employee: EmployeeOnboardingSummary, currentUserId: number | null, permitted: boolean): boolean {
@@ -133,6 +142,24 @@ function ResetPasswordDialog({ employee, pending, failed, onClose, onConfirm }: 
   return <Modal title="Reset Password" onClose={onClose}><dl className="grid grid-cols-2 gap-2 text-sm"><dt className="text-slate-500">Employee Name</dt><dd>{employee.employeeName}</dd><dt className="text-slate-500">Employee Code</dt><dd>{employee.employeeCode}</dd><dt className="text-slate-500">Designation</dt><dd>{employee.designation}</dd><dt className="text-slate-500">Official Email</dt><dd>{employee.officialEmail}</dd></dl><p className="mt-5 text-sm text-slate-600">Password reset instructions will be sent to the employee's official JCI email address.</p><p className="mt-2 text-sm text-slate-600">You will not see or set the employee's password. The employee will choose a new password using a secure, time-limited reset link.</p>{failed && <p className="mt-3 text-sm text-red-700">Password reset email could not be delivered.</p>}<div className="mt-5 flex justify-end gap-2"><button onClick={onClose} disabled={pending} className="rounded border px-3 py-2 text-sm">Cancel</button><button onClick={onConfirm} disabled={pending} className="rounded bg-brand-forest px-3 py-2 text-sm font-medium text-white disabled:opacity-50">{pending ? 'Sending…' : 'Send Reset Email'}</button></div></Modal>
 }
 
+/** USER_UNLOCK admin action (V248) - reason is mandatory so every unlock is self-documenting in the audit trail (ACCOUNT_UNLOCKED). Unlocking also sends the employee a confirmation email. */
+function UnlockAccountDialog({ employee, pending, failed, onClose, onConfirm }: { employee: EmployeeOnboardingSummary; pending: boolean; failed: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
+  const [reason, setReason] = useState('')
+  return <Modal title="Unlock Account" onClose={onClose}>
+    <dl className="grid grid-cols-2 gap-2 text-sm"><dt className="text-slate-500">Employee Name</dt><dd>{employee.employeeName}</dd><dt className="text-slate-500">Employee Code</dt><dd>{employee.employeeCode}</dd><dt className="text-slate-500">Designation</dt><dd>{employee.designation}</dd><dt className="text-slate-500">Official Email</dt><dd>{employee.officialEmail}</dd></dl>
+    <p className="mt-5 text-sm text-slate-600">This account was locked after repeated unsuccessful sign-in attempts. Unlocking restores login access immediately and sends the employee a confirmation email.</p>
+    <label className="mt-4 block text-sm font-medium text-slate-700">
+      Reason for unlocking <span className="text-red-600">*</span>
+      <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="e.g. Employee verified identity over phone and confirmed this was them" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+    </label>
+    {failed && <p className="mt-3 text-sm text-red-700">The account could not be unlocked. Please try again.</p>}
+    <div className="mt-5 flex justify-end gap-2">
+      <button onClick={onClose} disabled={pending} className="rounded border px-3 py-2 text-sm">Cancel</button>
+      <button onClick={() => onConfirm(reason.trim())} disabled={pending || !reason.trim()} className="rounded bg-brand-forest px-3 py-2 text-sm font-medium text-white disabled:opacity-50">{pending ? 'Unlocking…' : 'Unlock Account'}</button>
+    </div>
+  </Modal>
+}
+
 function InitialRolesPicker({ catalogue, loading, selections, onChange }: { catalogue: RoleCatalogueItem[]; loading: boolean; selections: Array<{ roleCode: string; scopeType: string }>; onChange: (next: Array<{ roleCode: string; scopeType: string }>) => void }) {
   const available = catalogue.filter((role) => role.roleCode !== 'USER' && !selections.some((selection) => selection.roleCode === role.roleCode))
   const add = () => { const role = available[0]; if (role) onChange([...selections, { roleCode: role.roleCode, scopeType: role.applicableScopes[0] ?? '' }]) }
@@ -140,7 +167,27 @@ function InitialRolesPicker({ catalogue, loading, selections, onChange }: { cata
 }
 
 function AccessDialog({ data, loading, failed, onClose }: { data?: UserAccessResponse; loading: boolean; failed: boolean; onClose: () => void }) {
-  return <Modal title="Access Overview" onClose={onClose}>{loading && <LoadingState />}{failed && <p className="text-sm text-red-700">Access details could not be loaded. You may not have permission to view this account.</p>}{data && <><section><p className="text-xs font-semibold uppercase text-slate-500">Employee</p><p className="mt-1 font-semibold text-slate-800">{data.employeeName} <span className="font-normal text-slate-500">({data.employeeCode})</span></p><p className="text-sm text-slate-600">{data.designation} · {data.officialEmail ?? 'No official email'} · {data.accountStatus.replace(/_/g, ' ')}</p></section><section className="mt-5"><p className="text-xs font-semibold uppercase text-slate-500">Assigned Roles</p><div className="mt-2 space-y-2">{data.roles.length ? data.roles.map((role) => <div key={role.assignmentId} className="rounded border border-slate-200 p-3"><p className="font-medium">{role.roleCode.replace(/_/g, ' ')}</p><p className="text-sm text-slate-600">{role.description}</p><p className="text-xs text-slate-500">Scope: {role.scopeValue === null ? role.scopeType : `${role.scopeType} (${role.scopeValue})`}</p></div>) : <p className="text-sm text-slate-500">No active role assignments.</p>}</div></section><section className="mt-5"><p className="text-xs font-semibold uppercase text-slate-500">Effective Access</p><p className="mt-1 text-sm text-slate-600">Permissions are calculated by HRMS from active role assignments.</p><details className="mt-2 rounded border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-medium">Technical Details ({data.effectivePermissions.length})</summary><div className="mt-2 flex flex-wrap gap-2">{data.effectivePermissions.length ? data.effectivePermissions.map((permission) => <span key={permission} className="rounded bg-slate-100 px-2 py-1 text-xs">{permission}</span>) : <span className="text-sm text-slate-500">No effective permissions.</span>}</div></details></section></>}</Modal>
+  return <Modal title="Access Overview" onClose={onClose}>{loading && <LoadingState />}{failed && <p className="text-sm text-red-700">Access details could not be loaded. You may not have permission to view this account.</p>}{data && <><section><p className="text-xs font-semibold uppercase text-slate-500">Employee</p><p className="mt-1 font-semibold text-slate-800">{data.employeeName} <span className="font-normal text-slate-500">({data.employeeCode})</span></p><p className="text-sm text-slate-600">{data.designation} · {data.officialEmail ?? 'No official email'} · {data.accountStatus.replace(/_/g, ' ')}</p></section><AccountSecuritySection data={data} /><section className="mt-5"><p className="text-xs font-semibold uppercase text-slate-500">Assigned Roles</p><div className="mt-2 space-y-2">{data.roles.length ? data.roles.map((role) => <div key={role.assignmentId} className="rounded border border-slate-200 p-3"><p className="font-medium">{role.roleCode.replace(/_/g, ' ')}</p><p className="text-sm text-slate-600">{role.description}</p><p className="text-xs text-slate-500">Scope: {role.scopeValue === null ? role.scopeType : `${role.scopeType} (${role.scopeValue})`}</p></div>) : <p className="text-sm text-slate-500">No active role assignments.</p>}</div></section><section className="mt-5"><p className="text-xs font-semibold uppercase text-slate-500">Effective Access</p><p className="mt-1 text-sm text-slate-600">Permissions are calculated by HRMS from active role assignments.</p><details className="mt-2 rounded border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-medium">Technical Details ({data.effectivePermissions.length})</summary><div className="mt-2 flex flex-wrap gap-2">{data.effectivePermissions.length ? data.effectivePermissions.map((permission) => <span key={permission} className="rounded bg-slate-100 px-2 py-1 text-xs">{permission}</span>) : <span className="text-sm text-slate-500">No effective permissions.</span>}</div></details></section></>}</Modal>
+}
+
+/** Account-security summary (V248: failed-attempt count, lock timestamp, active-session metadata) - shown to HR/System Admin only, inside the existing Access Overview dialog. */
+function AccountSecuritySection({ data }: { data: UserAccessResponse }) {
+  return <section className="mt-5 rounded-md bg-slate-50 p-4">
+    <p className="text-xs font-semibold uppercase text-slate-500">Account Security</p>
+    <dl className="mt-2 grid grid-cols-2 gap-1 text-sm">
+      <dt className="text-slate-500">Failed login attempts</dt><dd>{data.failedLoginAttempts}</dd>
+      {data.lockedAt && <><dt className="text-slate-500">Locked at</dt><dd className="text-red-700">{new Date(data.lockedAt).toLocaleString()}</dd></>}
+    </dl>
+    <p className="mt-3 text-xs font-semibold uppercase text-slate-500">Active Session</p>
+    {data.activeSession ? (
+      <dl className="mt-1 grid grid-cols-2 gap-1 text-sm">
+        <dt className="text-slate-500">IP address</dt><dd>{data.activeSession.ipAddress ?? 'Unknown'}</dd>
+        <dt className="text-slate-500">Device / browser</dt><dd className="truncate" title={data.activeSession.userAgent ?? undefined}>{data.activeSession.userAgent ?? 'Unknown'}</dd>
+        <dt className="text-slate-500">Signed in since</dt><dd>{new Date(data.activeSession.issuedAt).toLocaleString()}</dd>
+        <dt className="text-slate-500">Last activity</dt><dd>{new Date(data.activeSession.lastActivityAt).toLocaleString()}</dd>
+      </dl>
+    ) : <p className="mt-1 text-sm text-slate-500">No active session.</p>}
+  </section>
 }
 
 function RoleReferenceDialog({ data, loading, failed, onClose }: { data?: RoleCatalogueItem[]; loading: boolean; failed: boolean; onClose: () => void }) {

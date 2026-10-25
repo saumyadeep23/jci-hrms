@@ -6,8 +6,10 @@ import { PtaxSlabsTab } from './PtaxSlabsTab'
 import { HraRatesTab } from './HraRatesTab'
 import { SalaryStatutoryHeadsTab } from './SalaryStatutoryHeadsTab'
 import { StatutoryParametersTab } from './StatutoryParametersTab'
+import { DaRateHistoryPage } from '../../../finance/DaRateHistoryPage'
 
 const TABS = [
+  { key: 'da-rates', label: 'DA Rate Manager' },
   { key: 'transport-allowances', label: 'Transport Allowance' },
   { key: 'procurement-allowances', label: 'Procurement Allowance' },
   { key: 'ptax-slabs', label: 'Professional Tax Slabs' },
@@ -22,14 +24,22 @@ function isTabKey(value: string | null): value is TabKey {
   return TABS.some((t) => t.key === value)
 }
 
-/** JCI Payroll Engine master configuration console - transport/procurement allowances, P-Tax slabs, HRA rates, the salary/statutory head catalogs, and statutory parameters. Initial tab can be deep-linked via ?tab=. */
-export function PayrollMastersPage() {
+/** JCI Payroll Engine master configuration console, including the DA Rate Manager. Initial tab can be deep-linked via ?tab=. */
+export function PayrollMastersPage({ embedded = false }: { embedded?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const requestedTab = searchParams.get('tab')
+  const requestedTab = searchParams.get(embedded ? 'masterTab' : 'tab')
   const [tab, setTab] = useState<TabKey>(isTabKey(requestedTab) ? requestedTab : 'transport-allowances')
 
   function selectTab(next: TabKey) {
     setTab(next)
+    if (embedded) {
+      setSearchParams(current => {
+        const nextParams = new URLSearchParams(current)
+        nextParams.set('masterTab', next)
+        return nextParams
+      }, { replace: true })
+      return
+    }
     setSearchParams({ tab: next }, { replace: true })
   }
 
@@ -51,6 +61,7 @@ export function PayrollMastersPage() {
       </div>
 
       {tab === 'transport-allowances' && <TransportAllowanceTab />}
+      {tab === 'da-rates' && <DaRateHistoryPage />}
       {tab === 'procurement-allowances' && <ProcurementAllowanceTab />}
       {tab === 'ptax-slabs' && <PtaxSlabsTab />}
       {tab === 'hra-rates' && <HraRatesTab />}

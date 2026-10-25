@@ -3,6 +3,7 @@ import {
   BarChart3,
   Banknote,
   Building2,
+  Calculator,
   CalendarCheck,
   CalendarClock,
   Camera,
@@ -14,6 +15,7 @@ import {
   Gavel,
   GraduationCap,
   HandCoins,
+  HeartPulse,
   History,
   Landmark,
   LayoutDashboard,
@@ -84,13 +86,15 @@ const ALL_STAFF: Role[] = ['EMPLOYEE', 'HR_ADMIN', 'FINANCE_ADMIN', 'CPF_ADMIN',
 // forwarding/sanctioning workbench must not be hidden merely because the incumbent has no HR role.
 const LEAVE_WORKBENCH_ROLES: Role[] = [...ALL_STAFF, 'USER']
 const HR_ADMIN: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST', 'SUPER_ADMIN']
-const BAS_LOG_IMPORT_ROLES: Role[] = ['HR_ADMIN', 'SYSTEM_ADMIN']
+// Gated purely by the BAS_IMPORT_VIEW permission (V249) so HR_ADMIN_PERS/HR_ADMIN_EST, who get
+// that permission but not the HR_ADMIN/SYSTEM_ADMIN roles, can also reach the review screen.
+const BAS_LOG_IMPORT_ROLES: Role[] = []
+const BAS_LOG_IMPORT_PERMISSIONS = ['BAS_IMPORT_VIEW']
 const HR_MASTER_DATA_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS']
 const HR_DIRECTORY_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_MAKER_PERS', 'HR_ADMIN_BILL', 'HR_MAKER_BILL', 'HR_ADMIN_EST', 'HR_MAKER_EST', 'SUPER_ADMIN']
 const FINANCE_ADMIN: Role[] = ['FINANCE_ADMIN', 'SUPER_ADMIN']
 // Payroll Batch disbursement is also available to the designated HR Bill administrator and
 // Finance Disbursement administrator; this list is intentionally narrower than FINANCE_ADMIN.
-const PAYROLL_BATCH_ROLES: Role[] = ['FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'HR_ADMIN_BILL', 'SUPER_ADMIN']
 const ALMS_REPORT_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST', 'FINANCE_ADMIN', 'SUPER_ADMIN']
 const SUPER_ADMIN: Role[] = ['SUPER_ADMIN']
 /** Matches PayrollMasterController's own @PreAuthorize (HR_ADMIN_BILL added via its PAYROLL_MASTER_APPROVE permission grant - see V97/V203). */
@@ -101,6 +105,11 @@ const CLAIMS_BILL_WORKSPACE_PERMISSIONS = ['CLAIMS_BILL_VIEW', 'CLAIMS_BILL_PREP
 const TRAVEL_CLAIM_PHYSICAL_RECEIPT_PERMISSIONS = ['TRAVEL_CLAIM_PHYSICAL_RECEIPT_VIEW']
 /** TA5 Finance Bill Examination, Approval, and Payment Recording workspace - granted to FIN_MAKER_DISB/FIN_ADMIN_DISB/FIN_ADMIN and (read-only) HR_ADMIN_BILL/HR_ADMIN (V219). */
 const TRAVEL_CLAIM_FINANCE_PERMISSIONS = ['TRAVEL_CLAIM_FINANCE_VIEW']
+const TADA_WORKSPACE_PERMISSIONS = ['TADA_MASTER_VIEW', ...TRAVEL_CLAIM_PHYSICAL_RECEIPT_PERMISSIONS, ...TRAVEL_CLAIM_FINANCE_PERMISSIONS]
+/** Medical Bill Workspace (MED-1 through MED-11) - one combined page whose tabs self-gate by permission; this list covers every staff-facing role that needs the sidebar entry beyond the ESS dashboard tile every employee already gets via MEDICAL_CLAIM_SUBMIT. */
+const MEDICAL_WORKSPACE_STAFF_PERMISSIONS = ['MEDICAL_RATE_MASTER_VIEW', 'MEDICAL_CLAIM_BILL_SECTION_VIEW', 'MEDICAL_CLAIM_FINANCE_VIEW']
+/** CEA (Children Education Allowance) 7-tab workspace (V265) - replaces the former hardcoded roles=['HR_ADMIN', 'FINANCE_ADMIN'] gate (FINANCE_ADMIN was never a seeded role). The workspace page itself tab-gates further by the more specific CEA_* permission each tab needs. */
+const CEA_WORKSPACE_PERMISSIONS = ['CEA_CLAIM_VIEW', 'CEA_HR_VIEW', 'CEA_FINANCE_VIEW', 'CEA_REGISTER_VIEW']
 /** Matches CpfTrustController/CpfLoanController's own @PreAuthorize exactly. */
 const CPF_TRUST_ROLES: Role[] = ['FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN', 'FIN_ADMIN_CPF', 'FIN_MAKER_CPF']
 /** Matches JciEccsLoanController/JciEccsMemberController/JciEccsPayrollBatchController's own @PreAuthorize exactly. */
@@ -144,11 +153,12 @@ export const NAV_ENTRIES: NavEntry[] = [
   { to: '/service-book', label: 'e-Service Book & Career Timeline', icon: History, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Review your official service and career records.', requiresEmploymentCategory: 'REGULAR' },
   { to: '/my-transfers', label: 'My Transfers & Promotions', icon: MoveRight, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Track your transfer and promotion history.' },
   { to: '/apar', label: 'APAR Evaluation', icon: ClipboardCheck, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'View your performance appraisal information.' },
-  { to: '/loans', label: 'Loans & Advances', icon: FileText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Check your loan or advance applications and balances.' },
+  { to: '/loans', label: 'Loans & Advances', icon: FileText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'View your CPF and JCIECCS loans, check eligibility, and apply.' },
   { to: '/self-service/cea-claims', label: 'CEA / Hostel Subsidy', icon: GraduationCap, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Apply for or follow up on child education and hostel support.' },
   { to: '/self-service/nps-declaration', label: 'NPS Declaration', icon: FileSignature, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Declare your NPS contribution percentage for the current financial year.' },
   { to: '/self-service/tada-entitlement', label: 'My TA/DA Entitlement', icon: Plane, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'View the TA/DA rate ceiling and journey entitlement that apply to your Pay Scale and posting office.' },
   { to: '/self-service/travel-claims', label: 'TA/DA Travel Claims', icon: Plane, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Submit and track your TA/DA tour claims, journey legs, and overnight stays.' },
+  { to: '/medical-claims/workspace', label: 'Medical Reimbursement Claims', icon: HeartPulse, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Submit and track your medical reimbursement claims, check policy-based eligibility, and view submitted versions.' },
   {
     label: 'My Change Requests',
     icon: UserCheck,
@@ -162,12 +172,22 @@ export const NAV_ENTRIES: NavEntry[] = [
   },
   { to: '/ess/personal-file', label: 'My e-Personal File', icon: FileText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'View the documents kept in your personnel file.' },
   { to: '/pf-statement', label: 'CPF Passbook', icon: Coins, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Check your CPF contributions and balance.' },
-  // Task 4 - member-facing, read-only eligibility/ceiling/repayment simulator plus the "Apply for this
-  // Loan" handoff into ApplyCpfLoanModal (lockedEmployee = self). Deliberately a flat ALL_STAFF entry here
-  // rather than nested under the "CPF Trust" admin group below (whose roles gate every sibling item to
-  // CPF_TRUST_ROLES) - CPF_TRUST_ROLES admins can still reach it directly by URL, same as any ALL_STAFF page.
-  { to: '/ess/cpf/loan-simulator', label: 'CPF Loans & Advances Simulator', icon: HandCoins, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Check loan eligibility and estimate repayments before applying.' },
   { to: '/form16', label: 'Form-16', icon: ReceiptText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Download your annual tax certificate.' },
+
+  // Independent of the (admin-facing) Payroll Workspace below. Dashboard, Salary TDS Review (maker/
+  // checker), Employee Declarations (HR/Finance compliance), and the two self-service tabs now all
+  // live inside the one workspace page at /tds-workspace - the group header links there directly,
+  // same pattern as "PIMS Workspace" below. The flat Tax Regime Declaration link stays for bookmarks.
+  {
+    label: 'TDS Workspace',
+    icon: Calculator,
+    roles: ALL_STAFF,
+    to: '/tds-workspace',
+    children: [
+      { to: '/tds-workspace', label: 'Dashboard', icon: Calculator, roles: ALL_STAFF, essDefault: true, description: 'Salary TDS review and approval, declaration compliance, and your own declaration and statement.' },
+      { to: '/self-service/tax-regime-declaration', label: 'Tax Regime Declaration', icon: Calculator, roles: ALL_STAFF, essDefault: true, description: 'Choose your Old or New income-tax regime for the current financial year.' },
+    ],
+  },
 
   { label: 'PIMS Workspace', icon: LayoutGrid, roles: HR_DIRECTORY_ROLES, permissions: PIMS_WORKSPACE_PERMISSIONS, to: '/pims', children: PIMS_FUNCTIONS.map((f) => ({ to: f.route, label: `${PIMS_GROUPS.find((g) => g.id === f.group)?.label}: ${f.shortLabel}`, icon: f.icon, roles: [...f.roles, 'HR_ADMIN_PERS'], permissions: f.permissions, description: f.description, dashboardOnly: f.id === 'ltc-my' })) },
   { to: '/pims/post-management/rp-cases', label: 'R&P Case Management', icon: Scale, roles: [], permissions: ['POST_RP_CASE_VIEW', 'POST_RP_CASE_CREATE', 'POST_RP_CASE_RECORD', 'POST_RP_CASE_APPROVE'] },
@@ -181,7 +201,7 @@ export const NAV_ENTRIES: NavEntry[] = [
       { to: '/attendance', label: 'Biometric Attendance', icon: Camera, roles: HR_ADMIN },
       { to: '/attendance/regularization-approvals', label: 'Regularization Approvals', icon: Wrench, roles: LEAVE_WORKBENCH_ROLES },
       { to: '/attendance/periods', label: 'Payroll Period Finalisation', icon: CalendarClock, roles: HR_ADMIN, permissions: ['ATTENDANCE_PERIOD_VIEW'] },
-      { to: '/attendance/bas-log-import', label: 'BAS Log Import', icon: UploadCloud, roles: BAS_LOG_IMPORT_ROLES },
+      { to: '/attendance/bas-log-import', label: 'BAS Log Import', icon: UploadCloud, roles: BAS_LOG_IMPORT_ROLES, permissions: BAS_LOG_IMPORT_PERMISSIONS },
       { to: '/admin/attendance/rosters', label: 'Duty Rosters & Shifts', icon: CalendarClock, roles: HR_ADMIN },
     ],
   },
@@ -216,41 +236,20 @@ export const NAV_ENTRIES: NavEntry[] = [
   { to: '/migration', label: 'Legacy Migration Workbench', icon: UploadCloud, roles: HR_ADMIN },
   { to: '/disciplinary', label: 'Disciplinary Cases', icon: Gavel, roles: HR_ADMIN },
 
-  // TA4 HR Bill Receipt and Verification (V217): a flat top-level item, not nested inside the
-  // "Employee Claims & Bill Workspace" group below - that group's own gate excludes HR_MAKER_BILL
-  // (CLAIMS_BILL_* is HR_ADMIN/HR_ADMIN_BILL only), but HR_MAKER_BILL is this page's maker role and
-  // must still see it.
-  { to: '/hr/travel-claims/physical-bill-receipts', label: 'HR Bill Receipt & Verification (TA/DA)', icon: ReceiptText, roles: [], permissions: TRAVEL_CLAIM_PHYSICAL_RECEIPT_PERMISSIONS },
-
-  // TA5 Finance Bill Examination, Approval, and Payment Recording (V219): a flat top-level item,
-  // same reasoning as TA4's own entry above - gated purely by TRAVEL_CLAIM_FINANCE_VIEW, held by
-  // FIN_MAKER_DISB/FIN_ADMIN_DISB/FIN_ADMIN and (read-only, for the re-forward action) HR_ADMIN_BILL/HR_ADMIN.
-  { to: '/finance/travel-claims', label: 'Finance Bill Examination & Approval (TA/DA)', icon: Banknote, roles: [], permissions: TRAVEL_CLAIM_FINANCE_PERMISSIONS },
-
-  { to: '/payroll', label: 'Payroll & Remittance Processing', icon: ScrollText, roles: PAYROLL_BATCH_ROLES },
-  // Employee Claims & Bill Workspace: the Bill Section's execution surface (payment-ready items,
-  // payroll batch initiation/readiness, the Arrear Bill Ledger) plus Payroll Masters & Compliance
-  // (formerly its own top-level "Payroll Masters" group, moved in here - see PayrollMasterController/
-  // DaRateHistoryController/NpsDeclarationController, all additionally granted to HR_ADMIN_BILL in
-  // V203). Gated by the CLAIMS_BILL_* permissions (HR_ADMIN/HR_ADMIN_BILL only) union'd with the
-  // Payroll Masters roles, so the group stays visible to whichever side a user holds.
+  // Payroll and TA/DA each have one focused workspace entry point. Legacy routes remain available
+  // to bookmarked links, but are not duplicated in the sidebar.
   {
     label: 'Employee Claims & Bill Workspace',
     icon: Banknote,
-    roles: PAYROLL_MASTER_ROLES,
-    permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS,
+    roles: [...PAYROLL_MASTER_ROLES, ...FINANCE_ADMIN],
+    permissions: [...CLAIMS_BILL_WORKSPACE_PERMISSIONS, ...TADA_WORKSPACE_PERMISSIONS, ...MEDICAL_WORKSPACE_STAFF_PERMISSIONS, ...CEA_WORKSPACE_PERMISSIONS],
     to: '/claims-bill-workspace',
     children: [
       { to: '/claims-bill-workspace', label: 'Overview', icon: Banknote, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
-      { to: '/claims-bill-workspace/payroll-batches', label: 'Payroll Batch Initiation', icon: ScrollText, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
-      { to: '/claims-bill-workspace/payroll-readiness', label: 'Payroll Readiness', icon: ClipboardCheck, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
-      { to: '/claims-bill-workspace/payment-ready', label: 'Payment-Ready Inbox', icon: FileSignature, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
-      { to: '/claims-bill-workspace/arrears', label: 'Arrear Bill Ledger', icon: TrendingUp, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
-      { to: '/admin/payroll/masters', label: 'Payroll Masters: Master Console', icon: Banknote, roles: PAYROLL_MASTER_ROLES },
-      { to: '/admin/payroll/masters/da-rates', label: 'Payroll Masters: DA Rate Manager', icon: TrendingUp, roles: PAYROLL_MASTER_ROLES },
-      { to: '/admin/payroll/masters/tada-policy', label: 'Payroll Masters: TA/DA Policy & Entitlement', icon: Plane, roles: [], permissions: ['TADA_MASTER_VIEW'] },
-      { to: '/hr/nps-declarations', label: 'Payroll Masters: NPS Declaration Desk', icon: FileSignature, roles: PAYROLL_MASTER_ROLES },
-      { to: '/admin/payroll/nps-declarations', label: 'Payroll Masters: NPS Compliance Dashboard', icon: ClipboardCheck, roles: PAYROLL_MASTER_ROLES },
+      { to: '/claims-bill-workspace/payroll-workspace', label: 'Payroll Workspace', icon: LayoutDashboard, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/cea', label: 'Children Education Allowance', icon: GraduationCap, roles: [], permissions: CEA_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/tada-workspace', label: 'TA/DA Workspace', icon: ReceiptText, roles: [], permissions: TADA_WORKSPACE_PERMISSIONS },
+      { to: '/medical-claims/workspace', label: 'Medical Bill Workspace', icon: HeartPulse, roles: [], permissions: MEDICAL_WORKSPACE_STAFF_PERMISSIONS },
     ],
   },
   {
@@ -300,6 +299,7 @@ export const NAV_ENTRIES: NavEntry[] = [
       { to: '/jcieccs/loans/active', label: 'Active Loans', icon: ListChecks, roles: JCIECCS_ROLES },
       { to: '/jcieccs/loans/apply', label: 'New Loan Application & Disbursal', icon: FileSignature, roles: JCIECCS_ROLES },
       { to: '/jcieccs/loans/restructure', label: 'Restructure & Top-up', icon: TrendingUp, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/loans/requests', label: 'Loan Requests (Employee Submitted)', icon: ListChecks, roles: JCIECCS_ROLES },
       { to: '/jcieccs/loans/cash-repayment', label: 'Cash Repayments', icon: Banknote, roles: JCIECCS_ROLES },
       { to: '/jcieccs/payroll-recovery/demands', label: 'Monthly Demand Schedules', icon: ClipboardCheck, roles: JCIECCS_ROLES },
       { to: '/jcieccs/payroll-recovery/reconciliation', label: 'Deduction Reconciliation', icon: BarChart3, roles: JCIECCS_ROLES },

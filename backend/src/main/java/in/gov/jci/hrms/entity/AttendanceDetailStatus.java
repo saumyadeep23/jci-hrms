@@ -20,6 +20,10 @@ public enum AttendanceDetailStatus {
     ON_LEAVE,
     HOLIDAY,
     WEEKOFF,
+    /** Valid punches on a gazetted holiday: hours are recorded, but normal-day lateness/short-hours rules never apply. */
+    WORKED_HOLIDAY,
+    /** Valid punches on an employee's weekly off: hours are recorded, but normal-day lateness/short-hours rules never apply. */
+    WORKED_WEEKOFF,
     ABSENT,
     /** Covers the spec's "ON_TOUR"/"OFFICIAL_DUTY" naming - one status for a day covered by an approved TourRequest. */
     ON_TOUR,

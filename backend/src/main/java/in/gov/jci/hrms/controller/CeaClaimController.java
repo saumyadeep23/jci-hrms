@@ -1,15 +1,26 @@
 package in.gov.jci.hrms.controller;
 
+import in.gov.jci.hrms.dto.CeaClaimActionResponse;
 import in.gov.jci.hrms.dto.CeaClaimBillPassRequest;
+import in.gov.jci.hrms.dto.CeaClaimDashboardResponse;
+import in.gov.jci.hrms.dto.CeaClaimDocumentResponse;
+import in.gov.jci.hrms.dto.CeaClaimRegisterResponse;
 import in.gov.jci.hrms.dto.CeaClaimRejectRequest;
 import in.gov.jci.hrms.dto.CeaClaimResponse;
 import in.gov.jci.hrms.dto.CeaClaimSubmitRequest;
 import in.gov.jci.hrms.dto.CeaClaimVerifyRequest;
+import in.gov.jci.hrms.dto.CeaEligibilityItemResponse;
+import in.gov.jci.hrms.dto.CeaProvisionalAdmissibilityResponse;
+import in.gov.jci.hrms.entity.CeaClaimStatus;
+import in.gov.jci.hrms.entity.CeaClaimType;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
+import in.gov.jci.hrms.security.RbacPermission;
 import in.gov.jci.hrms.security.SecurityUtils;
 import in.gov.jci.hrms.service.CeaClaimService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -18,22 +29,37 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
  * CEA/Hostel Subsidy claim lifecycle: employee self-service submit -&gt; HR verify -&gt; Finance
- * bill-pass, then PayrollBatchComputationService picks up BILL_PASSED claims on its own next run
+ * sanction, then PayrollBatchComputationService picks up BILL_PASSED claims on its own next run
  * (see CeaClaimService's own javadoc). Paths mirror LeaveEncashmentController's real, established
- * self-service/admin split (`/api/v1/self-service/...` + `/api/v1/admin/...`) rather than a
- * `/api/v1/payroll/cea-claims` base path, which has no precedent anywhere in this codebase - CEA's
- * lifecycle (employee application -&gt; HR gate -&gt; Finance gate -&gt; payroll pickup) is structurally the
- * same shape as EL encashment's, which uses exactly this split despite also feeding into the payroll
- * engine.
+ * self-service/admin split (`/api/v1/self-service/...` + `/api/v1/admin/...`).
+ *
+ * <p>V265: permission-based {@code @rbac.hasPermission(...)} checks replace the former
+ * {@code hasRole('FINANCE_ADMIN')}/{@code hasRole('HR_ADMIN')} gates - FINANCE_ADMIN was never a
+ * seeded role, so Finance bill-passing was effectively unreachable in production before this.
  */
 @RestController
 public class CeaClaimController {
+
+    private static final String SUBMIT = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_CLAIM_SUBMIT + "')";
+    private static final String SELF_VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_CLAIM_VIEW + "')";
+    private static final String HR_VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_HR_VIEW + "')";
+    private static final String HR_VERIFY = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_HR_VERIFY + "')";
+    private static final String FINANCE_VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_FINANCE_VIEW + "')";
+    private static final String FINANCE_SANCTION = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_FINANCE_SANCTION + "')";
+    private static final String REGISTER_VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_REGISTER_VIEW + "')";
+    private static final String ANY_ADMIN_VIEW = HR_VIEW + " or " + FINANCE_VIEW + " or " + REGISTER_VIEW;
+    private static final String ANY_DECIDE = HR_VERIFY + " or " + FINANCE_SANCTION;
 
     private final CeaClaimService ceaClaimService;
 
@@ -41,56 +67,154 @@ public class CeaClaimController {
         this.ceaClaimService = ceaClaimService;
     }
 
-    @PostMapping("/api/v1/self-service/cea-claims")
-    @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<CeaClaimResponse> submitClaim(@Valid @RequestBody CeaClaimSubmitRequest request, Authentication authentication) {
+    // ---- Employee self-service ----
+
+    @PostMapping(value = "/api/v1/self-service/cea-claims", consumes = "multipart/form-data")
+    @PreAuthorize(SUBMIT)
+    public ResponseEntity<CeaClaimResponse> submitClaim(
+            @RequestPart("request") @Valid CeaClaimSubmitRequest request,
+            @RequestParam("files") List<MultipartFile> files,
+            @RequestParam("documentTypes") List<String> documentTypes,
+            Authentication authentication) {
         Long employeeId = requireCurrentEmployeeId(authentication);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ceaClaimService.submitClaim(employeeId, request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ceaClaimService.submitClaim(employeeId, request, files, documentTypes));
     }
 
     @GetMapping("/api/v1/self-service/cea-claims/my-claims")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(SELF_VIEW)
     public List<CeaClaimResponse> myClaims(Authentication authentication) {
-        Long employeeId = requireCurrentEmployeeId(authentication);
-        return ceaClaimService.listByEmployee(employeeId);
+        return ceaClaimService.listByEmployee(requireCurrentEmployeeId(authentication));
     }
 
+    @GetMapping("/api/v1/self-service/cea-claims/dashboard")
+    @PreAuthorize(SELF_VIEW)
+    public CeaClaimDashboardResponse myDashboard(Authentication authentication) {
+        return ceaClaimService.dashboardForEmployee(requireCurrentEmployeeId(authentication));
+    }
+
+    @GetMapping("/api/v1/self-service/cea-claims/eligibility")
+    @PreAuthorize(SELF_VIEW)
+    public List<CeaEligibilityItemResponse> myEligibility(@RequestParam String academicYear, Authentication authentication) {
+        return ceaClaimService.eligibility(requireCurrentEmployeeId(authentication), academicYear);
+    }
+
+    @GetMapping("/api/v1/self-service/cea-claims/provisional-admissibility")
+    @PreAuthorize(SELF_VIEW)
+    public CeaProvisionalAdmissibilityResponse myProvisionalAdmissibility(
+            @RequestParam Long dependentId, @RequestParam CeaClaimType claimType,
+            @RequestParam LocalDate periodFrom, @RequestParam LocalDate periodTo,
+            @RequestParam BigDecimal claimedAmount, Authentication authentication) {
+        return ceaClaimService.provisionalAdmissibility(requireCurrentEmployeeId(authentication), dependentId, claimType, periodFrom, periodTo, claimedAmount);
+    }
+
+    @GetMapping("/api/v1/self-service/cea-claims/{id}")
+    @PreAuthorize(SELF_VIEW)
+    public CeaClaimResponse myClaim(@PathVariable Long id, Authentication authentication) {
+        return ceaClaimService.getOwnedById(id, requireCurrentEmployeeId(authentication));
+    }
+
+    @GetMapping("/api/v1/self-service/cea-claims/{id}/history")
+    @PreAuthorize(SELF_VIEW)
+    public List<CeaClaimActionResponse> myClaimHistory(@PathVariable Long id, Authentication authentication) {
+        return ceaClaimService.historyOwned(id, requireCurrentEmployeeId(authentication));
+    }
+
+    @GetMapping("/api/v1/self-service/cea-claims/{id}/documents/{documentId}/download")
+    @PreAuthorize(SELF_VIEW)
+    public ResponseEntity<byte[]> downloadMyDocument(@PathVariable Long id, @PathVariable Long documentId, Authentication authentication) {
+        return documentDownloadResponse(ceaClaimService.documentMetadata(id, documentId),
+                ceaClaimService.downloadDocumentOwned(id, documentId, requireCurrentEmployeeId(authentication)));
+    }
+
+    // ---- HR gate ----
+
     @GetMapping("/api/v1/admin/cea-claims/pending-verification")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize(HR_VIEW)
     public List<CeaClaimResponse> pendingVerification() {
         return ceaClaimService.pendingVerification();
     }
 
     @PutMapping("/api/v1/admin/cea-claims/{id}/verify")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize(HR_VERIFY)
     public CeaClaimResponse verify(@PathVariable Long id, @Valid @RequestBody CeaClaimVerifyRequest request, Authentication authentication) {
         return ceaClaimService.verifyClaim(id, requireCurrentEmployeeId(authentication), request);
     }
 
+    // ---- Finance gate ----
+
     @GetMapping("/api/v1/admin/cea-claims/pending-bill-passing")
-    @PreAuthorize("hasRole('FINANCE_ADMIN')")
+    @PreAuthorize(FINANCE_VIEW)
     public List<CeaClaimResponse> pendingBillPassing() {
         return ceaClaimService.pendingBillPassing();
     }
 
-    /** HR/Finance History &amp; Log view - every claim regardless of status, both gates can see the full audit trail. */
-    @GetMapping("/api/v1/admin/cea-claims")
-    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN')")
-    public List<CeaClaimResponse> listAll() {
-        return ceaClaimService.listAll();
-    }
-
     @PutMapping("/api/v1/admin/cea-claims/{id}/pass-bill")
-    @PreAuthorize("hasRole('FINANCE_ADMIN')")
+    @PreAuthorize(FINANCE_SANCTION)
     public CeaClaimResponse passBill(@PathVariable Long id, @Valid @RequestBody CeaClaimBillPassRequest request, Authentication authentication) {
         return ceaClaimService.passBill(id, requireCurrentEmployeeId(authentication), request);
     }
 
+    // ---- Either gate ----
+
     /** Either gate (HR at SUBMITTED, Finance at VERIFIED) may reject - CeaClaimService.rejectClaim() itself enforces which statuses are actually rejectable. */
     @PutMapping("/api/v1/admin/cea-claims/{id}/reject")
-    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN')")
-    public CeaClaimResponse reject(@PathVariable Long id, @Valid @RequestBody CeaClaimRejectRequest request) {
-        return ceaClaimService.rejectClaim(id, request.reason());
+    @PreAuthorize(ANY_DECIDE)
+    public CeaClaimResponse reject(@PathVariable Long id, @Valid @RequestBody CeaClaimRejectRequest request, Authentication authentication) {
+        return ceaClaimService.rejectClaim(id, requireCurrentEmployeeId(authentication), request.reason());
+    }
+
+    // ---- Shared read surfaces: HR Verification / Finance Sanction / Claim Log & Trail / Claim Register / Dashboard ----
+
+    @GetMapping("/api/v1/admin/cea-claims")
+    @PreAuthorize(ANY_ADMIN_VIEW)
+    public List<CeaClaimResponse> listAll() {
+        return ceaClaimService.listAll();
+    }
+
+    @GetMapping("/api/v1/admin/cea-claims/{id}")
+    @PreAuthorize(ANY_ADMIN_VIEW)
+    public CeaClaimResponse getById(@PathVariable Long id) {
+        return ceaClaimService.getById(id);
+    }
+
+    @GetMapping("/api/v1/admin/cea-claims/{id}/history")
+    @PreAuthorize(ANY_ADMIN_VIEW)
+    public List<CeaClaimActionResponse> history(@PathVariable Long id) {
+        return ceaClaimService.history(id);
+    }
+
+    @GetMapping("/api/v1/admin/cea-claims/{id}/documents/{documentId}/download")
+    @PreAuthorize(ANY_ADMIN_VIEW)
+    public ResponseEntity<byte[]> downloadDocumentAsReviewer(@PathVariable Long id, @PathVariable Long documentId) {
+        return documentDownloadResponse(ceaClaimService.documentMetadata(id, documentId), ceaClaimService.downloadDocumentAsReviewer(id, documentId));
+    }
+
+    @GetMapping("/api/v1/admin/cea-claims/dashboard")
+    @PreAuthorize(ANY_ADMIN_VIEW)
+    public CeaClaimDashboardResponse dashboard() {
+        return ceaClaimService.dashboard();
+    }
+
+    @GetMapping("/api/v1/admin/cea-claims/register")
+    @PreAuthorize(REGISTER_VIEW)
+    public CeaClaimRegisterResponse register(
+            @RequestParam(required = false) String academicYear,
+            @RequestParam(required = false) Long regionalOfficeId,
+            @RequestParam(required = false) CeaClaimStatus status,
+            @RequestParam(required = false) String search) {
+        return ceaClaimService.register(academicYear, regionalOfficeId, status, search);
+    }
+
+    private ResponseEntity<byte[]> documentDownloadResponse(CeaClaimDocumentResponse meta, byte[] content) {
+        String mimeType = meta.mimeType() != null ? meta.mimeType() : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + sanitize(meta.originalFilename()) + "\"")
+                .contentType(MediaType.parseMediaType(mimeType))
+                .body(content);
+    }
+
+    private String sanitize(String filename) {
+        return filename == null ? "document" : filename.replaceAll("[\"\\r\\n]", "_");
     }
 
     private Long requireCurrentEmployeeId(Authentication authentication) {

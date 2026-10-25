@@ -81,7 +81,11 @@ function musterCycleColumns(startIso: string, endIso: string): { label: string; 
 /** 26th of the prior month through the 25th of the reference month - ALMS's payroll cutoff convention (V36 migration comment). On/after the 26th, the window shifts forward a month. */
 function currentCycle(referenceDate = new Date()): { start: string; end: string } {
   const day = referenceDate.getDate()
-  const cycleEnd = new Date(referenceDate.getFullYear(), referenceDate.getMonth() + (day >= 26 ? 1 : 0), 25)
+  const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate())
+  const scheduledCycleEnd = new Date(referenceDate.getFullYear(), referenceDate.getMonth() + (day >= 26 ? 1 : 0), 25)
+  // ALMS reports completed attendance only. While a payroll cycle is still in
+  // progress, use its completed portion rather than its scheduled 25th end.
+  const cycleEnd = scheduledCycleEnd > today ? today : scheduledCycleEnd
   const cycleStart = new Date(cycleEnd.getFullYear(), cycleEnd.getMonth() - 1, 26)
   return { start: toIsoDate(cycleStart), end: toIsoDate(cycleEnd) }
 }
@@ -192,7 +196,6 @@ export function AlmsReportsCenterPage() {
   const musterColumns = useMemo(() => musterCycleColumns(startDate, endDate), [startDate, endDate])
   const selectedDayCount = musterColumns.length
   const today = toIsoDate(new Date())
-  const futureHistoryDays = filteredAttendanceHistory.filter((row) => row.attendanceDate > today).length
   const evaluatedHistoryRows = filteredAttendanceHistory.filter((row) => row.detailStatus !== 'NOT_EVALUATED')
   const historyHeadcount = selectedDayCount > 0 ? Math.floor((attendanceHistoryQuery.data?.totalElements ?? 0) / selectedDayCount) : 0
 
@@ -249,8 +252,8 @@ export function AlmsReportsCenterPage() {
       {/* Parameter ribbon */}
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-3">
-          <DateField label="Cycle Start" value={startDate} onChange={(value) => { setStartDate(value); setAttendanceHistoryPage(0) }} className="w-36" />
-          <DateField label="Cycle End" value={endDate} onChange={(value) => { setEndDate(value); setAttendanceHistoryPage(0) }} className="w-36" />
+          <DateField label="Cycle Start" value={startDate} max={today} onChange={(value) => { setStartDate(value); setAttendanceHistoryPage(0) }} className="w-36" />
+          <DateField label="Cycle End" value={endDate} max={today} onChange={(value) => { setEndDate(value); setAttendanceHistoryPage(0) }} className="w-36" />
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Office</label>
             <select value={officeId} onChange={(e) => { setOfficeId(e.target.value); setAttendanceHistoryPage(0) }} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
@@ -380,7 +383,6 @@ export function AlmsReportsCenterPage() {
       {tab === 'attendanceHistory' && (
         <Card className="print-sheet">
           <p className="mb-3 text-xs text-slate-500">Authoritative daily-attendance decisions for all employees in the selected period. This report does not read raw device data directly.</p>
-          {futureHistoryDays > 0 && <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">{futureHistoryDays} future day{futureHistoryDays === 1 ? '' : 's'} in this selection are awaiting evaluation. Choose an end date of {formatDate(today)} or earlier to review completed attendance only.</p>}
           {attendanceHistoryQuery.isLoading && <LoadingState label="Loading attendance history..." />}
           {attendanceHistoryQuery.isError && <ErrorState message="Could not load HR attendance history." />}
           {attendanceHistoryQuery.data && filteredAttendanceHistory.length === 0 && <EmptyState message="No attendance records for this period/filter." />}

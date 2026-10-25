@@ -12,6 +12,11 @@ public interface PayrollMonthlyHeadItemRepository extends JpaRepository<PayrollM
 
     List<PayrollMonthlyHeadItem> findByRecord_TranId(Long tranId);
 
+    /** SalaryTdsEntryService's Head 40 write-back on approve()/reopen() - amount is immutable-by-convention (no setter) like every other head item, so a change is delete-then-insert, same as TdsService.override()'s own pattern for payroll_tax_overrides. */
+    java.util.Optional<PayrollMonthlyHeadItem> findByRecord_TranIdAndHeadCount(Long tranId, int headCount);
+
+    void deleteByRecord_TranIdAndHeadCount(Long tranId, int headCount);
+
     /** SuspensionLifecycleService.revokeAndRegularize()'s back-pay arrear computation - total already actually paid under one head to one employee across a month range, read from real persisted payroll history rather than reconstructed from a subsistence-percentage timeline this schema doesn't retain. */
     @Query("SELECT COALESCE(SUM(h.amount), 0) FROM PayrollMonthlyHeadItem h "
             + "WHERE h.record.employee.id = :employeeId AND h.headCount = :headCount "

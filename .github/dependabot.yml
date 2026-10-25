@@ -1,0 +1,35 @@
+# VAPT remediation (VAPT_READINESS_REPORT.md RVAPT-M9/SEC-020): dependency/SCA coverage in CI.
+# GitHub-native, zero additional secrets/API keys/network access beyond what Dependabot itself
+# already has - a lighter-weight, safer-to-land choice than wiring an OWASP Dependency-Check NVD
+# feed into ci-cd.yml's build job right now (that needs its own API key and a feed-download step
+# that would otherwise slow down or flake every PR build). Revisit that as a stronger option later
+# if Dependabot's PR-based cadence isn't enough - this is a decision recorded for that later
+# conversation, not a claim that this is the final word on SCA tooling here.
+version: 2
+updates:
+  - package-ecosystem: "maven"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "backend"
+
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "frontend"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "ci-cd"

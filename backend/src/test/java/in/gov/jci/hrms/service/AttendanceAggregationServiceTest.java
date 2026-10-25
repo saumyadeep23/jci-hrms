@@ -327,14 +327,36 @@ class AttendanceAggregationServiceTest {
     }
 
     @Test
-    void evaluateDay_weekendWithPunches_fallsThroughToStepThree() {
+    void evaluateDay_weekendWithPunches_isWorkedWeekoffWithoutPenalty() {
         LocalDate date = LocalDate.of(2026, 8, 22); // Saturday, but employee worked
         mockBaseline(date);
-        mockPunches("2026-08-22T04:00:00Z", "2026-08-22T12:50:00Z"); // 09:30-18:20 IST
+        mockPunches("2026-08-22T05:30:00Z", "2026-08-22T10:00:00Z"); // deliberately late and short: 11:00-15:30 IST
 
         var response = service.evaluateDay(EMPLOYEE_ID, date);
 
-        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.PRESENT);
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.WORKED_WEEKOFF);
+        assertThat(response.inTime()).isEqualTo("11:00:00");
+        assertThat(response.outTime()).isEqualTo("15:30:00");
+        assertThat(response.totalWorkingHours()).isEqualByComparingTo("4.50");
+        org.mockito.Mockito.verifyNoInteractions(attendanceLeaveDeductionService);
+    }
+
+    @Test
+    void evaluateDay_holidayWithPunches_isWorkedHolidayWithoutPenalty() {
+        LocalDate date = LocalDate.of(2026, 8, 20); // Thursday, made a holiday for this test
+        mockBaseline(date);
+        mockPunches("2026-08-20T05:30:00Z", "2026-08-20T10:00:00Z"); // deliberately late and short: 11:00-15:30 IST
+        when(holidayRepository.findByHolidayDate(date))
+                .thenReturn(List.of(new Holiday(date, "Special Holiday", HolidayType.GAZETTED)));
+
+        var response = service.evaluateDay(EMPLOYEE_ID, date);
+
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.WORKED_HOLIDAY);
+        assertThat(response.remarks()).isEqualTo("Worked on Special Holiday");
+        assertThat(response.inTime()).isEqualTo("11:00:00");
+        assertThat(response.outTime()).isEqualTo("15:30:00");
+        assertThat(response.totalWorkingHours()).isEqualByComparingTo("4.50");
+        org.mockito.Mockito.verifyNoInteractions(attendanceLeaveDeductionService);
     }
 
     // ---- Step 1: sanctioned leave ----

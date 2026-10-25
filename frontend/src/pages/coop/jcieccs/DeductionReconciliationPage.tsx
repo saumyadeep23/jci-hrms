@@ -9,6 +9,7 @@ import type {
   JciEccsReconciliationResponse,
   JciEccsReconciliationStatus,
   JciEccsReconciliationSummaryResponse,
+  JciEccsMonthlyDemandListResponse,
 } from '../../../types/api'
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -111,9 +112,13 @@ function ResolveRow({ row, payrollRunId }: { row: JciEccsReconciliationResponse;
  * REVERSE_RECOVERY is the only one that changes financial state (via the existing, already-audited
  * JciEccsRecoveryService.reverseRecovery). */
 export function DeductionReconciliationPage() {
-  const [payrollRunIdInput, setPayrollRunIdInput] = useState('')
   const [payrollRunId, setPayrollRunId] = useState<string | null>(null)
   const queryClient = useQueryClient()
+  const disbursedDemandsQuery = useQuery({
+    queryKey: ['jcieccs-monthly-demands-for-reconciliation'],
+    queryFn: async () => (await apiClient.get<JciEccsMonthlyDemandListResponse[]>('/jcieccs/payroll/demands')).data,
+  })
+  const disbursedDemands = (disbursedDemandsQuery.data ?? []).filter((demand) => demand.status === 'SALARY_DISBURSED' && demand.payrollBatchId !== null)
 
   const rowsQuery = useQuery({
     queryKey: ['jcieccs-reconciliation', payrollRunId],
@@ -150,16 +155,12 @@ export function DeductionReconciliationPage() {
 
       <div className="mb-4 flex items-end gap-2">
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Payroll Run ID (Payroll Batch ID)</label>
-          <input
-            value={payrollRunIdInput}
-            onChange={(e) => setPayrollRunIdInput(e.target.value)}
-            className="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm"
-          />
+          <label className="mb-1 block text-xs font-medium text-slate-600">Disbursed Salary Month</label>
+          <select value={payrollRunId ?? ''} onChange={(e) => setPayrollRunId(e.target.value || null)} className="w-72 rounded-md border border-slate-300 px-3 py-2 text-sm">
+            <option value="">Select a disbursed salary batch</option>
+            {disbursedDemands.map((demand) => <option key={demand.id} value={demand.payrollBatchId ?? ''}>{demand.statusDescription} ({demand.payrollBatchNo})</option>)}
+          </select>
         </div>
-        <PrimaryButton disabled={!payrollRunIdInput} onClick={() => setPayrollRunId(payrollRunIdInput)}>
-          Load
-        </PrimaryButton>
         <SecondaryButton disabled={!payrollRunId || runMutation.isPending} onClick={() => runMutation.mutate()}>
           {runMutation.isPending ? 'Reconciling...' : 'Run Reconciliation'}
         </SecondaryButton>

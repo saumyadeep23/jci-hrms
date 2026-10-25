@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { SalaryHeadBreakdown } from '../../components/common/SalaryHeadBreakdown'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { apiClient } from '../../api/client'
@@ -160,39 +161,9 @@ export function SalarySlipsPage() {
 }
 
 function SalarySummary({ detail, className = '' }: { detail: EssSalarySlipDetailResponse; className?: string }) {
-  const jcieccsHeads = new Set([47, 51, 52, 53, 54, 55, 56])
   return (
     <div className={className}>
-      <div className="grid gap-6 md:grid-cols-2">
-        {(['EARNING', 'DEDUCTION'] as const).map((category) => {
-          const rawLines = detail.headLines.filter((head) => head.category === category && head.amount !== 0)
-          const coOpAmount = category === 'DEDUCTION'
-            ? rawLines.filter((head) => jcieccsHeads.has(head.headCount)).reduce((sum, head) => sum + head.amount, 0)
-            : 0
-          const lines = rawLines.filter((head) => !jcieccsHeads.has(head.headCount))
-          const isEarning = category === 'EARNING'
-          return (
-            <section key={category}>
-              <h3 className={isEarning ? 'mb-2 text-sm font-semibold text-emerald-800' : 'mb-2 text-sm font-semibold text-rose-800'}>
-                {isEarning ? 'Earnings' : 'Deductions'}
-              </h3>
-              {lines.length > 0 ? (
-                <table className="w-full text-sm"><tbody>{lines.map((head) => (
-                  <tr key={head.headCount} className="border-b border-slate-100">
-                    <td className="py-2 text-slate-700">{head.description}</td>
-                    <td className="py-2 text-right font-medium tabular-nums text-slate-800">{formatInr(head.amount)}</td>
-                  </tr>
-                ))}{coOpAmount > 0 && (
-                  <tr className="border-b border-slate-100">
-                    <td className="py-2 text-slate-700">Co-Op</td>
-                    <td className="py-2 text-right font-medium tabular-nums text-slate-800">{formatInr(coOpAmount)}</td>
-                  </tr>
-                )}</tbody></table>
-              ) : <p className="text-sm text-slate-500">No entries for this month.</p>}
-            </section>
-          )
-        })}
-      </div>
+      <SalaryHeadBreakdown lines={detail.headLines} formatAmount={formatInr} />
       <div className="mt-6 grid gap-3 border-t border-slate-200 pt-4 text-sm sm:grid-cols-3">
         <div><p className="text-slate-500">Gross earnings</p><p className="mt-1 font-semibold tabular-nums text-slate-800">{formatInr(detail.grossAmount)}</p></div>
         <div><p className="text-slate-500">Total deductions</p><p className="mt-1 font-semibold tabular-nums text-slate-800">{formatInr(detail.totalDeductions)}</p></div>
@@ -201,3 +172,4 @@ function SalarySummary({ detail, className = '' }: { detail: EssSalarySlipDetail
     </div>
   )
 }
+

@@ -96,10 +96,26 @@ public class XlsxExportService {
 
     private static void setCell(Row row, int col, String value, CellStyle style) {
         Cell cell = row.createCell(col);
-        cell.setCellValue(value);
+        cell.setCellValue(escapeFormulaInjection(value));
         if (style != null) {
             cell.setCellStyle(style);
         }
+    }
+
+    /**
+     * VAPT remediation (RVAPT-L13/SEC-012, CWE-1236): every cell in this export is written as a
+     * plain string (setCellValue(String), never setCellFormula) - but several desktop spreadsheet
+     * clients still execute a cell's content as a formula if it starts with =, +, -, or @,
+     * regardless of how it was written to the file. Any free-text DB value that reaches this
+     * export (a name, remarks field, etc.) could otherwise carry a payload that runs when the
+     * recipient opens the file. Prefixing with a single quote neutralizes that in every client that
+     * respects the convention, without changing the value's own content once opened.
+     */
+    private static String escapeFormulaInjection(String value) {
+        if (value != null && !value.isEmpty() && "=+-@".indexOf(value.charAt(0)) >= 0) {
+            return "'" + value;
+        }
+        return value;
     }
 
     private static String sanitizeSheetName(String title) {

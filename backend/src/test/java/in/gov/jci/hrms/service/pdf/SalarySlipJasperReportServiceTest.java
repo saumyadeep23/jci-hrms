@@ -95,6 +95,7 @@ class SalarySlipJasperReportServiceTest {
                 new PayrollHeadLineResponse(1, "BASIC", "Basic Pay", "EARNING", new BigDecimal("40000")),
                 new PayrollHeadLineResponse(8, "IDA", "Dearness Allowance", "EARNING", new BigDecimal("5000")),
                 new PayrollHeadLineResponse(27, "CPF", "Contributory Provident Fund", "DEDUCTION", new BigDecimal("5400")),
+                new PayrollHeadLineResponse(29, "ARR_CPF", "Arrear Contributory Provident Fund", "DEDUCTION", new BigDecimal("600")),
                 new PayrollHeadLineResponse(40, "I_TAX", "Income Tax (TDS)", "DEDUCTION", new BigDecimal("2000")),
                 new PayrollHeadLineResponse(4, "PENSION", "Pension Fund", "STATUTORY", new BigDecimal("1200"))));
         when(bankAccountRepository.findByEmployeeIdAndPrimaryDisbursalTrueAndStatus(1L, BankAccountStatus.ACTIVE))
@@ -144,5 +145,14 @@ class SalarySlipJasperReportServiceTest {
         java.util.Map<String, Object> ytd = ReflectionTestUtils.invokeMethod(service, "buildYtdRow", employee, record);
 
         assertThat(ytd.get("YTD_GROSS")).isEqualTo(new BigDecimal("65000.00"));
+    }
+
+    @Test
+    void salarySlipCombinesArrearCpfWithRegularCpf() {
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> row = ReflectionTestUtils.invokeMethod(service, "buildRow", employee, record,
+                payrollQueryService.fullHeadLines(500L));
+
+        assertThat(row.get("CPF")).isEqualTo(new BigDecimal("6000"));
     }
 }

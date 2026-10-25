@@ -15,6 +15,15 @@ public class ApplicationUrlBuilder {
     public String passwordResetUrl(String token) { return tokenUrl("reset-password", token); }
     public String activationUrl(String token) { return tokenUrl("activate", token); }
 
+    /** An ordinary authenticated in-app link - no token, since the viewer must sign in and the backend re-checks scope/permission anyway. */
+    public String tdsReviewUrl(Long batchId) {
+        return UriComponentsBuilder.fromUri(publicUrl.publicUrl())
+                .pathSegment("tds-workspace")
+                .queryParam("tab", "salary-review")
+                .queryParam("batchId", batchId)
+                .build().encode().toUriString();
+    }
+
     private String tokenUrl(String path, String token) {
         return UriComponentsBuilder.fromUri(publicUrl.publicUrl())
                 .pathSegment(path).queryParam("token", token).build().encode().toUriString();

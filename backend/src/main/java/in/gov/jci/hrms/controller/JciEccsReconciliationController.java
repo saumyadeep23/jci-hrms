@@ -8,8 +8,13 @@ import in.gov.jci.hrms.entity.JciEccsReconciliation;
 import in.gov.jci.hrms.entity.JciEccsReconciliationStatus;
 import in.gov.jci.hrms.repository.JciEccsCollectionBatchRepository;
 import in.gov.jci.hrms.repository.JciEccsReconciliationRepository;
+import in.gov.jci.hrms.repository.PayrollBatchRepository;
+import in.gov.jci.hrms.entity.PayrollBatch;
+import in.gov.jci.hrms.entity.PayrollBatchStatus;
+import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.security.SecurityUtils;
 import in.gov.jci.hrms.service.JciEccsReconciliationService;
+import in.gov.jci.hrms.service.JciEccsCollectionSnapshotService;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -36,12 +41,17 @@ public class JciEccsReconciliationController {
     private final JciEccsReconciliationService reconciliationService;
     private final JciEccsReconciliationRepository reconciliationRepository;
     private final JciEccsCollectionBatchRepository batchRepository;
+    private final PayrollBatchRepository payrollBatchRepository;
+    private final JciEccsCollectionSnapshotService snapshotService;
 
     public JciEccsReconciliationController(JciEccsReconciliationService reconciliationService,
-                                            JciEccsReconciliationRepository reconciliationRepository, JciEccsCollectionBatchRepository batchRepository) {
+                                            JciEccsReconciliationRepository reconciliationRepository, JciEccsCollectionBatchRepository batchRepository,
+                                            PayrollBatchRepository payrollBatchRepository, JciEccsCollectionSnapshotService snapshotService) {
         this.reconciliationService = reconciliationService;
         this.reconciliationRepository = reconciliationRepository;
         this.batchRepository = batchRepository;
+        this.payrollBatchRepository = payrollBatchRepository;
+        this.snapshotService = snapshotService;
     }
 
     /** Every unresolved, non-MATCHED exception across every payroll run - the default operational view. */
@@ -55,7 +65,7 @@ public class JciEccsReconciliationController {
     @GetMapping("/payroll-runs/{payrollRunId}")
     @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public List<JciEccsReconciliationResponse> forPayrollRun(@PathVariable String payrollRunId) {
-        var batch = batchRepository.findByPayrollRunId(payrollRunId)
+        var batch = batchRepository.findByPayrollRunId(requireDisbursedDemandKey(payrollRunId))
                 .orElseThrow(() -> new in.gov.jci.hrms.exception.MasterDataNotFoundException("JCIECCS Collection Batch", payrollRunId));
         return reconciliationRepository.findByCollectionBatch_IdOrderByMember_MembershipCodeAsc(batch.getId()).stream()
                 .map(JciEccsReconciliationResponse::from).toList();
@@ -65,7 +75,22 @@ public class JciEccsReconciliationController {
     @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_RECONCILE')")
     public JciEccsReconciliationSummaryResponse run(@PathVariable String payrollRunId, Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);
-        return JciEccsReconciliationSummaryResponse.from(reconciliationService.reconcilePayrollRun(payrollRunId, performedByEmployeeId));
+        return JciEccsReconciliationSummaryResponse.from(reconciliationService.reconcilePayrollRun(requireDisbursedDemandKey(payrollRunId), performedByEmployeeId));
+    }
+
+    private String requireDisbursedDemandKey(String payrollRunId) {
+        final long payrollBatchId;
+        try {
+            payrollBatchId = Long.parseLong(payrollRunId);
+        } catch (NumberFormatException exception) {
+            throw new BusinessRuleViolationException("Reconciliation requires a numeric Payroll Batch ID.");
+        }
+        PayrollBatch payrollBatch = payrollBatchRepository.findById(payrollBatchId)
+                .orElseThrow(() -> new BusinessRuleViolationException("No payroll batch found with id " + payrollRunId));
+        if (payrollBatch.getStatus() != PayrollBatchStatus.DISBURSED) {
+            throw new BusinessRuleViolationException("Reconciliation is permitted only after salary has been disbursed.");
+        }
+        return snapshotService.resolveDemandKey(payrollBatch);
     }
 
     @GetMapping("/members/{memberId}")

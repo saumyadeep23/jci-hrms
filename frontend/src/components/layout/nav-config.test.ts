@@ -307,7 +307,10 @@ describe('baseline employee navigation', () => {
     const dashboard = dashboardNavItemsForRoles(['USER']).map((item) => item.to)
     expect(sidebar).not.toContain('/pf-statement')
     expect(sidebar).not.toContain('/attendance')
-    expect(dashboard).toEqual(expect.arrayContaining(['/pf-statement', '/attendance', '/leaves', '/form16', '/ess/cpf/loan-simulator']))
+    expect(dashboard).toEqual(expect.arrayContaining(['/pf-statement', '/attendance', '/leaves', '/form16', '/loans']))
+    // The former standalone "CPF Loans & Advances Simulator" dashboard action was merged into /loans
+    // (Check Eligibility & Apply tab) - it must not reappear as its own dashboard entry.
+    expect(dashboard).not.toContain('/ess/cpf/loan-simulator')
   })
 
   it('does not expose Profile as a side-menu entry', () => {
@@ -332,5 +335,52 @@ describe('employee self-change navigation', () => {
       '/ess/family-nominees',
       '/ess/data-governance',
     ]))
+  })
+})
+
+describe('TDS Workspace navigation', () => {
+  it('shows the TDS Workspace Dashboard and Tax Regime Declaration to a baseline employee, in both the sidebar and the dashboard', () => {
+    const tdsGroup = groups(['USER']).find((g) => g.label === 'TDS Workspace')
+    expect(tdsGroup).toBeDefined()
+    expect(tdsGroup?.to).toBe('/tds-workspace')
+    expect(tdsGroup?.children.map((c) => c.to)).toEqual(['/tds-workspace', '/self-service/tax-regime-declaration'])
+
+    expect(flatNavItemsForRoles(['USER']).map((item) => item.to)).toContain('/self-service/tax-regime-declaration')
+    expect(dashboardNavItemsForRoles(['USER']).map((item) => item.to)).toContain('/self-service/tax-regime-declaration')
+  })
+
+  it('keeps TDS Workspace independent of the Payroll Workspace group', () => {
+    const tdsGroup = groups(['EMPLOYEE']).find((g) => g.label === 'TDS Workspace')
+    expect(tdsGroup).toBeDefined()
+    expect(tdsGroup?.children.map((c) => c.to)).not.toContain('/claims-bill-workspace/payroll-workspace')
+  })
+
+  it('hides TDS Workspace from a role with no employee-facing access and no baseline USER role', () => {
+    expect(groups(['JCIECCS_ADMIN']).find((g) => g.label === 'TDS Workspace')).toBeUndefined()
+  })
+})
+
+describe('Payroll Workspace navigation', () => {
+  const claimsBillGroup = (roles: string[] = [], permissions: string[] = []) =>
+    groups(roles, permissions).find((g) => g.label === 'Employee Claims & Bill Workspace')
+
+  it('surfaces the unified Payroll Workspace tile for CLAIMS_BILL_* permissions, same as the rest of the group', () => {
+    const group = claimsBillGroup([], ['CLAIMS_BILL_VIEW'])
+    expect(group).toBeDefined()
+    expect(group?.children.map((c) => c.to)).toContain('/claims-bill-workspace/payroll-workspace')
+  })
+
+  it('does not surface the Employee Claims & Bill Workspace group (or the Payroll Workspace tile) for a role/permission set with neither', () => {
+    expect(claimsBillGroup(['EMPLOYEE'], ['LEAVE_APPROVE'])).toBeUndefined()
+  })
+
+  it('group header stays visible via the Payroll Masters role set alone, but the permission-gated Payroll Workspace tile (like its CLAIMS_BILL_* siblings) still needs the CLAIMS_BILL_* permission itself', () => {
+    const group = claimsBillGroup(['HR_ADMIN_BILL'])
+    expect(group).toBeDefined()
+    expect(group?.children.map((c) => c.to)).not.toContain('/claims-bill-workspace/payroll-workspace')
+    expect(group?.children.map((c) => c.to)).not.toContain('/claims-bill-workspace/payroll-batches')
+
+    const withPermission = claimsBillGroup(['HR_ADMIN_BILL'], ['CLAIMS_BILL_VIEW'])
+    expect(withPermission?.children.map((c) => c.to)).toContain('/claims-bill-workspace/payroll-workspace')
   })
 })

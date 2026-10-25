@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 
 /**
  * Resolves this employee's JCIECCS deduction amounts for a payroll batch, read-only, by looking up the
- * already-LOCKED {@code jcieccs_collection_detail} row for this (payrollRunId, employeeId) - never
+ * already-LOCKED {@code jcieccs_collection_detail} row for this salary month and employee - never
  * recomputing loan schedules itself (spec section 1.4: Payroll imports the snapshot as read-only
  * deductions, administrators cannot edit these values). payrollRunId is PayrollBatch.id.toString() - the
  * same opaque string key JCIECCS's own snapshot endpoint is keyed on.
@@ -35,6 +35,7 @@ public class JciEccsPayrollRecoveryResolverService {
     public RecoveryAmounts resolve(Employee employee, PayrollBatch batch) {
         String payrollRunId = batch.getId().toString();
         return collectionDetailRepository.findByBatch_PayrollRunIdAndEmployeeId(payrollRunId, employee.getId())
+                .or(() -> collectionDetailRepository.findLockedMonthlyDemand(batch.getSalYear(), batch.getSalMonth(), employee.getId()))
                 .map(RecoveryAmounts::from)
                 .orElse(RecoveryAmounts.ZERO);
     }

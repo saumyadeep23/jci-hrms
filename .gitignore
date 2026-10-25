@@ -22,3 +22,24 @@ Thumbs.db
 
 # Local HTTPS dev certs (mkcert) - machine-specific, never shared/committed
 certs/
+
+# VAPT remediation: backend/uploads/ is LocalStorageServiceImpl's local-disk stand-in for the
+# eventual S3 documents bucket (application.yml's HRMS_STORAGE_LOCAL_DIR) - running the backend or
+# its integration tests writes real uploaded files here, which must never be committed, same
+# reasoning as the dumps/backups below.
+backend/uploads/
+
+# VAPT remediation (VAPT_READINESS_REPORT.md RVAPT-C2/RVAPT-L8): forward-looking only - this does
+# NOT retroactively untrack backups/*.dump, the root-level *.backup file, or the existing tmp/
+# output/outputs/ directories already committed. See docs/security/REPOSITORY_HYGIENE_REMEDIATION_PLAN.md
+# for the authorized history-cleanup steps those need, which this .gitignore change does not perform.
+*.dump
+*.backup
+backups/
+/tmp/
+/output/
+/outputs/
+
+# Biometric anti-spoofing local sidecar (docs/security/BIOMETRIC_DEVICE_GATE.md,
+# docker/minivision/README.md) - model weights are obtained manually, never committed.
+docker/minivision/models/

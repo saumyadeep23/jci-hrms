@@ -1,5 +1,6 @@
 package in.gov.jci.hrms.security;
 
+import in.gov.jci.hrms.repository.ApplicationUserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -7,6 +8,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 /**
  * Exercises SecurityConfig's constructor -> jwtDecoder() bean method itself,
@@ -22,12 +24,16 @@ class SecurityConfigJwtDecoderTest {
     private static final String ROTATED_SECRET = "a-real-rotated-secret-value-not-the-published-default-123456";
     private static final String ISSUER = "https://idp.example.com/realms/jci-hrms";
     private static final List<String> LOCAL_CORS_ORIGINS = List.of("http://localhost:5173", "https://localhost:5173");
+    /** VAPT remediation (RVAPT-H4): a bare mock is enough here - every test below exercises jwtDecoder()'s AuthenticationModeGuard wiring, not TokenValidAfterValidator's own behavior (covered separately in TokenValidAfterValidatorTest). */
+    private static final TokenValidAfterValidator TOKEN_VALID_AFTER_VALIDATOR = new TokenValidAfterValidator(mock(ApplicationUserRepository.class));
+    /** Same rationale as TOKEN_VALID_AFTER_VALIDATOR above - a bare mock repository is enough; AuthSessionValidator's own behavior is covered separately in AuthSessionValidatorTest. */
+    private static final AuthSessionValidator AUTH_SESSION_VALIDATOR = new AuthSessionValidator(mock(in.gov.jci.hrms.repository.AuthSessionRepository.class));
 
     /** A: local/dev profile, explicit local-dev mode -> a decoder is built (application "starts"). */
     @Test
     void localDevMode_onNoActiveProfile_buildsDecoder() {
         MockEnvironment env = new MockEnvironment(); // no active profiles == a developer's own machine / CI
-        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver());
+        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver(), TOKEN_VALID_AFTER_VALIDATOR, AUTH_SESSION_VALIDATOR);
 
         assertThat(config.jwtDecoder()).isNotNull();
     }
@@ -36,7 +42,7 @@ class SecurityConfigJwtDecoderTest {
     void localDevMode_onExplicitDevProfile_buildsDecoder() {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("dev");
-        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver());
+        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver(), TOKEN_VALID_AFTER_VALIDATOR, AUTH_SESSION_VALIDATOR);
 
         assertThat(config.jwtDecoder()).isNotNull();
     }
@@ -46,7 +52,7 @@ class SecurityConfigJwtDecoderTest {
     void localDevMode_onStagingProfile_failsClosedAtStartup() {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("staging");
-        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver());
+        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver(), TOKEN_VALID_AFTER_VALIDATOR, AUTH_SESSION_VALIDATOR);
 
         assertThatThrownBy(config::jwtDecoder).isInstanceOf(IllegalStateException.class);
     }
@@ -55,7 +61,7 @@ class SecurityConfigJwtDecoderTest {
     void localDevMode_onProdProfile_failsClosedAtStartup() {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("prod");
-        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver());
+        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver(), TOKEN_VALID_AFTER_VALIDATOR, AUTH_SESSION_VALIDATOR);
 
         assertThatThrownBy(config::jwtDecoder).isInstanceOf(IllegalStateException.class);
     }
@@ -65,7 +71,7 @@ class SecurityConfigJwtDecoderTest {
     void oidcMode_onProdProfile_withoutIssuer_failsClosedAtStartup() {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("prod");
-        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "oidc", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver());
+        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "oidc", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver(), TOKEN_VALID_AFTER_VALIDATOR, AUTH_SESSION_VALIDATOR);
 
         assertThatThrownBy(config::jwtDecoder)
                 .isInstanceOf(IllegalStateException.class)
@@ -77,7 +83,7 @@ class SecurityConfigJwtDecoderTest {
     void oidcMode_onProdProfile_withIssuerButDefaultSecretStillSet_failsClosedAtStartup() {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("prod");
-        SecurityConfig config = new SecurityConfig(ISSUER, DEFAULT_SECRET, "oidc", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver());
+        SecurityConfig config = new SecurityConfig(ISSUER, DEFAULT_SECRET, "oidc", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver(), TOKEN_VALID_AFTER_VALIDATOR, AUTH_SESSION_VALIDATOR);
 
         assertThatThrownBy(config::jwtDecoder).isInstanceOf(IllegalStateException.class);
     }
@@ -86,7 +92,7 @@ class SecurityConfigJwtDecoderTest {
     @Test
     void unrecognizedMode_failsClosed_evenInDev() {
         MockEnvironment env = new MockEnvironment();
-        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "keycloak", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver());
+        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "keycloak", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver(), TOKEN_VALID_AFTER_VALIDATOR, AUTH_SESSION_VALIDATOR);
 
         assertThatThrownBy(config::jwtDecoder).isInstanceOf(IllegalStateException.class);
     }
@@ -96,7 +102,7 @@ class SecurityConfigJwtDecoderTest {
     void startupFailureMessage_neverExposesTheSecretValue() {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("staging");
-        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver());
+        SecurityConfig config = new SecurityConfig("", DEFAULT_SECRET, "local-dev", LOCAL_CORS_ORIGINS, env, new CookieBearerTokenResolver(), TOKEN_VALID_AFTER_VALIDATOR, AUTH_SESSION_VALIDATOR);
 
         assertThatThrownBy(config::jwtDecoder).hasMessageNotContaining(DEFAULT_SECRET);
     }

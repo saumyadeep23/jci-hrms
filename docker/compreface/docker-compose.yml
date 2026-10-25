@@ -1,0 +1,65 @@
+version: "3.8"
+
+# Local-only CompreFace instance for the hrms.biometric.compreface.* seam
+# (backend/src/main/java/in/gov/jci/hrms/service/CompreFaceFaceMatchProvider.java).
+#
+# This is a best-effort compose file assembled from CompreFace's publicly documented architecture
+# (exadel-inc/CompreFace) - it was NOT generated from a network fetch of the project's own
+# docker-compose.yml, so pin/verify the image tags against the CompreFace release you actually want
+# before relying on this in anything beyond a local dev sandbox. See README.md in this directory for
+# setup steps (API key creation, env vars, verification commands).
+#
+# Everything here stays on localhost; do not expose these ports beyond the host running the backend.
+services:
+  compreface-postgres-db:
+    image: postgres:14.2
+    environment:
+      POSTGRES_USER: compreface
+      POSTGRES_PASSWORD: compreface
+      POSTGRES_DB: frs
+    volumes:
+      - compreface-postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  compreface-admin:
+    image: exadel/compreface-admin:1.2.0
+    depends_on:
+      - compreface-postgres-db
+    environment:
+      POSTGRES_HOST: compreface-postgres-db
+      POSTGRES_USER: compreface
+      POSTGRES_PASSWORD: compreface
+      ADMIN_JAVA_OPTS: "-Xmx256m"
+    restart: unless-stopped
+
+  compreface-api:
+    image: exadel/compreface-api:1.2.0
+    depends_on:
+      - compreface-postgres-db
+      - compreface-admin
+    environment:
+      POSTGRES_HOST: compreface-postgres-db
+      POSTGRES_USER: compreface
+      POSTGRES_PASSWORD: compreface
+      API_JAVA_OPTS: "-Xmx512m"
+    restart: unless-stopped
+
+  compreface-core:
+    image: exadel/compreface-core:1.2.0
+    environment:
+      ML_PORT: 3000
+    restart: unless-stopped
+
+  # Single entry point the HRMS backend talks to (hrms.biometric.compreface.base-url) - fronts
+  # compreface-api and (optionally) the admin UI on one port, matching the upstream project's layout.
+  compreface-fe:
+    image: exadel/compreface-fe:1.2.0
+    depends_on:
+      - compreface-admin
+      - compreface-api
+    ports:
+      - "127.0.0.1:8000:80"
+    restart: unless-stopped
+
+volumes:
+  compreface-postgres-data:

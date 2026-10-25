@@ -1,0 +1,12 @@
+version: "3.8"
+
+# Local-only sidecar for hrms.biometric.minivision.* - see README.md. Does not fetch any model
+# weights; mounts ./models (gitignored) read-only so you can drop in weights you obtained yourself.
+services:
+  minivision-sidecar:
+    build: .
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - ./models:/models:ro
+    restart: unless-stopped

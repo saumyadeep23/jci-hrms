@@ -5,11 +5,15 @@ import in.gov.jci.hrms.entity.ApplicationUser;
 import in.gov.jci.hrms.entity.AuditAction;
 import in.gov.jci.hrms.entity.PasswordCredentialToken;
 import in.gov.jci.hrms.entity.TokenPurpose;
+import in.gov.jci.hrms.entity.UserAccountStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.InvalidOrExpiredTokenException;
+import in.gov.jci.hrms.security.onboarding.OfficialEmailValidator;
+import in.gov.jci.hrms.service.EmailService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Map;
 
 /**
@@ -25,12 +29,16 @@ public class PasswordSetupCompletionService {
     private final PasswordCredentialTokenService tokenService;
     private final PasswordCredentialService credentialService;
     private final AuditLogRecorder auditLogRecorder;
+    private final LoginAuthService loginAuthService;
+    private final EmailService emailService;
 
     public PasswordSetupCompletionService(PasswordCredentialTokenService tokenService, PasswordCredentialService credentialService,
-                                           AuditLogRecorder auditLogRecorder) {
+                                           AuditLogRecorder auditLogRecorder, LoginAuthService loginAuthService, EmailService emailService) {
         this.tokenService = tokenService;
         this.credentialService = credentialService;
         this.auditLogRecorder = auditLogRecorder;
+        this.loginAuthService = loginAuthService;
+        this.emailService = emailService;
     }
 
     public record TokenStatusResult(PasswordCredentialTokenService.ValidationOutcome outcome, TokenPurpose purpose) {
@@ -57,10 +65,29 @@ public class PasswordSetupCompletionService {
         }
 
         ApplicationUser user = token.getUser();
+        boolean wasLocked = user.getStatus() == UserAccountStatus.LOCKED;
         credentialService.setPassword(user, password);
+        if (wasLocked) {
+            user.unlock();
+        }
+        // Completing a reset proves possession of the account's recovery email - any existing
+        // session/token for this account is no longer trustworthy and must be revoked either way
+        // (password reset is one of the explicit session-revocation triggers), whether or not the
+        // account happened to be locked.
+        loginAuthService.invalidateActiveSessions(user.getUsername(), "PASSWORD_RESET");
 
         String event = token.getPurpose() == TokenPurpose.INITIAL_PASSWORD_SETUP ? "INITIAL_PASSWORD_SETUP_COMPLETED" : "PASSWORD_RESET_COMPLETED";
-        auditLogRecorder.record("PasswordCredential", user.getId(), AuditAction.UPDATE, null,
+        auditLogRecorder.recordAs(user.getUsername(), "PasswordCredential", user.getId(), AuditAction.UPDATE, null,
                 Map.of("event", event, "userId", user.getId(), "tokenId", token.getId()));
+
+        if (wasLocked) {
+            auditLogRecorder.recordAs(user.getUsername(), "ApplicationUser", user.getId(), AuditAction.UPDATE, null,
+                    Map.of("event", "ACCOUNT_UNLOCKED", "method", "PASSWORD_RESET"));
+            String officialEmail = user.getEmployee().getOfficialEmail();
+            if (OfficialEmailValidator.validate(officialEmail) == OfficialEmailValidator.Result.VALID) {
+                LoginSecurityEmails.Content email = LoginSecurityEmails.accountUnlocked(Instant.now(), "password reset");
+                emailService.send(officialEmail, email.subject(), email.html());
+            }
+        }
     }
 }

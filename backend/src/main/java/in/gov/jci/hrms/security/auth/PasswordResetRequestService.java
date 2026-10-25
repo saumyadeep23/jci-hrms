@@ -54,22 +54,27 @@ public class PasswordResetRequestService {
         ApplicationUser user = userRepository.findByUsername(normalizedEmail)
                 .or(() -> userRepository.findByEmployee_OfficialEmailIgnoreCase(normalizedEmail))
                 .orElse(null);
-        if (user == null || user.getStatus() != UserAccountStatus.ACTIVE) {
+        if (user == null || !isEligibleForReset(user)) {
             return;
         }
-        issueResetForActiveUser(user, null, "PASSWORD_RESET_REQUESTED");
+        issueResetForEligibleUser(user, null, "PASSWORD_RESET_REQUESTED");
     }
 
     /** Shared secure PASSWORD_RESET lifecycle; caller has already authenticated and authorized any administrative action. */
     @Transactional
     public void requestAdministrativeReset(ApplicationUser user, Long initiatedByUserId) {
-        if (user.getStatus() != UserAccountStatus.ACTIVE) {
+        if (!isEligibleForReset(user)) {
             throw new in.gov.jci.hrms.exception.BusinessRuleViolationException("This account is not eligible for password reset");
         }
-        issueResetForActiveUser(user, initiatedByUserId, "ADMIN_PASSWORD_RESET_REQUESTED");
+        issueResetForEligibleUser(user, initiatedByUserId, "ADMIN_PASSWORD_RESET_REQUESTED");
     }
 
-    private void issueResetForActiveUser(ApplicationUser user, Long initiatedByUserId, String event) {
+    /** ACTIVE accounts, and LOCKED ones too - completing a reset is this app's self-service account-unlock path (see PasswordSetupCompletionService) alongside the explicit administrator unlock action. */
+    private static boolean isEligibleForReset(ApplicationUser user) {
+        return user.getStatus() == UserAccountStatus.ACTIVE || user.getStatus() == UserAccountStatus.LOCKED;
+    }
+
+    private void issueResetForEligibleUser(ApplicationUser user, Long initiatedByUserId, String event) {
         String officialEmail = user.getEmployee().getOfficialEmail();
         if (OfficialEmailValidator.validate(officialEmail) != OfficialEmailValidator.Result.VALID) {
             throw new in.gov.jci.hrms.exception.BusinessRuleViolationException("This account has no valid official JCI email address");

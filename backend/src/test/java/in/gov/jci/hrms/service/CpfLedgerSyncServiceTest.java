@@ -9,6 +9,7 @@ import in.gov.jci.hrms.entity.Department;
 import in.gov.jci.hrms.entity.Designation;
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.PayrollBatch;
+import in.gov.jci.hrms.entity.PayrollBatchPaymentStatus;
 import in.gov.jci.hrms.entity.PayrollBatchStatus;
 import in.gov.jci.hrms.entity.PayrollMonthlyHeadItem;
 import in.gov.jci.hrms.entity.PayrollMonthlyRecord;
@@ -180,5 +181,50 @@ class CpfLedgerSyncServiceTest {
     void syncForBatch_batchNotDisbursed_throws() {
         assertThatThrownBy(() -> cpfLedgerSyncService.syncForBatch(batch))
                 .isInstanceOf(BusinessRuleViolationException.class);
+    }
+
+    @Test
+    void financeApprove_hrFinalized_transitionsAndRecordsApprover() {
+        batch.setStatus(PayrollBatchStatus.HR_FINALIZED);
+
+        PayrollBatch approved = cpfLedgerSyncService.financeApprove(batch.getId(), employee.getId(), "Verified against readiness report");
+
+        assertThat(approved.getStatus()).isEqualTo(PayrollBatchStatus.FINANCE_APPROVED);
+        assertThat(approved.getFinanceApprovedBy().getId()).isEqualTo(employee.getId());
+        assertThat(approved.getFinanceApprovedAt()).isNotNull();
+        assertThat(approved.getFinanceRemarks()).isEqualTo("Verified against readiness report");
+    }
+
+    @Test
+    void financeApprove_notHrFinalized_throws() {
+        assertThat(batch.getStatus()).isEqualTo(PayrollBatchStatus.DRAFT);
+
+        assertThatThrownBy(() -> cpfLedgerSyncService.financeApprove(batch.getId(), employee.getId(), "remarks"))
+                .isInstanceOf(BusinessRuleViolationException.class);
+    }
+
+    @Test
+    void disburse_withVoucherRefAndRemarks_recordsPaymentDetailsAndFlipsToPaid() {
+        batch.setStatus(PayrollBatchStatus.FINANCE_APPROVED);
+
+        PayrollBatch disbursed = cpfLedgerSyncService.disburse(batch.getId(), employee.getId(), "VOUCHER-2026-0617", "Paid via NEFT batch");
+
+        assertThat(disbursed.getStatus()).isEqualTo(PayrollBatchStatus.DISBURSED);
+        assertThat(disbursed.getVoucherRefNo()).isEqualTo("VOUCHER-2026-0617");
+        assertThat(disbursed.getFinanceRemarks()).isEqualTo("Paid via NEFT batch");
+        assertThat(disbursed.getDisbursedBy().getId()).isEqualTo(employee.getId());
+        assertThat(disbursed.getDisbursedAt()).isNotNull();
+        assertThat(disbursed.getPaymentStatus()).isEqualTo(PayrollBatchPaymentStatus.PAID);
+    }
+
+    @Test
+    void disburse_twoArgOverload_stillWorksAndDefaultsPaymentStatusToPaid() {
+        batch.setStatus(PayrollBatchStatus.HR_FINALIZED);
+
+        PayrollBatch disbursed = cpfLedgerSyncService.disburse(batch.getId(), null);
+
+        assertThat(disbursed.getStatus()).isEqualTo(PayrollBatchStatus.DISBURSED);
+        assertThat(disbursed.getPaymentStatus()).isEqualTo(PayrollBatchPaymentStatus.PAID);
+        assertThat(disbursed.getVoucherRefNo()).isNull();
     }
 }

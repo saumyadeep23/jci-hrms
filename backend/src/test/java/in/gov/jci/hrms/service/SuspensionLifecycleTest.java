@@ -217,6 +217,10 @@ class SuspensionLifecycleTest {
     @Mock private in.gov.jci.hrms.repository.TadaClaimRepository tadaClaimRepository;
     @Mock private in.gov.jci.hrms.repository.MedicalClaimRepository medicalClaimRepository;
     @Mock private in.gov.jci.hrms.repository.ArrearBillLineRepository arrearBillLineRepository;
+    @Mock private in.gov.jci.hrms.repository.PayrollMonthlyTdsComputationRepository payrollMonthlyTdsComputationRepository;
+    @Mock private in.gov.jci.hrms.repository.EmployeeTaxRegimeRepository employeeTaxRegimeRepository;
+    @Mock private in.gov.jci.hrms.repository.PayrollBatchCalculationAttemptRepository payrollBatchCalculationAttemptRepository;
+    @Mock private SalaryTdsFinalizationGateService salaryTdsFinalizationGateService;
 
     private PayrollBatchComputationService payrollBatchService;
     private PayrollBatch batch;
@@ -230,7 +234,9 @@ class SuspensionLifecycleTest {
                 vehicleAllotmentRepository, quarterAllotmentService, encashmentRepository, payrollMovementInputRepository,
                 payrollTdsEngine, payrollTaxOverrideRepository, ceaClaimRepository, suspensionRepository, necRepository, deputationRecordRepository,
                 payrollQueryService, cpfLoanPayrollRecoveryResolverService, jciEccsPayrollRecoveryResolverService,
-                tadaClaimRepository, medicalClaimRepository, arrearBillLineRepository);
+                tadaClaimRepository, medicalClaimRepository, arrearBillLineRepository,
+                payrollMonthlyTdsComputationRepository, employeeTaxRegimeRepository,
+                payrollBatchCalculationAttemptRepository, salaryTdsFinalizationGateService);
         when(cpfLoanPayrollRecoveryResolverService.resolve(any(), any())).thenReturn(CpfLoanPayrollRecoveryResolverService.RecoveryAmounts.ZERO);
         when(jciEccsPayrollRecoveryResolverService.resolve(any(), any())).thenReturn(JciEccsPayrollRecoveryResolverService.RecoveryAmounts.ZERO);
 
@@ -242,6 +248,7 @@ class SuspensionLifecycleTest {
         ReflectionTestUtils.setField(activeSuspension, "id", 900L);
 
         when(payrollBatchRepository.findById(100L)).thenReturn(Optional.of(batch));
+        when(payrollBatchRepository.lockForUpdate(100L)).thenReturn(Optional.of(batch));
         when(payrollMonthlyRecordRepository.deleteByBatch_Id(100L)).thenReturn(0L);
         when(employeeRepository.findByStatus(EmployeeStatus.ACTIVE)).thenReturn(List.of());
         when(employeeRepository.findByStatus(EmployeeStatus.SUSPENDED)).thenReturn(List.of(employee));

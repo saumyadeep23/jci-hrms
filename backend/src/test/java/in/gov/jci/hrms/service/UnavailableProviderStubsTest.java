@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,9 +22,9 @@ class UnavailableProviderStubsTest {
     void unavailableLivenessProvider_alwaysDenies_regardlessOfInput() {
         UnavailableLivenessProvider provider = new UnavailableLivenessProvider();
 
-        assertDenied(provider.assess(new LivenessProvider.LivenessAssessmentRequest(1L, 1L, "BLINK", new byte[0], List.of())));
-        assertDenied(provider.assess(new LivenessProvider.LivenessAssessmentRequest(1L, 1L, "HEAD_TURN", "frames".getBytes(), List.of(Instant.now()))));
-        assertDenied(provider.assess(new LivenessProvider.LivenessAssessmentRequest(null, null, null, null, null)));
+        assertDenied(provider.assess(new LivenessProvider.LivenessAssessmentRequest(1L, 1L, "BLINK", UUID.randomUUID(), List.of(new byte[0]), List.of(Instant.now()))));
+        assertDenied(provider.assess(new LivenessProvider.LivenessAssessmentRequest(1L, 1L, "HEAD_TURN", UUID.randomUUID(), List.of("frames".getBytes()), List.of(Instant.now()))));
+        assertDenied(provider.assess(new LivenessProvider.LivenessAssessmentRequest(null, null, null, null, null, null)));
     }
 
     @Test
@@ -38,7 +39,7 @@ class UnavailableProviderStubsTest {
     @ParameterizedTest
     @ValueSource(strings = {"BLINK", "HEAD_TURN", "FOLLOW_DOT", "ANYTHING_ELSE"})
     void unavailableLivenessProvider_deniesForEveryChallengeType(String challengeType) {
-        assertDenied(new UnavailableLivenessProvider().assess(new LivenessProvider.LivenessAssessmentRequest(1L, 1L, challengeType, new byte[]{1, 2, 3}, List.of())));
+        assertDenied(new UnavailableLivenessProvider().assess(new LivenessProvider.LivenessAssessmentRequest(1L, 1L, challengeType, UUID.randomUUID(), List.of(new byte[]{1, 2, 3}), List.of(Instant.now()))));
     }
 
     private void assertDenied(LivenessProvider.LivenessResult result) {

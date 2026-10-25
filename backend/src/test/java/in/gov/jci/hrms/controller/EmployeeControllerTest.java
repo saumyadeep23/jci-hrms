@@ -11,11 +11,14 @@ import in.gov.jci.hrms.exception.DuplicateEmployeeException;
 import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.security.EmployeeSecurity;
+import in.gov.jci.hrms.security.PiiAccessAuditLogger;
+import in.gov.jci.hrms.security.RbacSecurity;
 import in.gov.jci.hrms.security.SecurityConfig;
 import in.gov.jci.hrms.service.Employee360Service;
 import in.gov.jci.hrms.service.EmployeeService;
 import in.gov.jci.hrms.service.EmployeeServiceBookService;
 import in.gov.jci.hrms.service.SuperannuationExtensionService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -82,6 +85,36 @@ class EmployeeControllerTest {
 
     @MockBean
     private in.gov.jci.hrms.service.PimsDomainLockGuard pimsDomainLockGuard;
+
+    /** Required by @PreAuthorize("@rbac...") on getById/list - same pattern already used by the many other @WebMvcTest files that touch an @rbac-gated endpoint (e.g. PostMasterControllerTest). The explicit name="rbac" matters: SpEL's @rbac lookup is by bean name, and @MockBean does not default to the field name. */
+    @MockBean(name = "rbac")
+    private RbacSecurity rbac;
+
+    @MockBean
+    private PiiAccessAuditLogger piiAccessAuditLogger;
+
+    /**
+     * VAPT remediation (RVAPT-H2/SEC-027): rbac is a mock (see the field above's javadoc), so these
+     * stubs reflect the mock Authentication's own granted authorities - the same signal the pre-
+     * existing isSelf-only tests already rely on - rather than returning a constant, which would
+     * silently turn getById_asDifferentEmployee_returns403 into a false-positive 200. No test in this
+     * class asserts on panNumber, so defaulting mayViewUnmaskedEmployeePii to true keeps all of them
+     * exercising the pre-existing unmasked behaviour; masking itself is covered in EmployeeControllerPiiMaskingTest.
+     */
+    @BeforeEach
+    void stubRbacDefaults() {
+        org.mockito.Mockito.lenient().when(rbac.hasHrDirectoryRole(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> hasAuthority(invocation.getArgument(0), "ROLE_HR_ADMIN"));
+        org.mockito.Mockito.lenient().when(rbac.mayEditAnotherEmployeeRecord(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> hasAuthority(invocation.getArgument(0), "ROLE_HR_ADMIN"));
+        org.mockito.Mockito.lenient().when(rbac.mayViewUnmaskedEmployeePii(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
+    }
+
+    private static boolean hasAuthority(org.springframework.security.core.Authentication authentication, String authority) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(granted -> granted.getAuthority().equals(authority));
+    }
 
     private EmployeeRequest validRequest() {
         return new EmployeeRequest(

@@ -3,8 +3,10 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { Bell, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import { BrandMark } from '../common/BrandMark'
 import { UserProfileMenu } from './UserProfileMenu'
+import { SessionTimeoutWarningModal } from '../common/SessionTimeoutWarningModal'
 import { useAuth } from '../../auth/AuthContext'
 import { useMyEmploymentCategory } from '../../auth/useMyEmploymentCategory'
+import { useSessionTimeout } from '../../auth/useSessionTimeout'
 import { isNavGroup, navEntriesForRoles, primaryNavItemsForRoles, type NavEntry, type NavGroup } from './nav-config'
 import { PIMS_GROUPS } from '../pims/pims-navigation'
 
@@ -14,7 +16,7 @@ function isGroupActive(group: NavGroup, pathname: string): boolean {
 }
 
 const itemLinkClass = ({ isActive }: { isActive: boolean }) =>
-  `flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+  `flex items-start gap-2.5 rounded-md px-3 py-2.5 text-sm font-medium leading-5 transition-colors ${
     isActive ? 'bg-brand-forest text-white' : 'text-slate-600 hover:bg-slate-100'
   }`
 
@@ -46,7 +48,7 @@ function NavTree({ entries, collapsed, onNavigate }: { entries: NavEntry[]; coll
               title={collapsed ? entry.label : undefined}
             >
               <entry.icon size={18} className="shrink-0" />
-              {!collapsed && <span className="truncate">{entry.label}</span>}
+              {!collapsed && <span className="min-w-0 whitespace-normal break-words">{entry.label}</span>}
             </NavLink>
           )
         }
@@ -64,17 +66,17 @@ function NavTree({ entries, collapsed, onNavigate }: { entries: NavEntry[]; coll
               {entry.to ? (
                 <NavLink to={entry.to} end onClick={onNavigate} className={itemLinkClass} title={collapsed ? entry.label : undefined}>
                   <entry.icon size={18} className="shrink-0" />
-                  {!collapsed && <span className="truncate">{entry.label}</span>}
+                  {!collapsed && <span className="min-w-0 whitespace-normal break-words">{entry.label}</span>}
                 </NavLink>
               ) : (
                 <button
                   type="button"
                   onClick={() => toggleGroup(entry.label, active)}
                   title={collapsed ? entry.label : undefined}
-                  className="flex flex-1 items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-slate-100"
+                  className="flex flex-1 items-start gap-2.5 rounded-md px-3 py-2.5 text-left text-sm leading-5 hover:bg-slate-100"
                 >
                   <entry.icon size={18} className="shrink-0" />
-                  {!collapsed && <span className="flex-1 truncate">{entry.label}</span>}
+                  {!collapsed && <span className="min-w-0 flex-1 whitespace-normal break-words">{entry.label}</span>}
                 </button>
               )}
               {!collapsed && (
@@ -90,9 +92,9 @@ function NavTree({ entries, collapsed, onNavigate }: { entries: NavEntry[]; coll
             </div>
             {!collapsed && expanded && (
               entry.label === 'PIMS Workspace' ? <div className="ml-3 space-y-1 border-l border-slate-100 pl-2 pt-1">
-                {PIMS_GROUPS.map((section) => { const children = entry.children.filter((child) => child.label.startsWith(`${section.label}: `)); if (!children.length) return null; const sectionActive = children.some((child) => location.pathname === child.to || (child.to !== '/' && location.pathname.startsWith(child.to + '/'))); return <details key={section.id} open={sectionActive || section.id === 'overview'} className="group"><summary className="cursor-pointer rounded px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100">{section.label}</summary><div className="space-y-1 pb-1">{children.map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="truncate">{child.label.replace(`${section.label}: `, '')}</span></NavLink>)}</div></details> })}
+                {PIMS_GROUPS.map((section) => { const children = entry.children.filter((child) => child.label.startsWith(`${section.label}: `)); if (!children.length) return null; const sectionActive = children.some((child) => location.pathname === child.to || (child.to !== '/' && location.pathname.startsWith(child.to + '/'))); return <details key={section.id} open={sectionActive || section.id === 'overview'} className="group"><summary className="cursor-pointer rounded px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100">{section.label}</summary><div className="space-y-1 pb-1">{children.map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="min-w-0 whitespace-normal break-words">{child.label.replace(`${section.label}: `, '')}</span></NavLink>)}</div></details> })}
               </div> : <div className="ml-4 space-y-1 border-l border-slate-100 pl-2 pt-1">
-                {entry.children.map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="truncate">{child.label}</span></NavLink>)}
+                {entry.children.map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="min-w-0 whitespace-normal break-words">{child.label}</span></NavLink>)}
               </div>
             )}
           </div>
@@ -104,6 +106,7 @@ function NavTree({ entries, collapsed, onNavigate }: { entries: NavEntry[]; coll
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { roles, subject, logout, me } = useAuth()
+  const { showWarning, remainingMs, staySignedIn } = useSessionTimeout()
   const greetingName = me?.name ?? subject ?? 'user'
   const employmentCategory = useMyEmploymentCategory()
   const [collapsed, setCollapsed] = useState(false)
@@ -122,10 +125,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-brand-slate">
-      {/* Desktop collapsible sidebar - defaults to expanded (collapsed=false), fixed 256px when open */}
+      {showWarning && <SessionTimeoutWarningModal remainingMs={remainingMs} onStaySignedIn={staySignedIn} />}
+      {/* Desktop navigation grows with the viewport so its operational labels remain legible. */}
       <aside
         className={`no-print hidden md:flex shrink-0 flex-col border-r border-slate-200 bg-white transition-all duration-200 ${
-          collapsed ? 'w-[76px] min-w-[76px]' : 'w-64 min-w-[16rem]'
+          collapsed ? 'w-[76px] min-w-[76px]' : 'w-[clamp(18rem,22vw,24rem)] min-w-[18rem] max-w-[24rem]'
         }`}
       >
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
@@ -139,7 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
           </button>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-2">
+        <nav className="flex-1 space-y-1 overflow-x-hidden overflow-y-auto p-2">
           <NavTree entries={entries} collapsed={collapsed} />
         </nav>
         <div className="border-t border-slate-100 p-3">

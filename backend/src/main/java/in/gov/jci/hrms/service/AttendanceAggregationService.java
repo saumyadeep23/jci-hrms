@@ -86,7 +86,8 @@ public class AttendanceAggregationService {
 
     /** Statuses decided by leave / tour / calendar / no evidence - late & early minutes do not apply to them. */
     private static final Set<AttendanceDetailStatus> NON_PUNCH_STATUSES =
-            Set.of(AttendanceDetailStatus.ON_LEAVE, AttendanceDetailStatus.ON_TOUR, AttendanceDetailStatus.HOLIDAY, AttendanceDetailStatus.WEEKOFF, AttendanceDetailStatus.ABSENT);
+            Set.of(AttendanceDetailStatus.ON_LEAVE, AttendanceDetailStatus.ON_TOUR, AttendanceDetailStatus.HOLIDAY, AttendanceDetailStatus.WEEKOFF,
+                    AttendanceDetailStatus.WORKED_HOLIDAY, AttendanceDetailStatus.WORKED_WEEKOFF, AttendanceDetailStatus.ABSENT);
     /** A PENDING regularization only blocks a day that regularization can actually change. */
     private static final Set<AttendanceDetailStatus> REGULARIZABLE_FOR_PENDING = Set.of(AttendanceDetailStatus.REQUIRES_REGULARIZATION, AttendanceDetailStatus.UNAUTHORIZED_LATE,
             AttendanceDetailStatus.ABSENT, AttendanceDetailStatus.HALF_DAY_ABSENT, AttendanceDetailStatus.MISSED_PUNCH);
@@ -317,6 +318,7 @@ public class AttendanceAggregationService {
                 : saved.getLeaveApplication() != null ? "LEAVE"
                 : saved.getTourRequest() != null ? "TOUR"
                 : status == AttendanceDetailStatus.HOLIDAY || status == AttendanceDetailStatus.WEEKOFF ? "CALENDAR"
+                : status == AttendanceDetailStatus.WORKED_HOLIDAY || status == AttendanceDetailStatus.WORKED_WEEKOFF ? "CALENDAR_WORK"
                 : result.inTime() == null && result.outTime() == null ? "NONE" : "PUNCH";
         Long roId = employee.getRegionalOffice() == null ? null : employee.getRegionalOffice().getId();
         Long dpcId = employee.getDepartmentalPurchaseCentre() == null ? null : employee.getDepartmentalPurchaseCentre().getId();
@@ -400,8 +402,8 @@ public class AttendanceAggregationService {
         // Step 2: calendar days. A weekly off or applicable gazetted holiday with no punch, or
         // merely an incomplete punch, remains a non-working day and must not resolve to an
         // absence or block payroll finalisation with an open exception - it stays the calendar
-        // result (WEEKOFF/HOLIDAY). A complete IN/OUT pair still falls through to Step 3 so
-        // approved work actually performed on such a day is recorded as attendance.
+        // result (WEEKOFF/HOLIDAY). A complete IN/OUT pair is instead recorded below as work
+        // performed on that calendar day, without normal working-day penalties or approval.
         boolean incompletePunch = firstIn.isEmpty() || lastOut.isEmpty();
         if (punches.isEmpty() || incompletePunch) {
             Optional<PipelineResult> calendarResult = evaluateCalendar(employee, date, shiftDetails);
@@ -413,6 +415,19 @@ public class AttendanceAggregationService {
                 return new PipelineResult(calendar.detailStatus(), calendar.remarks() + " (incomplete punch ignored for attendance finalisation)",
                         null, null, null, null, null);
             }
+        }
+
+        // Complete evidence on a non-working day is attendance actually performed. Preserve the
+        // calendar identity in the detail status, record hours, and deliberately bypass normal
+        // late/early/short-hours penalties and any approval workflow.
+        Optional<PipelineResult> calendarResult = evaluateCalendar(employee, date, shiftDetails);
+        if (calendarResult.isPresent()) {
+            PipelineResult calendar = calendarResult.get();
+            AttendanceDetailStatus workedStatus = calendar.detailStatus() == AttendanceDetailStatus.HOLIDAY
+                    ? AttendanceDetailStatus.WORKED_HOLIDAY : AttendanceDetailStatus.WORKED_WEEKOFF;
+            long workedMinutes = workedMinutes(firstIn, lastOut);
+            return new PipelineResult(workedStatus, "Worked on " + calendar.remarks(), null, null,
+                    firstIn.orElse(null), lastOut.orElse(null), toHours(workedMinutes));
         }
 
         // Step 3 needs a closed day if it's today - can't judge lateness/

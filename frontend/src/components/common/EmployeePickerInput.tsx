@@ -15,11 +15,14 @@ export function EmployeePickerInput({
   onSelect,
   placeholder = 'Search by employee code or name...',
   disabled,
+  inputId,
 }: {
   selected: EmployeeResponse | null
   onSelect: (employee: EmployeeResponse | null) => void
   placeholder?: string
   disabled?: boolean
+  /** Lets a caller's <label htmlFor> associate with the search input for keyboard/a11y - optional, existing callers are unaffected. */
+  inputId?: string
 }) {
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
@@ -66,6 +69,7 @@ export function EmployeePickerInput({
     <div ref={containerRef} className="relative">
       <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
       <input
+        id={inputId}
         value={query}
         disabled={disabled}
         onChange={(e) => {

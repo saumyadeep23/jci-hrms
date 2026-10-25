@@ -154,6 +154,8 @@ export type AttendanceDetailStatus =
   | 'ON_LEAVE'
   | 'HOLIDAY'
   | 'WEEKOFF'
+  | 'WORKED_HOLIDAY'
+  | 'WORKED_WEEKOFF'
   | 'ABSENT'
   | 'ON_TOUR'
 
@@ -708,11 +710,13 @@ export interface EmployeeFamilyNomineeCompositeResponse {
   gratuityNominees: NomineeResponse[]
 }
 
-// --- CEA / Hostel Subsidy claims (CeaClaimController) ---
+// --- CEA / Hostel Subsidy claims (CeaClaimController) - 7-tab workspace (V263-V265) ---
 export type CeaClaimType = 'CEA' | 'HOSTEL_SUBSIDY'
 export type CeaClaimStatus = 'SUBMITTED' | 'VERIFIED' | 'BILL_PASSED' | 'DISBURSED' | 'REJECTED'
+export type CeaClaimDocumentType = 'SCHOOL_CERTIFICATE' | 'FEE_RECEIPT' | 'HOSTEL_CERTIFICATE' | 'OTHER'
+export type CeaClaimActionType = 'SUBMIT' | 'DOCUMENT_UPLOAD' | 'HR_VERIFY' | 'HR_REJECT' | 'FINANCE_SANCTION' | 'FINANCE_REJECT' | 'PAYROLL_PICKUP'
 
-/** claimNo is client-supplied (office-assigned convention, same as MovementOrderCreateRequest.orderRefNo). */
+/** claimNo is client-supplied (office-assigned convention, same as MovementOrderCreateRequest.orderRefNo). Sent as the "request" JSON part of a multipart POST alongside the "files"/"documentTypes" parts - see submitCeaClaim() in CeaWorkspace's shared API helpers. */
 export interface CeaClaimSubmitRequest {
   claimNo: string
   dependentId: number
@@ -725,6 +729,21 @@ export interface CeaClaimSubmitRequest {
   periodTo: string
   claimedAmount: number
   supportingDocRef?: string | null
+  /** Required attestation: "the same benefit has not been claimed for this child and period by my spouse." */
+  spousalDeclarationAccepted: boolean
+}
+
+export interface CeaClaimDocumentResponse {
+  id: number
+  claimId: number
+  documentType: CeaClaimDocumentType
+  employeeDocumentId: number
+  originalFilename: string | null
+  mimeType: string | null
+  fileSizeBytes: number | null
+  /** IST-formatted (dd-MM-yyyy HH:mm:ss) by the backend. */
+  uploadedAt: string
+  uploadedByEmployeeCode: string
 }
 
 export interface CeaClaimResponse {
@@ -757,15 +776,21 @@ export interface CeaClaimResponse {
   passedAt: string | null
   isPayrollProcessed: boolean
   payrollBatchId: number | null
+  /** True once picked up into a payroll batch - distinct from disbursedAt (only set once that batch is actually disbursed/paid). */
+  payrollInclusion: boolean
+  disbursedAt: string | null
   supportingDocRef: string | null
+  spousalDeclarationAccepted: boolean
   rejectionReason: string | null
+  documents: CeaClaimDocumentResponse[]
   createdAt: string
   updatedAt: string
 }
 
-/** adjustedAdmissibleAmount is optional - null keeps the amount computed at submission time. */
+/** adjustedAdmissibleAmount is optional - null keeps the amount computed at submission time. remarks is optional officer remarks recorded on the audit trail. */
 export interface CeaClaimVerifyRequest {
   adjustedAdmissibleAmount?: number | null
+  remarks?: string | null
 }
 
 export interface CeaClaimBillPassRequest {
@@ -774,10 +799,62 @@ export interface CeaClaimBillPassRequest {
   billDate: string
   sanctionOrderNo: string
   sanctionDate: string
+  remarks?: string | null
 }
 
 export interface CeaClaimRejectRequest {
   reason: string
+}
+
+/** One entry in a claim's Claim Log & Trail / Claim Register audit logbook. actorRole is derived server-side from actionType (the capacity acted in, not the actor's current RBAC roles). */
+export interface CeaClaimActionResponse {
+  id: number
+  actionType: CeaClaimActionType
+  actorFullName: string
+  actorEmployeeCode: string
+  actorRole: string
+  fromStatus: CeaClaimStatus | null
+  toStatus: CeaClaimStatus | null
+  claimedAmount: number | null
+  admissibleAmount: number | null
+  passedAmount: number | null
+  remarks: string | null
+  /** IST-formatted (dd-MM-yyyy HH:mm:ss) by the backend. */
+  actedAt: string
+}
+
+/** Dashboard tab counts/totals - one shape for both the self-service and admin dashboard endpoints. */
+export interface CeaClaimDashboardResponse {
+  submittedCount: number
+  verifiedCount: number
+  awaitingPayrollCount: number
+  disbursedCount: number
+  totalClaimedAmount: number
+  totalSanctionedAmount: number
+}
+
+/** Employee Eligibility tab: one dependent's Family Register particulars plus their claims for the requested academic year. */
+export interface CeaEligibilityItemResponse {
+  dependent: DependentResponse
+  academicYear: string
+  claimsForAcademicYear: CeaClaimResponse[]
+}
+
+/** Employee Claim Form's live "provisional admissibility" preview - computed server-side from the same statutory rates as the real submission. */
+export interface CeaProvisionalAdmissibilityResponse {
+  admissibleAmount: number
+  monthlyRate: number
+  totalMonths: number
+  basis: string
+}
+
+/** Claim Register tab: filtered claim list plus totals for the footer row. */
+export interface CeaClaimRegisterResponse {
+  claims: CeaClaimResponse[]
+  totalCount: number
+  totalClaimedAmount: number
+  totalAdmissibleAmount: number
+  totalSanctionedAmount: number
 }
 
 // --- Social Profile / Reservation Data (operational-features task, Section 1) ---
@@ -2528,6 +2605,7 @@ export interface AparOfficerSuggestion {
   employeeId: number | null
   employeeCode: string | null
   employeeName: string | null
+  membershipCode: string | null
   reasonCode: string
   message: string
 }
@@ -2723,6 +2801,8 @@ export interface PayrollRunResponse {
 export type PayrollBatchStatus = 'DRAFT' | 'CALCULATED' | 'HR_FINALIZED' | 'FINANCE_APPROVED' | 'REJECTED_TO_HR' | 'DISBURSED' | 'CANCELLED'
 export type PayrollBatchType = 'REGULAR' | 'SUPPLEMENTARY'
 
+export type PayrollBatchPaymentStatus = 'PENDING' | 'PROCESSING' | 'PAID' | 'FAILED'
+
 export interface PayrollBatchResponse {
   id: number
   batchNo: string
@@ -2732,10 +2812,95 @@ export interface PayrollBatchResponse {
   status: PayrollBatchStatus
   batchType: PayrollBatchType
   payDate: string | null
+  historicalImport: boolean
   totalEmployees: number
   totalGross: number
   totalDeductions: number
   totalNet: number
+  hrFinalizedByEmployeeId: number | null
+  hrFinalizedByName: string | null
+  hrFinalizedAt: string | null
+  hrRemarks: string | null
+  financeApprovedByEmployeeId: number | null
+  financeApprovedByName: string | null
+  financeApprovedAt: string | null
+  financeRemarks: string | null
+  voucherRefNo: string | null
+  disbursedByEmployeeId: number | null
+  disbursedByName: string | null
+  disbursedAt: string | null
+  paymentStatus: PayrollBatchPaymentStatus
+}
+
+/** Payroll Workspace management dashboard - GET /v1/payroll/batches/dashboard. */
+export interface PayrollDashboardAmountsResponse {
+  salary: number
+  allowances: number
+  cea: number
+  encashment: number
+  gross: number
+  tds: number
+  professionalTax: number
+  groupInsurance: number
+  totalDeductions: number
+  netPayment: number
+  employerCpf: number
+  pension: number
+  employerNps: number
+}
+
+export interface PayrollDashboardResponse {
+  cycleYear: number
+  cycleMonth: number
+  financialYear: string
+  regionalOfficeId: number | null
+  selectedBatchId: number | null
+  selectedBatchStatus: PayrollBatchStatus | null
+  cycleEmployeeCount: number
+  disbursedYtd: number
+  currentCycle: PayrollDashboardAmountsResponse
+  financialYearToDate: PayrollDashboardAmountsResponse
+}
+
+/** Payroll Workspace Review & Edit / History & Audit tabs - GET /v1/payroll/batches/{id}/edit-logs. */
+export interface PayrollEditLogResponse {
+  id: number
+  tranId: number
+  employeeId: number
+  employeeName: string
+  empCode: string
+  headCount: number
+  oldAmount: number
+  newAmount: number
+  changeReason: string
+  editedByEmployeeId: number | null
+  editedByName: string | null
+  editedAt: string
+}
+
+/** Payroll Workspace Salary Register tab - GET /v1/payroll/salary-register. selectedHeadAmount is populated only when a salaryHead filter was supplied. */
+export interface SalaryRegisterRowResponse {
+  tranId: number
+  batchId: number
+  employeeId?: number
+  batchNo: string
+  empCode: string
+  employeeName: string
+  regionalOfficeName: string | null
+  placeOfPosting?: string | null
+  designation?: string | null
+  postHeld?: string | null
+  salMonth: number
+  salYear: number
+  totalDays?: number
+  penaltyDays?: number
+  financialYear: string
+  batchStatus: string
+  grossAmount: number
+  totalDeductions: number
+  netAmount: number
+  selectedHeadAmount: number | null
+  salaryHeadAmounts?: Record<string, number>
 }
 
 export interface PayrollHeadLineResponse {
@@ -3805,6 +3970,29 @@ export interface NpsAdminSummaryResponse {
   pending: NpsPendingRow[]
 }
 
+// --- Employee Tax Regime Declaration (EssTaxRegimeDeclarationController, /api/v1/self-service/tax-regime-declaration) ---
+export type TaxRegimeType = 'OLD' | 'NEW'
+
+/** selectedRegime is always populated (NEW when the employee never declared) - use `declared` to tell an actual NEW election apart from that default. */
+export interface TaxRegimeDeclarationStatusResponse {
+  employeeId: number
+  employeeCode: string
+  financialYear: string
+  assessmentYear: string
+  selectedRegime: TaxRegimeType
+  declared: boolean
+  declaredAt: string | null
+  remarks: string | null
+  declarationsOpen: boolean
+  opensAt: string
+  deadline: string
+}
+
+export interface TaxRegimeDeclarationRequest {
+  selectedRegime: TaxRegimeType
+  remarks?: string | null
+}
+
 // --- HRA Rate Master (PayrollMasterController, /api/v1/payroll/masters/hra-rates) ---
 export interface PayrollHraRateResponse {
   id: number
@@ -4564,6 +4752,23 @@ export interface CpfLoanApplicationResponse {
   currentCycleDue: number
 }
 
+/** GET /v1/payroll/trust/loans/{id}/projected-schedule - a projection of the loan's own REMAINING
+ * installments (never posted, never a generic reducing-balance recalculation - see the backend DTO's own
+ * javadoc for the exact rule and its one stated assumption). */
+export interface CpfLoanProjectedInstallmentRow {
+  installmentNo: number
+  phase: 'PRINCIPAL' | 'INTEREST'
+  amount: number
+  balanceAfter: number
+}
+
+export interface CpfLoanProjectedScheduleResponse {
+  available: boolean
+  unavailableReason: string | null
+  assumptionNote: string | null
+  installments: CpfLoanProjectedInstallmentRow[]
+}
+
 /** GET /v1/payroll/trust/loans/{id}/recovery-history - merged payroll-batch-recovery + cash-settlement feed, newest first. */
 export interface CpfLoanRecoveryHistoryEntryResponse {
   id: number
@@ -5118,6 +5323,96 @@ export interface JciEccsTopUpRequest {
   effectiveDate: string
 }
 
+// --- JCIECCS employee self-service request/approval queue (merged Loans & Advances dashboard, section 5) -
+// JciEccsLoanRequestController. A request never mutates jcieccs_loan itself; approval drives the existing
+// createLoan/restructure/topUp and stamps resultingLoanId back onto the row. ---
+
+export type JciEccsLoanRequestType = 'NEW_LOAN' | 'RESTRUCTURE' | 'TOPUP'
+export type JciEccsLoanRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+
+export interface JciEccsLoanRequestResponse {
+  id: number
+  requestNo: string
+  employeeId: number
+  employeeCode: string | null
+  employeeName: string | null
+  requestType: JciEccsLoanRequestType
+  productCode: string | null
+  targetLoanId: number | null
+  targetLoanIssueId: string | null
+  requestedAmount: number | null
+  requestedTenureMonths: number | null
+  reason: string | null
+  status: JciEccsLoanRequestStatus
+  resultingLoanId: number | null
+  resultingLoanIssueId: string | null
+  submittedByEmployeeId: number
+  submittedAt: string
+  reviewedByEmployeeId: number | null
+  reviewedAt: string | null
+  reviewRemarks: string | null
+  effectiveDate: string | null
+  version: number
+}
+
+export interface JciEccsNewLoanRequestSubmission {
+  productCode: JciEccsLoanProductCode
+  requestedAmount: number
+  requestedTenureMonths?: number | null
+  reason?: string | null
+}
+
+export interface JciEccsRestructureRequestSubmission {
+  loanId: number
+  requestedTenureMonths: number
+  reason?: string | null
+}
+
+export interface JciEccsTopUpRequestSubmission {
+  loanId: number
+  topUpAmount: number
+  requestedTenureMonths: number
+  reason?: string | null
+}
+
+export interface JciEccsLoanRequestApprovalRequest {
+  effectiveDate: string
+  remarks?: string | null
+  expectedVersion?: number | null
+}
+
+export interface JciEccsLoanInstallmentPreviewResponse {
+  installmentNo: number
+  openingPrincipal: number
+  principalDue: number
+  interestDue: number
+  closingPrincipal: number
+}
+
+export interface JciEccsLoanPreviewResponse {
+  eligible: boolean
+  ineligibilityReason: string | null
+  principal: number | null
+  tenureMonths: number
+  annualInterestRate: number | null
+  standardInstallment: number
+  firstInstallmentInterest: number | null
+  totalInterest: number | null
+  totalRecovery: number | null
+  existingOutstanding: number | null
+  installments: JciEccsLoanInstallmentPreviewResponse[]
+}
+
+export interface JciEccsLoanProductEmployeeViewResponse {
+  productCode: string
+  productName: string
+  maxAmount: number
+  maxTenureMonths: number
+  topupAllowed: boolean
+  topupMinRepaidPct: number | null
+  annualInterestRate: number
+}
+
 export interface JciEccsCashRepaymentRequest {
   principalAmount: number
   interestAmount: number
@@ -5130,6 +5425,8 @@ export interface JciEccsCollectionDetailResponse {
   id: number
   employeeId: number
   memberId: number
+  employeeCode: string | null
+  employeeName: string | null
   thriftAmount: number
   termLoanId: number | null
   termPrincipal: number
@@ -5140,6 +5437,33 @@ export interface JciEccsCollectionDetailResponse {
   totalSnapshotAmount: number | null
   debitStatus: JciEccsDebitStatus
   actualDebitedAmount: number
+}
+
+export interface JciEccsMonthlyDemandPreviewResponse {
+  salaryYear: number
+  salaryMonth: number
+  cycleCode: string
+  alreadySubmitted: boolean
+  totalExpectedAmount: number
+  details: JciEccsCollectionDetailResponse[]
+}
+
+export type JciEccsMonthlyDemandStatus = 'QUEUED' | 'INCLUDED_IN_PAYROLL_BATCH' | 'SALARY_DISBURSED'
+export interface JciEccsMonthlyDemandListResponse {
+  id: number
+  salaryYear: number
+  salaryMonth: number
+  cycleCode: string
+  totalExpectedAmount: number
+  submittedAt: string
+  financialYear: string
+  initiatedByCode: string | null
+  initiatedByName: string | null
+  status: JciEccsMonthlyDemandStatus
+  statusDescription: string
+  payrollBatchId: number | null
+  payrollBatchNo: string | null
+  withdrawAllowed: boolean
 }
 
 export interface JciEccsCollectionBatchResponse {
@@ -6845,4 +7169,381 @@ export interface TadaChangeRequestResponse {
   decisionRemarks: string | null
   createdAt: string
   updatedAt: string
+}
+
+// --- Medical Bill Workspace (MED-1 through MED-10) ---
+
+export type MedicalRateCategory = 'CONSULTATION' | 'ACCOMMODATION' | 'INVESTIGATION' | 'PROCEDURE' | 'PACKAGE' | 'AYURVEDA' | 'SPECTACLES'
+export type MedicalRateMasterStatus = 'PENDING_REVIEW' | 'ACTIVE' | 'INACTIVE' | 'REJECTED' | 'SUPERSEDED'
+export type MedicalClaimDocumentType = 'PRESCRIPTION' | 'CONSULTATION_RECEIPT' | 'PHARMACY_INVOICE' | 'DIAGNOSTIC_INVOICE'
+  | 'HOSPITAL_BILL' | 'DISCHARGE_SUMMARY' | 'REFERRAL' | 'ESTIMATE_COUNSELLING' | 'DECLARATION' | 'CERTIFICATE' | 'OTHER'
+export type MedicalDocumentIdentificationStatus = 'PENDING_IDENTIFICATION' | 'IDENTIFIED'
+export type MedicalDocumentExtractionStatus = 'NOT_ATTEMPTED' | 'UNAVAILABLE' | 'EXTRACTED' | 'LOW_CONFIDENCE'
+export type MedicalAdmissibilityStatus = 'MATCHED' | 'NO_RATE_MASTER_MATCH' | 'UNRESOLVED_NO_ITEM_CODE' | 'UNRESOLVED_NO_SERVICE_DATE'
+export type MedicalPhysicalBillStatus = 'PENDING' | 'RECEIVED' | 'NOT_RECEIVED'
+export type MedicalFinanceBillStatus = 'PENDING_EXAMINATION' | 'UNDER_EXAMINATION' | 'RETURNED_TO_BILL_SECTION' | 'SANCTIONED'
+export type MedicalClaimActionType = 'PHYSICAL_BILL_RECEIVE' | 'PHYSICAL_BILL_NOT_RECEIVED' | 'PHYSICAL_BILL_REVOKE'
+  | 'PHYSICAL_BILL_CHECK_COMPLETE' | 'HR_LINE_OVERRIDE' | 'HR_RETURN_TO_EMPLOYEE' | 'HR_FORWARD_TO_FINANCE' | 'HR_REJECT'
+  | 'HR_REFORWARD_TO_FINANCE' | 'FINANCE_EXAMINATION_NOTE' | 'FINANCE_RETURN_TO_BILL_SECTION' | 'FINANCE_SANCTION' | 'FINANCE_REJECT'
+  | 'DF_CONCURRENCE' | 'DF_NON_CONCURRENCE' | 'MD_APPROVAL' | 'MD_NON_APPROVAL'
+export type MedicalClaimAuthorityDecisionType = 'DF_CONCURRENCE' | 'DF_NON_CONCURRENCE' | 'MD_APPROVAL' | 'MD_NON_APPROVAL'
+/** Shared with the (disabled) legacy TadaClaim lifecycle - DRAFT -> SUBMITTED -> VERIFIED_BY_HR -> APPROVED_BY_FINANCE, or REJECTED. */
+export type MedicalReimbursementClaimStatus = 'DRAFT' | 'SUBMITTED' | 'VERIFIED_BY_HR' | 'APPROVED_BY_FINANCE' | 'REJECTED'
+
+// ---- MED-1: Policy & Rate Masters ----
+
+export interface MedicalRateMasterResponse {
+  id: number
+  category: MedicalRateCategory
+  itemCode: string
+  itemName: string
+  gradeScaleId: number | null
+  gradeScaleCode: string | null
+  unit: string
+  rateAmount: number
+  recurrenceMonths: number | null
+  conditions: string | null
+  providerConditions: string | null
+  sourceDocument: string
+  sourcePage: string | null
+  amendmentReference: string | null
+  effectiveFrom: string
+  effectiveTo: string | null
+  status: MedicalRateMasterStatus
+  version: number
+  submittedById: number | null
+  submittedByCode: string | null
+  submittedAt: string
+  reviewedById: number | null
+  reviewedByCode: string | null
+  reviewedAt: string | null
+  reviewRemarks: string | null
+  supersededById: number | null
+  supersededAt: string | null
+}
+
+export interface MedicalRateMasterRequest {
+  category: MedicalRateCategory
+  itemCode: string
+  itemName: string
+  gradeScaleId: number | null
+  unit: string
+  rateAmount: number
+  recurrenceMonths: number | null
+  conditions: string | null
+  providerConditions: string | null
+  sourceDocument: string
+  sourcePage: string | null
+  amendmentReference: string | null
+  effectiveFrom: string
+  effectiveTo: string | null
+}
+
+export interface MedicalRateMasterReviewRequest {
+  remarks: string | null
+}
+
+/** Employee-facing eligibility lookup - never exposes maker/checker/review fields. */
+export interface MedicalRateLookupResponse {
+  category: MedicalRateCategory
+  itemCode: string
+  itemName: string
+  gradeScaleCode: string
+  unit: string
+  rateAmount: number
+  recurrenceMonths: number | null
+  conditions: string | null
+  providerConditions: string | null
+  sourceDocument: string
+  sourcePage: string | null
+  effectiveFrom: string
+}
+
+// ---- MED-2/3: Claims portal, documents, bill lines, submissions ----
+
+export interface MedicalClaimBillLineDocumentResponse {
+  id: number
+  claimDocumentId: number
+  documentType: MedicalClaimDocumentType
+  pageStart: number | null
+  pageEnd: number | null
+}
+
+export interface MedicalClaimBillLineResponse {
+  id: number
+  claimId: number
+  category: MedicalRateCategory
+  itemCode: string | null
+  itemName: string
+  providerName: string | null
+  serviceDate: string | null
+  claimedAmount: number
+  quantity: number | null
+  unit: string | null
+  remarks: string | null
+  linkedDocuments: MedicalClaimBillLineDocumentResponse[]
+}
+
+export interface MedicalClaimBillLineRequest {
+  category: MedicalRateCategory
+  itemCode: string | null
+  itemName: string
+  providerName: string | null
+  serviceDate: string | null
+  claimedAmount: number
+  quantity: number | null
+  unit: string | null
+  remarks: string | null
+}
+
+export interface MedicalClaimBillLineDocumentLinkRequest {
+  claimDocumentId: number
+  pageStart: number | null
+  pageEnd: number | null
+}
+
+export interface MedicalClaimDocumentResponse {
+  id: number
+  claimId: number
+  documentType: MedicalClaimDocumentType
+  pageStart: number | null
+  pageEnd: number | null
+  identificationStatus: MedicalDocumentIdentificationStatus
+  providerName: string | null
+  documentDate: string | null
+  invoiceNumber: string | null
+  amount: number | null
+  extractionStatus: MedicalDocumentExtractionStatus
+  extractionReasonCode: string | null
+  extractedProviderName: string | null
+  extractedDocumentDate: string | null
+  extractedInvoiceNumber: string | null
+  extractedAmount: number | null
+  extractionConfidence: number | null
+  employeeDocumentId: number
+  originalFilename: string | null
+  mimeType: string | null
+  fileSizeBytes: number | null
+  uploadedAt: string
+  uploadedByEmployeeCode: string
+}
+
+export interface MedicalClaimDocumentIdentifyRequest {
+  documentType: MedicalClaimDocumentType
+  pageStart: number | null
+  pageEnd: number | null
+  providerName: string | null
+  documentDate: string | null
+  invoiceNumber: string | null
+  amount: number | null
+}
+
+export interface MedicalClaimDraftRequest {
+  dependentId: number | null
+}
+
+export interface MedicalClaimTreatmentEpisodeRequest {
+  treatmentDescription: string | null
+  illnessLocation: string | null
+  treatmentStartDate: string | null
+  treatmentCompletionDate: string | null
+  continuingTreatment: boolean
+}
+
+export interface MedicalClaimResponse {
+  id: number
+  claimNumber: string
+  employeeId: number
+  employeeCode: string
+  dependentId: number | null
+  dependentName: string | null
+  totalClaimedAmount: number
+  totalAllowedAmount: number | null
+  status: MedicalReimbursementClaimStatus
+  submissionDate: string | null
+  verifiedBy: string | null
+  approvedByFinance: string | null
+  treatmentDescription: string | null
+  illnessLocation: string | null
+  treatmentStartDate: string | null
+  treatmentCompletionDate: string | null
+  continuingTreatment: boolean
+  currentVersion: number
+  createdAt: string
+  updatedAt: string
+  items: unknown[]
+  billLines: MedicalClaimBillLineResponse[]
+}
+
+export interface MedicalClaimSubmissionResponse {
+  id: number
+  claimId: number
+  version: number
+  submittedAt: string
+  submittedByEmployeeCode: string
+  totalClaimedAmount: number
+}
+
+// ---- MED-4: Admissibility ----
+
+export interface MedicalClaimAdmissibilityLineResponse {
+  id: number
+  submissionLineId: number
+  itemName: string
+  matchedRateMasterId: number | null
+  matchedRateMasterVersion: number | null
+  claimedAmount: number
+  ceilingAmount: number | null
+  allowedAmount: number | null
+  disallowedAmount: number | null
+  status: MedicalAdmissibilityStatus
+  reasonCode: string
+  hrAllowedAmount: number | null
+  hrDecisionReason: string | null
+  hrDecidedByEmployeeCode: string | null
+}
+
+// ---- MED-5/6/7: shared action history ----
+
+export interface MedicalClaimActionResponse {
+  id: number
+  actionType: MedicalClaimActionType
+  actorEmployeeCode: string
+  fromStatus: MedicalReimbursementClaimStatus | null
+  toStatus: MedicalReimbursementClaimStatus | null
+  actionReason: string | null
+  actedAt: string
+}
+
+// ---- MED-5: Bill Section ----
+
+export interface MedicalClaimBillSectionWorkspaceItem {
+  id: number
+  claimNumber: string
+  employeeCode: string
+  employeeName: string
+  totalClaimedAmount: number
+  status: MedicalReimbursementClaimStatus
+  physicalBillStatus: MedicalPhysicalBillStatus
+  submissionDate: string | null
+  physicalBillCheckCompletedAt: string | null
+}
+
+export interface MedicalClaimBillSectionDetailResponse {
+  id: number
+  claimNumber: string
+  employeeCode: string
+  employeeName: string
+  totalClaimedAmount: number
+  totalAllowedAmount: number | null
+  status: MedicalReimbursementClaimStatus
+  physicalBillStatus: MedicalPhysicalBillStatus
+  physicalBillStatusAt: string | null
+  physicalBillStatusByEmployeeCode: string | null
+  physicalBillRemarks: string | null
+  physicalBillCheckCompletedAt: string | null
+  admissibilityLines: MedicalClaimAdmissibilityLineResponse[]
+  documents: MedicalClaimDocumentResponse[]
+}
+
+export interface MedicalClaimPhysicalReceiptRequest {
+  decision: 'RECEIVED' | 'NOT_RECEIVED'
+  remarks: string | null
+}
+
+export interface MedicalClaimLineOverrideRequest {
+  hrAllowedAmount: number
+  reason: string
+}
+
+export interface MedicalClaimReasonRequest {
+  reason: string | null
+}
+
+// ---- MED-6: Finance ----
+
+export interface MedicalClaimFinanceSanctionResponse {
+  id: number
+  claimId: number
+  submissionVersion: number
+  sanctionedByEmployeeCode: string
+  sanctionedAt: string
+  grossSanctionedAmount: number
+  tdsAmount: number
+  advanceAdjustmentAmount: number
+  netPayableAmount: number
+  remarks: string | null
+}
+
+export interface MedicalClaimFinanceDetailResponse {
+  id: number
+  claimNumber: string
+  employeeCode: string
+  employeeName: string
+  totalClaimedAmount: number
+  totalAllowedAmount: number | null
+  status: MedicalReimbursementClaimStatus
+  financeBillStatus: MedicalFinanceBillStatus
+  financeExaminationNote: string | null
+  financeReturnReason: string | null
+  paymentReadyFromAuthorityGate: boolean
+  admissibilityLines: MedicalClaimAdmissibilityLineResponse[]
+  latestSanction: MedicalClaimFinanceSanctionResponse | null
+}
+
+export interface MedicalClaimSanctionRequest {
+  grossSanctionedAmount: number
+  tdsAmount: number | null
+  advanceAdjustmentAmount: number | null
+  remarks: string | null
+}
+
+// ---- MED-7: Director Finance / Managing Director authority gate ----
+
+export interface MedicalClaimAuthorityDecisionResponse {
+  id: number
+  sanctionId: number
+  decisionType: MedicalClaimAuthorityDecisionType
+  authorityType: 'DIRECTOR' | 'HEAD_OF_ORGANISATION'
+  decidingEmployeeCode: string
+  remarks: string | null
+  decidedAt: string
+  cutoffCycleYear: number | null
+  cutoffCycleMonth: number | null
+}
+
+// ---- MED-10: Dashboards ----
+
+export interface MedicalClaimEmployeeDashboardResponse {
+  draftCount: number
+  submittedCount: number
+  verifiedByHrCount: number
+  approvedByFinanceCount: number
+  rejectedCount: number
+  paymentReadyCount: number
+}
+
+export interface MedicalClaimBillSectionDashboardResponse {
+  pendingReceiptCount: number
+  awaitingDecisionCount: number
+  returnedByFinanceCount: number
+}
+
+export interface MedicalClaimFinanceDashboardResponse {
+  pendingExaminationCount: number
+  underExaminationCount: number
+  returnedToBillSectionCount: number
+}
+
+export interface MedicalClaimDirectorFinanceDashboardResponse {
+  awaitingConcurrenceCount: number
+  awaitingClaimIds: number[]
+}
+
+export interface MedicalClaimManagingDirectorDashboardResponse {
+  awaitingApprovalCount: number
+  awaitingClaimIds: number[]
+  currentCutoffCycleYear: number
+  currentCutoffCycleMonth: number
+  approvedInCurrentCycleCount: number
 }

@@ -43,4 +43,14 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().fieldErrors()).isEmpty();
     }
+
+    /** Distinct from InvalidCredentialsException's 401 - credentials were valid, so 409 with the specific message is the correct, deliberately non-generic response (see ConcurrentSessionException's own javadoc). */
+    @Test
+    void handleConcurrentSession_returns409WithTheClearMessage() {
+        ResponseEntity<ErrorResponse> response = handler.handleConcurrentSession(new ConcurrentSessionException());
+
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).contains("already have an active session");
+    }
 }

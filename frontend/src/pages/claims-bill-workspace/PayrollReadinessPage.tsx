@@ -13,8 +13,13 @@ const SECTIONS: { status: ReadinessStatus; title: string; icon: typeof AlertTria
   { status: 'NOT_APPLICABLE', title: 'Not Applicable', icon: MinusCircle, tone: 'neutral', emptyMessage: 'Nothing checked resolved to "not applicable" for this cycle.' },
 ]
 
-/** Interactive pre-calculation readiness checklist (Employee Claims & Bill Workspace). "Proceed to Bill Preparation" is disabled only for a genuine Blocker. */
-export function PayrollReadinessPage() {
+/**
+ * Interactive pre-calculation readiness checklist (Employee Claims & Bill Workspace). "Proceed to
+ * Bill Preparation" is disabled only for a genuine Blocker. `showHeader` defaults to true for the
+ * standalone route; the Payroll Workspace's embedded Payroll Readiness tab passes `showHeader={false}`
+ * so its own PageHeader isn't duplicated inside the workspace's already-titled tab.
+ */
+export function PayrollReadinessPage({ showHeader = true }: { showHeader?: boolean } = {}) {
   const now = new Date()
   const [cycleYear, setCycleYear] = useState(now.getFullYear())
   const [cycleMonth, setCycleMonth] = useState(now.getMonth() + 1)
@@ -27,7 +32,9 @@ export function PayrollReadinessPage() {
 
   return (
     <div>
-      <PageHeader title="Payroll Readiness" description="The authoritative pre-calculation checklist before a salary batch is prepared for this cycle." />
+      {showHeader && (
+        <PageHeader title="Payroll Readiness" description="The authoritative pre-calculation checklist before a salary batch is prepared for this cycle." />
+      )}
 
       <Card className="mb-6">
         <div className="flex flex-wrap items-end gap-3">

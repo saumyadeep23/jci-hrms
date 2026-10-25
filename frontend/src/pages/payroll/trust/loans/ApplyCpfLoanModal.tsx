@@ -56,9 +56,13 @@ export function ApplyCpfLoanModal({
   const [eligibility, setEligibility] = useState<CpfApplicationEligibilityResponse | null>(null)
   const [declarationAccepted, setDeclarationAccepted] = useState(false)
 
+  // Section 6 fix (merged Loans & Advances dashboard): this modal opens for ALL_STAFF employees too (the
+  // self-service "Apply for this Loan" handoff), who never hold CPF_VIEW - /purposes/active is the narrow,
+  // active-only, non-admin-gated endpoint. Admins see the identical set either way, since the client-side
+  // filter below already excluded inactive purposes.
   const purposesQuery = useQuery({
-    queryKey: ['cpf-withdrawal-purposes'],
-    queryFn: async () => (await apiClient.get<CpfWithdrawalPurposeResponse[]>('/v1/payroll/trust/withdrawal-masters/purposes')).data,
+    queryKey: ['cpf-withdrawal-purposes-active'],
+    queryFn: async () => (await apiClient.get<CpfWithdrawalPurposeResponse[]>('/v1/payroll/trust/withdrawal-masters/purposes/active')).data,
   })
   const purposes = (purposesQuery.data ?? []).filter((p) => p.active && p.typeCode !== 'FINAL_SETTLEMENT')
 

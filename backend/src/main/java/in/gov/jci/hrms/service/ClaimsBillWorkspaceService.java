@@ -105,15 +105,33 @@ public class ClaimsBillWorkspaceService {
         return claim;
     }
 
-    /** Same resolution as {@link #decideTadaClaimChannel} for a finance-approved Medical claim. */
+    /**
+     * Same resolution as {@link #decideTadaClaimChannel} for a finance-approved Medical claim.
+     *
+     * <p><b>Part A independent verification fix</b>: this used a plain {@code findById} (no lock),
+     * so two concurrent callers could both read {@code pickedUpForPayment=false}/{@code
+     * paymentChannel=null} before either committed and both proceed - e.g. one choosing
+     * SALARY_BATCH and the other SUPPLEMENTARY_BILL for the same claim, leaving it in an
+     * inconsistent state (a supplementary bill reserved, but paymentChannel overwritten to
+     * SALARY_BATCH by a last-write-wins race). {@code findByIdForUpdate} closes that window: the
+     * loser blocks until the winner commits, then re-reads the now-mutated row and cleanly hits
+     * the "already picked up" guard below instead of racing it.
+     */
     @Transactional
     public MedicalClaim decideMedicalClaimChannel(Long claimId, PaymentChannel requestedChannel, Long actorEmployeeId) {
-        MedicalClaim claim = medicalClaimRepository.findById(claimId).orElseThrow(() -> rule("MEDICAL_CLAIM_NOT_FOUND"));
+        MedicalClaim claim = medicalClaimRepository.findByIdForUpdate(claimId).orElseThrow(() -> rule("MEDICAL_CLAIM_NOT_FOUND"));
         if (claim.getStatus() != ReimbursementClaimStatus.APPROVED_BY_FINANCE) {
             throw rule("MEDICAL_CLAIM_NOT_PAYMENT_READY");
         }
         if (claim.isPickedUpForPayment() || claim.getPaymentChannel() != null) {
             throw rule("MEDICAL_CLAIM_ALREADY_PICKED_UP");
+        }
+        // MED-7: Finance sanction alone never makes a medical bill payment-ready - both Director
+        // Finance concurrence and Managing Director approval must be recorded for the CURRENT
+        // sanction first (MedicalClaimAuthorityGateService). Enforced here in every payment route,
+        // including this one; the payroll sweep enforces the same gate via its own repository query.
+        if (!claim.isPaymentReadyFromAuthorityGate()) {
+            throw rule("MEDICAL_CLAIM_REQUIRES_DF_MD_APPROVAL");
         }
         PaymentChannel channel = resolveChannel(claim.getEmployee(), requestedChannel);
         if (channel == PaymentChannel.SUPPLEMENTARY_BILL) {

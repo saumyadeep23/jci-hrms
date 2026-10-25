@@ -86,6 +86,20 @@ class PasswordResetRequestServiceTest {
     }
 
     @Test
+    void lockedAccount_isStillEligibleForReset_thisIsTheSelfServiceUnlockPath() {
+        user.setStatus(UserAccountStatus.LOCKED);
+        when(userRepository.findByUsername("saumyadeep@jcimail.in")).thenReturn(Optional.of(user));
+        PasswordCredentialToken issuedEntity = new PasswordCredentialToken(user, TokenPurpose.PASSWORD_RESET, null, "hash", Instant.now().plusSeconds(86400));
+        ReflectionTestUtils.setField(issuedEntity, "id", 6L);
+        when(tokenService.issue(eq(user), eq(TokenPurpose.PASSWORD_RESET), eq((Long) null), eq(Duration.ofHours(24))))
+                .thenReturn(new PasswordCredentialTokenService.IssuedToken(issuedEntity, "RESET-RAW-TOKEN"));
+
+        service.requestReset("saumyadeep@jcimail.in");
+
+        verify(emailService).send(eq("saumyadeep@jcimail.in"), anyString(), contains("reset-password?token=RESET-RAW-TOKEN"));
+    }
+
+    @Test
     void eligibleAccount_issuesPasswordResetTokenAndSendsEmail() {
         when(userRepository.findByUsername("saumyadeep@jcimail.in")).thenReturn(Optional.of(user));
         PasswordCredentialToken issuedEntity = new PasswordCredentialToken(user, TokenPurpose.PASSWORD_RESET, null, "hash", Instant.now().plusSeconds(86400));

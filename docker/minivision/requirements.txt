@@ -1,0 +1,7 @@
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+python-multipart==0.0.9
+pydantic==2.9.2
+# Add the inference libraries the Silent-Face-Anti-Spoofing repo needs (e.g. torch, opencv-python,
+# numpy) once you fill in app/main.py's TODO - deliberately left out here since this skeleton does
+# not ship a working model.

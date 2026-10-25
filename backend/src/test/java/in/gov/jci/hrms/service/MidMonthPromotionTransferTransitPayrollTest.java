@@ -148,6 +148,10 @@ class MidMonthPromotionTransferTransitPayrollTest {
     @Mock private in.gov.jci.hrms.repository.MedicalClaimRepository medicalClaimRepository;
     @Mock private in.gov.jci.hrms.repository.ArrearBillLineRepository arrearBillLineRepository;
     @Mock private in.gov.jci.hrms.repository.EmployeeDeputationRecordRepository deputationRecordRepository;
+    @Mock private in.gov.jci.hrms.repository.PayrollMonthlyTdsComputationRepository payrollMonthlyTdsComputationRepository;
+    @Mock private in.gov.jci.hrms.repository.EmployeeTaxRegimeRepository employeeTaxRegimeRepository;
+    @Mock private in.gov.jci.hrms.repository.PayrollBatchCalculationAttemptRepository payrollBatchCalculationAttemptRepository;
+    @Mock private SalaryTdsFinalizationGateService salaryTdsFinalizationGateService;
 
     private PayrollBatchComputationService service;
 
@@ -168,7 +172,9 @@ class MidMonthPromotionTransferTransitPayrollTest {
                 quarterAllotmentService, encashmentRepository, payrollMovementInputRepository, payrollTdsEngine, payrollTaxOverrideRepository, ceaClaimRepository,
                 suspensionRecordRepository, suspensionNecRepository, deputationRecordRepository, payrollQueryService,
                 cpfLoanPayrollRecoveryResolverService, jciEccsPayrollRecoveryResolverService,
-                tadaClaimRepository, medicalClaimRepository, arrearBillLineRepository);
+                tadaClaimRepository, medicalClaimRepository, arrearBillLineRepository,
+                payrollMonthlyTdsComputationRepository, employeeTaxRegimeRepository,
+                payrollBatchCalculationAttemptRepository, salaryTdsFinalizationGateService);
         when(cpfLoanPayrollRecoveryResolverService.resolve(any(), any())).thenReturn(CpfLoanPayrollRecoveryResolverService.RecoveryAmounts.ZERO);
         when(jciEccsPayrollRecoveryResolverService.resolve(any(), any())).thenReturn(JciEccsPayrollRecoveryResolverService.RecoveryAmounts.ZERO);
 
@@ -216,6 +222,7 @@ class MidMonthPromotionTransferTransitPayrollTest {
         assam.setRemoteAllowancePercentage(new BigDecimal("10.00"));
 
         when(payrollBatchRepository.findById(900L)).thenReturn(Optional.of(batch));
+        when(payrollBatchRepository.lockForUpdate(900L)).thenReturn(Optional.of(batch));
         when(payrollMonthlyRecordRepository.deleteByBatch_Id(900L)).thenReturn(0L);
         when(encashmentRepository.findByPayrollBatch_IdAndPayrollProcessedFalse(900L)).thenReturn(List.of());
         when(encashmentRepository.findEligibleForPayrollBatch(ApprovalStatus.APPROVED, 900L)).thenReturn(List.of());

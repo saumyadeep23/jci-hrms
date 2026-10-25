@@ -10,6 +10,8 @@ public final class RbacPermission {
     public static final String USER_INVITE_REVOKE = "USER_INVITE_REVOKE";
     public static final String USER_ROLE_ASSIGN = "USER_ROLE_ASSIGN";
     public static final String USER_PASSWORD_RESET = "USER_PASSWORD_RESET";
+    /** Account-security administration (V248): unlock a LOCKED account, or force-revoke a user's active session. */
+    public static final String USER_UNLOCK = "USER_UNLOCK";
     public static final String EMPLOYEE_LOG_VIEW = "EMPLOYEE_LOG_VIEW";
     public static final String LEAVE_AUTHORITY_RULE_VIEW = "LEAVE_AUTHORITY_RULE_VIEW";
     public static final String SERVICE_BOOK_VIEW = "SERVICE_BOOK_VIEW";
@@ -114,6 +116,51 @@ public final class RbacPermission {
     public static final String DEVICE_REVIEW_APPROVE     = "DEVICE_REVIEW_APPROVE";
     public static final String BIOMETRIC_REVIEW_VIEW     = "BIOMETRIC_REVIEW_VIEW";
     public static final String BIOMETRIC_REVIEW_APPROVE  = "BIOMETRIC_REVIEW_APPROVE";
+
+    // BAS Import Review & Reconciliation (V249). HR_ADMIN_PERS/HR_ADMIN_EST get VIEW+PREPARE only;
+    // HR_ADMIN/SYSTEM_ADMIN get all three, including self-approval of their own prepared batch.
+    public static final String BAS_IMPORT_VIEW     = "BAS_IMPORT_VIEW";
+    public static final String BAS_IMPORT_PREPARE  = "BAS_IMPORT_PREPARE";
+    public static final String BAS_IMPORT_APPROVE  = "BAS_IMPORT_APPROVE";
+
+    // MED-1: Medical Bill Workspace - Policy & Rate Master Foundation (V253). Maker
+    // (HR_ADMIN_PERS/HR_ADMIN_EST): VIEW+SUBMIT only. Checker (HR_ADMIN/SYSTEM_ADMIN): all three,
+    // maker != checker enforced in MedicalRateMasterService. ELIGIBILITY_VIEW is the broadly
+    // granted (role USER) employee self-service lookup, distinct from admin maintenance.
+    public static final String MEDICAL_RATE_MASTER_VIEW      = "MEDICAL_RATE_MASTER_VIEW";
+    public static final String MEDICAL_RATE_MASTER_SUBMIT    = "MEDICAL_RATE_MASTER_SUBMIT";
+    public static final String MEDICAL_RATE_MASTER_APPROVE   = "MEDICAL_RATE_MASTER_APPROVE";
+    public static final String MEDICAL_RATE_ELIGIBILITY_VIEW = "MEDICAL_RATE_ELIGIBILITY_VIEW";
+
+    // MED-2: Medical Bill Workspace - Claims Portal Foundation (V254). SELF-scope, mirrors
+    // TRAVEL_CLAIM_SUBMIT (V209): create/view/attach documents to only the caller's own claims.
+    public static final String MEDICAL_CLAIM_SUBMIT = "MEDICAL_CLAIM_SUBMIT";
+
+    // MED-5: Medical Bill Workspace - Bill Section Scrutiny & HR Approval (V257). Maker
+    // (HR_MAKER_BILL): VIEW+RECORD only. Checker (HR_ADMIN_BILL/HR_ADMIN): all three.
+    public static final String MEDICAL_CLAIM_BILL_SECTION_VIEW   = "MEDICAL_CLAIM_BILL_SECTION_VIEW";
+    public static final String MEDICAL_CLAIM_BILL_SECTION_RECORD = "MEDICAL_CLAIM_BILL_SECTION_RECORD";
+    public static final String MEDICAL_CLAIM_BILL_SECTION_DECIDE = "MEDICAL_CLAIM_BILL_SECTION_DECIDE";
+
+    // MED-6: Medical Bill Workspace - Finance Examination & Sanction (V258). Maker
+    // (FIN_MAKER_DISB): VIEW+EXAMINE only. Checker (FIN_ADMIN_DISB/FIN_ADMIN): all three.
+    // VIEW is also granted read-only to HR_ADMIN_BILL/HR_ADMIN, mirroring TA5's TRAVEL_CLAIM_FINANCE_VIEW.
+    public static final String MEDICAL_CLAIM_FINANCE_VIEW    = "MEDICAL_CLAIM_FINANCE_VIEW";
+    public static final String MEDICAL_CLAIM_FINANCE_EXAMINE = "MEDICAL_CLAIM_FINANCE_EXAMINE";
+    public static final String MEDICAL_CLAIM_FINANCE_DECIDE  = "MEDICAL_CLAIM_FINANCE_DECIDE";
+
+    // CEA (Children Education Allowance) 7-tab workspace (V265). Replaces the broken
+    // hasRole('FINANCE_ADMIN')/hasRole('HR_ADMIN') gates CeaClaimController used before this -
+    // FINANCE_ADMIN was never a seeded role code. SELF-scope mirrors MEDICAL_CLAIM_SUBMIT/
+    // TRAVEL_CLAIM_SUBMIT; HR/Finance VIEW+decide follow MEDICAL_CLAIM_BILL_SECTION_*/
+    // MEDICAL_CLAIM_FINANCE_*'s maker(VIEW)/checker(VIEW+decide) split.
+    public static final String CEA_CLAIM_SUBMIT      = "CEA_CLAIM_SUBMIT";
+    public static final String CEA_CLAIM_VIEW        = "CEA_CLAIM_VIEW";
+    public static final String CEA_HR_VIEW           = "CEA_HR_VIEW";
+    public static final String CEA_HR_VERIFY         = "CEA_HR_VERIFY";
+    public static final String CEA_FINANCE_VIEW      = "CEA_FINANCE_VIEW";
+    public static final String CEA_FINANCE_SANCTION  = "CEA_FINANCE_SANCTION";
+    public static final String CEA_REGISTER_VIEW     = "CEA_REGISTER_VIEW";
 
     private RbacPermission() {
     }

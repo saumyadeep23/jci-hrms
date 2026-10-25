@@ -83,6 +83,7 @@ public class SalarySlipJasperReportService {
     private static final int HEAD_REMOTE_AREA = 21;
     private static final int HEAD_CEA = 22;
     private static final int HEAD_CPF = 27;
+    private static final int HEAD_ARREAR_CPF = 29;
     private static final int HEAD_CPFLOAN_PRIN = 30;
     private static final int HEAD_CPFLOAN_INT = 31;
     private static final int HEAD_TDS = 40;
@@ -100,6 +101,8 @@ public class SalarySlipJasperReportService {
     private static final int HEAD_JCIECCS_NONREFUNDABLE_INTEREST = 56;
     private static final int HEAD_NPS = 62;
     private static final int STAT_HEAD_EMPLOYER_JCPF = 3;
+    /** Employer CPF arrear, posted by IdaArrearComputationService alongside employee ARR_CPF (head 29). */
+    private static final int STAT_HEAD_ARREAR_JCPF = 12;
     private static final int STAT_HEAD_EMPLOYER_PENSION = 4;
     private static final int STAT_HEAD_EMPLOYER_NPS = 15;
     private static final String EARNING = "EARNING";
@@ -139,8 +142,27 @@ public class SalarySlipJasperReportService {
 
     public byte[] generate(Long employeeId, Long tranId) {
         PayrollMonthlyRecord record = essPayrollService.loadOwnedDisbursedRecord(employeeId, tranId);
+        return renderSlip(record);
+    }
+
+    /**
+     * Payroll Workspace Reports & Distribution tab: HR/Finance generating a slip for ANY employee in a
+     * batch, not just the caller's own - unlike {@link #generate}, this does NOT go through
+     * {@link EssPayrollService#loadOwnedDisbursedRecord} (self-service ownership + DISBURSED-only gate),
+     * since the caller here is HR/Finance staff, not the employee themselves, and a slip may legitimately
+     * be generated before the batch reaches DISBURSED (e.g. for review). Access control is instead
+     * PayrollBatchController's own VIEW role/permission check at the HTTP boundary - see
+     * PayrollSalarySlipDispatchController.
+     */
+    public byte[] generateForBatchEmployee(Long batchId, Long employeeId) {
+        PayrollMonthlyRecord record = recordRepository.findByBatch_IdAndEmployee_Id(batchId, employeeId)
+                .orElseThrow(() -> new in.gov.jci.hrms.exception.MasterDataNotFoundException("Payroll Monthly Record for batch/employee", employeeId));
+        return renderSlip(record);
+    }
+
+    private byte[] renderSlip(PayrollMonthlyRecord record) {
         Employee employee = record.getEmployee();
-        List<PayrollHeadLineResponse> headLines = payrollQueryService.fullHeadLines(tranId);
+        List<PayrollHeadLineResponse> headLines = payrollQueryService.fullHeadLines(record.getTranId());
 
         Map<String, Object> row = buildRow(employee, record, headLines);
         Map<String, Object> ytdRow = buildYtdRow(employee, record);
@@ -228,7 +250,9 @@ public class SalarySlipJasperReportService {
         row.put("ENCASH_AMT", head(headLines, HEAD_ENCASHMENT, EARNING));
         row.put("CEA", head(headLines, HEAD_CEA, EARNING));
 
-        row.put("CPF", head(headLines, HEAD_CPF, DEDUCTION));
+        // The legacy template provides one CPF line.  Arrear CPF is the same employee CPF
+        // deduction carried under its own salary head, so it must be shown with regular CPF.
+        row.put("CPF", cpfDeductionTotal(headLines));
         row.put("E_NPS", head(headLines, HEAD_NPS, DEDUCTION));
         row.put("CPFLOAN_PRIN", head(headLines, HEAD_CPFLOAN_PRIN, DEDUCTION));
         row.put("CPFLOAN_INT", head(headLines, HEAD_CPFLOAN_INT, DEDUCTION));
@@ -245,7 +269,7 @@ public class SalarySlipJasperReportService {
         row.put("EMCYLOAN_INT", head(headLines, HEAD_JCIECCS_EMCY_INT, DEDUCTION));
         row.put("CO_OPERATIVE", jcieccsDeductionTotal(headLines));
 
-        BigDecimal jcpf = head(headLines, STAT_HEAD_EMPLOYER_JCPF, STATUTORY);
+        BigDecimal jcpf = employerCpfTotal(headLines);
         BigDecimal pension = head(headLines, STAT_HEAD_EMPLOYER_PENSION, STATUTORY);
         BigDecimal jNps = head(headLines, STAT_HEAD_EMPLOYER_NPS, STATUTORY);
         row.put("JCPF", jcpf);
@@ -285,9 +309,9 @@ public class SalarySlipJasperReportService {
             gross = gross.add(r.getGrossAmount() != null ? r.getGrossAmount() : BigDecimal.ZERO);
             List<PayrollHeadLineResponse> lines = payrollQueryService.fullHeadLines(r.getTranId());
             itax = itax.add(head(lines, HEAD_TDS, DEDUCTION));
-            cpf = cpf.add(head(lines, HEAD_CPF, DEDUCTION));
+            cpf = cpf.add(cpfDeductionTotal(lines));
             eNps = eNps.add(head(lines, HEAD_NPS, DEDUCTION));
-            jcpf = jcpf.add(head(lines, STAT_HEAD_EMPLOYER_JCPF, STATUTORY));
+            jcpf = jcpf.add(employerCpfTotal(lines));
             pension = pension.add(head(lines, STAT_HEAD_EMPLOYER_PENSION, STATUTORY));
             jNps = jNps.add(head(lines, STAT_HEAD_EMPLOYER_NPS, STATUTORY));
         }
@@ -348,6 +372,15 @@ public class SalarySlipJasperReportService {
                 .map(PayrollHeadLineResponse::amount)
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private BigDecimal cpfDeductionTotal(List<PayrollHeadLineResponse> lines) {
+        return head(lines, HEAD_CPF, DEDUCTION).add(head(lines, HEAD_ARREAR_CPF, DEDUCTION));
+    }
+
+    /** The single employer-CPF line combines the regular JCPF and its arrear counterpart. */
+    private BigDecimal employerCpfTotal(List<PayrollHeadLineResponse> lines) {
+        return head(lines, STAT_HEAD_EMPLOYER_JCPF, STATUTORY).add(head(lines, STAT_HEAD_ARREAR_JCPF, STATUTORY));
     }
 
     /** Last 4 characters visible, the rest masked with 'X' - mirrors the templates' own ENC_* masking (e.g. ENC_PAN, ENC_AC_NO). */

@@ -1,7 +1,10 @@
 package in.gov.jci.hrms.entity;
 
+import in.gov.jci.hrms.audit.Auditable;
+import in.gov.jci.hrms.audit.AuditableEntityListener;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
@@ -13,11 +16,21 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
-/** One employee's Old/New tax regime election for one financial year - Section 192 defaults to NEW when absent, per CBDT circular. */
+/**
+ * One employee's Old/New tax regime election for one financial year - Section 192 defaults to NEW
+ * when absent, per CBDT circular. EmployeeTaxRegimeDeclarationServiceImpl is the self-service
+ * writer (employee declares/revises their own row for the current FY only, within a deadline
+ * window); PayrollTdsEngine is the sole reader. @EntityListeners records CREATE (first
+ * declaration) and UPDATE (a revision within the window) audit rows automatically - see
+ * AuditableEntityListener.
+ */
 @Entity
 @Table(name = "employee_tax_regimes")
-public class EmployeeTaxRegime {
+@EntityListeners(AuditableEntityListener.class)
+public class EmployeeTaxRegime implements Auditable {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -91,11 +104,44 @@ public class EmployeeTaxRegime {
         return optedAt;
     }
 
+    public void setOptedAt(Instant optedAt) {
+        this.optedAt = optedAt;
+    }
+
     public String getOptedBy() {
         return optedBy;
     }
 
+    public void setOptedBy(String optedBy) {
+        this.optedBy = optedBy;
+    }
+
     public String getRemarks() {
         return remarks;
+    }
+
+    public void setRemarks(String remarks) {
+        this.remarks = remarks;
+    }
+
+    @Override
+    public String auditEntityName() {
+        return "EmployeeTaxRegime";
+    }
+
+    @Override
+    public Long auditEntityId() {
+        return id;
+    }
+
+    @Override
+    public Map<String, Object> auditSnapshot() {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("employeeId", employee != null ? employee.getId() : null);
+        snapshot.put("financialYear", financialYear);
+        snapshot.put("selectedRegime", selectedRegime);
+        snapshot.put("optedAt", optedAt);
+        snapshot.put("remarks", remarks);
+        return snapshot;
     }
 }

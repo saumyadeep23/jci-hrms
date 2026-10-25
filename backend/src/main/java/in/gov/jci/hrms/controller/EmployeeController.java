@@ -11,12 +11,16 @@ import in.gov.jci.hrms.dto.SuperannuationCalculationPreviewResponse;
 import in.gov.jci.hrms.dto.SuperannuationExtensionResponse;
 import in.gov.jci.hrms.entity.EmploymentCategory;
 import in.gov.jci.hrms.entity.PimsVerificationDomain;
+import in.gov.jci.hrms.security.PiiAccessAuditLogger;
+import in.gov.jci.hrms.security.RbacSecurity;
+import in.gov.jci.hrms.security.SecurityUtils;
 import in.gov.jci.hrms.service.Employee360Service;
 import in.gov.jci.hrms.service.EmployeeService;
 import in.gov.jci.hrms.service.PimsDomainLockGuard;
 import in.gov.jci.hrms.service.EmployeeServiceBookService;
 import in.gov.jci.hrms.service.SeparatedEmployeeDirectoryService;
 import in.gov.jci.hrms.service.SuperannuationExtensionService;
+import in.gov.jci.hrms.util.PiiMasking;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -25,6 +29,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,18 +55,38 @@ public class EmployeeController {
     private final SuperannuationExtensionService superannuationExtensionService;
     private final SeparatedEmployeeDirectoryService separatedEmployeeDirectoryService;
     private final PimsDomainLockGuard lockGuard;
+    private final RbacSecurity rbac;
+    private final PiiAccessAuditLogger piiAccessAuditLogger;
 
     public EmployeeController(EmployeeService employeeService, Employee360Service employee360Service,
                                EmployeeServiceBookService employeeServiceBookService,
                                SuperannuationExtensionService superannuationExtensionService,
                                SeparatedEmployeeDirectoryService separatedEmployeeDirectoryService,
-                               PimsDomainLockGuard lockGuard) {
+                               PimsDomainLockGuard lockGuard, RbacSecurity rbac, PiiAccessAuditLogger piiAccessAuditLogger) {
         this.lockGuard = lockGuard;
         this.employeeService = employeeService;
         this.employee360Service = employee360Service;
         this.employeeServiceBookService = employeeServiceBookService;
         this.superannuationExtensionService = superannuationExtensionService;
         this.separatedEmployeeDirectoryService = separatedEmployeeDirectoryService;
+        this.rbac = rbac;
+        this.piiAccessAuditLogger = piiAccessAuditLogger;
+    }
+
+    /** VAPT remediation (RVAPT-H2/SEC-027): masks panNumber unless the caller is the employee themselves or an HR_ADMIN/HR_ADMIN_PERS reviewer - logs (does not re-mask) when a non-self privileged viewer sees the real value. Aadhaar is already stored pre-masked at write time (EmployeeService.maskAadhaar) and bank account numbers are handled separately (EmployeeBankAccountController). */
+    private EmployeeResponse maskPiiIfNeeded(EmployeeResponse response, Authentication authentication) {
+        if (response == null) {
+            return null;
+        }
+        boolean mayViewUnmasked = rbac.mayViewUnmaskedEmployeePii(authentication, response.id());
+        if (!mayViewUnmasked) {
+            return response.withPanNumber(PiiMasking.maskKeepLast4(response.panNumber()));
+        }
+        Long callerEmployeeId = SecurityUtils.currentEmployeeId(authentication);
+        if (callerEmployeeId != null && !callerEmployeeId.equals(response.id())) {
+            piiAccessAuditLogger.logUnmaskedAccess("panNumber", "Employee", response.id(), SecurityUtils.currentUsername(authentication));
+        }
+        return response;
     }
 
     @PostMapping
@@ -85,8 +110,8 @@ public class EmployeeController {
 
     @GetMapping("/{id}")
     @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #id)")
-    public EmployeeResponse getById(@PathVariable Long id) {
-        return employeeService.getById(id);
+    public EmployeeResponse getById(@PathVariable Long id, Authentication authentication) {
+        return maskPiiIfNeeded(employeeService.getById(id), authentication);
     }
 
     /**
@@ -105,8 +130,10 @@ public class EmployeeController {
                                         @RequestParam(required = false) Long departmentId,
                                         @RequestParam(required = false) EmploymentCategory employmentType,
                                         @RequestParam(required = false) String status,
-                                        @PageableDefault(size = 15, sort = "employeeCode", direction = Sort.Direction.ASC) Pageable pageable) {
-        return employeeService.list(search, roId, designationId, departmentId, employmentType, status, pageable);
+                                        @PageableDefault(size = 15, sort = "employeeCode", direction = Sort.Direction.ASC) Pageable pageable,
+                                        Authentication authentication) {
+        return employeeService.list(search, roId, designationId, departmentId, employmentType, status, pageable)
+                .map(response -> maskPiiIfNeeded(response, authentication));
     }
 
     /** PIMS "Separated Staff" tab - richer than the plain status=SEPARATED filter on the main list() above (which returns the ordinary EmployeeResponse shape); this one joins in clearance/settlement/last-post details. */

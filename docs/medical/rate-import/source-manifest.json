@@ -1,0 +1,53 @@
+{
+  "sources": [
+    {
+      "source_document": "Approved Bed Charge Rate.pdf",
+      "sha256": "6c782eeb015edb8fbe43de006349f676c9cff95f63fef47bee89134d50dd252f",
+      "pages": 1,
+      "pages_requiring_visual_transcription": [
+        1
+      ]
+    },
+    {
+      "source_document": "Approved package charges.pdf",
+      "sha256": "ce4ccd239c68af57271072816068adacff9f5b22c4c84632fc7150dbafdf4d03",
+      "pages": 5,
+      "pages_requiring_visual_transcription": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "source_document": "Ayurvedic.pdf",
+      "sha256": "1a0756fcfd3f31399f7b21b9aa6f33904b05a8e52d23b70b522c19dfc1c6de7c",
+      "pages": 5,
+      "pages_requiring_visual_transcription": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "source_document": "Spectacles.pdf",
+      "sha256": "f554bfa28f7a9ea066092be0a84abd27401ae5c5e101c6c32274d3a598062a6f",
+      "pages": 1,
+      "pages_requiring_visual_transcription": [
+        1
+      ]
+    },
+    {
+      "source_document": "JCI Medical Book New Rate 2025 - Annex - A & B.pdf",
+      "sha256": "fb864d3e98c64501435f42ce6775610119749cc6c771e55df539a7df7361de08",
+      "pages": 70,
+      "pages_requiring_visual_transcription": []
+    }
+  ],
+  "candidate_count": 2066,
+  "database_imported": false,
+  "active_rates_created": 0
+}

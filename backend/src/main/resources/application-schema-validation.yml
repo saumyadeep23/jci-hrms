@@ -51,5 +51,7 @@ hrms:
     enabled: false
   scheduling:
     enabled: false
+  async:
+    enabled: false
   # Only satisfies HrmsPublicUrlProperties (a profile that is not local/dev/test must name an origin); no server is started.
   public-url: http://localhost:5173

@@ -1,6 +1,7 @@
 import { ShieldAlert } from 'lucide-react'
 import { AttendanceDetailTable } from '../../components/attendance/AttendanceDetailTable'
 import { MyLatePenaltiesCard } from '../../components/attendance/MyLatePenaltiesCard'
+import { PageHeader } from '../../components/common/ui'
 
 export function AttendancePunchPage() {
   return (

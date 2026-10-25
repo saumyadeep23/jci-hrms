@@ -11,5 +11,7 @@ public interface CpfWithdrawalPurposeMasterRepository extends JpaRepository<CpfW
 
     List<CpfWithdrawalPurposeMaster> findAllByOrderByCodeAsc();
 
+    List<CpfWithdrawalPurposeMaster> findByActiveTrueOrderByCodeAsc();
+
     Optional<CpfWithdrawalPurposeMaster> findByCode(String code);
 }

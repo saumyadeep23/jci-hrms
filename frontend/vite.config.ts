@@ -20,6 +20,35 @@ const certFile = '../certs/dev-cert.pem'
 const keyFile = '../certs/dev-key.pem'
 const httpsConfig = existsSync(certFile) && existsSync(keyFile) ? { cert: readFileSync(certFile), key: readFileSync(keyFile) } : undefined
 
+// VAPT remediation (RVAPT-M4/SEC-018): injects a CSP <meta> tag into index.html for a production
+// `vite build` only (enforce: 'post' + apply: 'build' - never touches the dev server's index.html,
+// so `npm run dev`/HMR behavior is completely unchanged, per the remediation task's explicit
+// "preserve local-development behavior, keep production settings stricter" requirement). A meta
+// tag (not a response header) because this is a static SPA bundle with no server-side templating
+// of its own to attach a header from - see docs/DEPLOYMENT.md for how it's actually served.
+function cspMetaTagPlugin() {
+  return {
+    name: 'inject-csp-meta-tag',
+    enforce: 'post' as const,
+    apply: 'build' as const,
+    transformIndexHtml(html: string) {
+      const directives = [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ].join('; ')
+      return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${directives}" />`)
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   // Node-side only (this file runs in Vite's own dev-server process, not the browser) - unrelated to
@@ -38,6 +67,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      cspMetaTagPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['favicon.png', 'assets/jci-logo.png'],

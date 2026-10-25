@@ -35,6 +35,13 @@ public record EmployeeBankAccountResponse(
         String rejectionRemarks,
         Long version
 ) {
+    /** VAPT remediation (RVAPT-H2/SEC-027): returns a copy with bankAccountNumber replaced - used by EmployeeBankAccountController.list() to mask it for a viewer who isn't the account's own employee or an HR_ADMIN/HR_ADMIN_PERS reviewer. getForReview (the single-request HR verification detail) is unaffected - see its own javadoc for why that one legitimately needs the real number. */
+    public EmployeeBankAccountResponse withBankAccountNumber(String replacementAccountNumber) {
+        return new EmployeeBankAccountResponse(id, employeeId, bankName, bankBranch, replacementAccountNumber, bankIfsc,
+                accountType, primaryDisbursal, status, effectiveFrom, effectiveTo, reason, requestedById, verifiedBy, verifiedAt,
+                scrutinizedById, scrutinizedAt, scrutinyRemarks, rejectionRemarks, version);
+    }
+
     public static EmployeeBankAccountResponse from(EmployeeBankAccount account) {
         return new EmployeeBankAccountResponse(
                 account.getId(),

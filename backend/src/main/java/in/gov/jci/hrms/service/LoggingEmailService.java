@@ -25,4 +25,11 @@ public class LoggingEmailService implements EmailService {
     public void send(String toAddress, String subject, String body) {
         log.info("Email suppressed (no mail provider configured) - to={}, subject={}", toAddress, subject);
     }
+
+    @Override
+    public void sendWithAttachment(String toAddress, String subject, String body, byte[] attachmentBytes,
+                                    String attachmentFilename, String attachmentContentType) {
+        log.info("Email with attachment suppressed (no mail provider configured) - to={}, subject={}, attachment={} ({} bytes, {})",
+                toAddress, subject, attachmentFilename, attachmentBytes != null ? attachmentBytes.length : 0, attachmentContentType);
+    }
 }

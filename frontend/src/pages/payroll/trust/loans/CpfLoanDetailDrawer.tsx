@@ -10,6 +10,7 @@ import { Badge, Card, EmptyState, ErrorState, LoadingState, PrimaryButton } from
 import type {
   AuditLogResponse,
   CpfLoanApplicationResponse,
+  CpfLoanProjectedScheduleResponse,
   CpfLoanRecoveryHistoryEntryResponse,
   CpfLoanSettlementQuoteResponse,
   Page,
@@ -33,13 +34,19 @@ export function CpfLoanDetailDrawer({
   initialTab = 'overview',
   onClose,
   onSettle,
+  hideTabs = [],
 }: {
   loan: CpfLoanApplicationResponse
   initialTab?: CpfLoanDrawerTab
   onClose: () => void
   onSettle: () => void
+  /** Merged Loans & Advances dashboard's employee-facing My Loans view passes ['settlement', 'audit'] -
+   * both are admin-only concerns the employee has no permission for anyway (SettlementTab's quote fetch
+   * would otherwise 403 just by opening that tab), so they're hidden rather than left to fail visibly. */
+  hideTabs?: CpfLoanDrawerTab[]
 }) {
-  const [tab, setTab] = useState<CpfLoanDrawerTab>(initialTab)
+  const [tab, setTab] = useState<CpfLoanDrawerTab>(hideTabs.includes(initialTab) ? 'overview' : initialTab)
+  const visibleTabs = TABS.filter((t) => !hideTabs.includes(t.key))
 
   return (
     <Drawer
@@ -58,7 +65,7 @@ export function CpfLoanDetailDrawer({
       </div>
 
       <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-100 pb-3">
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.key}
             type="button"
@@ -73,7 +80,7 @@ export function CpfLoanDetailDrawer({
       </div>
 
       {tab === 'overview' && <OverviewTab loan={loan} />}
-      {tab === 'schedule' && <ScheduleTab />}
+      {tab === 'schedule' && <ScheduleTab loan={loan} />}
       {tab === 'history' && <HistoryTab loan={loan} />}
       {tab === 'settlement' && <SettlementTab loan={loan} onSettle={onSettle} />}
       {tab === 'audit' && <AuditTab loan={loan} />}
@@ -147,9 +154,50 @@ function OverviewTab({ loan }: { loan: CpfLoanApplicationResponse }) {
   )
 }
 
-function ScheduleTab() {
+/** Projected (not yet posted) remaining installments - GET .../projected-schedule, built server-side from
+ * the loan's own live state (see CpfLoanApplicationService.projectRemainingSchedule's own javadoc). Kept
+ * visually distinct from the History tab's actually-posted recovery feed. */
+function ScheduleTab({ loan }: { loan: CpfLoanApplicationResponse }) {
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ['cpf-loan-projected-schedule', loan.id],
+    queryFn: async () => (await apiClient.get<CpfLoanProjectedScheduleResponse>(`/v1/payroll/trust/loans/${loan.id}/projected-schedule`)).data,
+  })
+
+  if (isLoading) return <LoadingState label="Loading projected schedule..." />
+  if (isError) return <ErrorState message={describeApiError(error, 'Could not load the projected schedule.')} />
+  if (!data || !data.available) return <EmptyState message={data?.unavailableReason ?? 'A recovery schedule is not available for this loan.'} />
+  if (data.installments.length === 0) return <EmptyState message="No installments remain - this loan is fully recovered." />
+
   return (
-    <EmptyState message="Detailed recovery schedule is not available for this loan." />
+    <div>
+      {data.assumptionNote && (
+        <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800">{data.assumptionNote}</p>
+      )}
+      <div className="max-h-[50vh] overflow-auto rounded-md border border-slate-200">
+        <table aria-label="Projected recovery schedule" className="w-full min-w-[480px] border-collapse text-sm">
+          <thead className="sticky top-0 bg-slate-50">
+            <tr className="border-b border-slate-300 text-left text-slate-500">
+              <th className="py-2 px-3">#</th>
+              <th className="py-2 px-3">Phase</th>
+              <th className="py-2 px-3 text-right">Amount</th>
+              <th className="py-2 px-3 text-right">Balance After</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.installments.map((row) => (
+              <tr key={`${row.phase}-${row.installmentNo}`} className="border-b border-slate-100">
+                <td className="py-1.5 px-3 text-xs tabular-nums">{row.installmentNo}</td>
+                <td className="py-1.5 px-3">
+                  <Badge tone={row.phase === 'PRINCIPAL' ? 'brand' : 'neutral'}>{row.phase}</Badge>
+                </td>
+                <td className="py-1.5 px-3 text-right tabular-nums">{formatInr(row.amount)}</td>
+                <td className="py-1.5 px-3 text-right tabular-nums">{formatInr(row.balanceAfter)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   )
 }
 

@@ -42,6 +42,13 @@ public class CpfWithdrawalMasterService {
         return purposeRepository.findAllByOrderByCodeAsc().stream().map(CpfWithdrawalPurposeResponse::from).toList();
     }
 
+    /** Narrow, non-administrative employee self-service view (merged Loans & Advances dashboard's Check
+     * Eligibility & Apply tab, fixing the CPF_VIEW-vs-ALL_STAFF access-denied mismatch) - active purposes
+     * only, same shape as listPurposes() otherwise. */
+    public List<CpfWithdrawalPurposeResponse> listActivePurposes() {
+        return purposeRepository.findByActiveTrueOrderByCodeAsc().stream().map(CpfWithdrawalPurposeResponse::from).toList();
+    }
+
     public List<CpfHeadMasterResponse> listHeads() {
         return headRepository.findAllByOrderByCodeAsc().stream().map(CpfHeadMasterResponse::from).toList();
     }

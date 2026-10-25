@@ -8,10 +8,12 @@ import in.gov.jci.hrms.entity.ScopeType;
 import in.gov.jci.hrms.entity.UserRoleAssignment;
 import in.gov.jci.hrms.repository.ApplicationUserRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
+import in.gov.jci.hrms.repository.RegionalOfficeRepository;
 import in.gov.jci.hrms.repository.UserRoleAssignmentRepository;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -54,12 +56,14 @@ public class RbacSecurity {
     private final UserRoleAssignmentRepository assignmentRepository;
     private final EmployeeRepository employeeRepository;
     private final ApplicationUserRepository userRepository;
+    private final RegionalOfficeRepository regionalOfficeRepository;
 
     public RbacSecurity(UserRoleAssignmentRepository assignmentRepository, EmployeeRepository employeeRepository,
-                         ApplicationUserRepository userRepository) {
+                         ApplicationUserRepository userRepository, RegionalOfficeRepository regionalOfficeRepository) {
         this.assignmentRepository = assignmentRepository;
         this.employeeRepository = employeeRepository;
         this.userRepository = userRepository;
+        this.regionalOfficeRepository = regionalOfficeRepository;
     }
 
     /**
@@ -97,6 +101,26 @@ public class RbacSecurity {
                 && activeRoleCodes(authentication).stream().anyMatch(EMPLOYEE_RECORD_EDIT_ROLES::contains);
     }
 
+    /**
+     * VAPT remediation (RVAPT-H2/SEC-027): deliberately narrower than {@link #hasHrDirectoryRole} -
+     * PAN/bank-account-number unmasking is limited to the employee themselves or the same two
+     * roles trusted to edit another employee's core record (EMPLOYEE_RECORD_EDIT_ROLES); the
+     * other HR-directory roles (bill/estate HR makers/admins) have no legitimate need to see an
+     * unmasked PAN or bank account number just because they can search the employee directory.
+     * Unlike mayEditAnotherEmployeeRecord, this is true for self too - viewing your own PII is
+     * never masked.
+     */
+    public boolean mayViewUnmaskedEmployeePii(Authentication authentication, Long targetEmployeeId) {
+        Long callerEmployeeId = SecurityUtils.currentEmployeeId(authentication);
+        if (callerEmployeeId == null || targetEmployeeId == null) {
+            return false;
+        }
+        if (callerEmployeeId.equals(targetEmployeeId)) {
+            return true;
+        }
+        return activeRoleCodes(authentication).stream().anyMatch(EMPLOYEE_RECORD_EDIT_ROLES::contains);
+    }
+
     private Set<String> activeRoleCodes(Authentication authentication) {
         Long employeeId = SecurityUtils.currentEmployeeId(authentication);
         if (employeeId == null) return Set.of();
@@ -130,6 +154,43 @@ public class RbacSecurity {
             }
         }
         return false;
+    }
+
+    /**
+     * "Which offices can this caller see for this permission" - the one piece of scope
+     * infrastructure list/dashboard surfaces (TDS Workspace batch entry lists, Employee
+     * Declarations compliance, dashboard counts) need that {@link #hasPermissionInScope} doesn't
+     * provide (that method answers for a single target employee, not "resolve the whole visible
+     * set"). Built from the exact same per-grant switch {@link #scopeCovers} uses, so SELF and the
+     * currently-inert REGION scope contribute nothing here either - consistently, not a gap this
+     * method invents on its own.
+     */
+    public ScopedAccess resolveScopedAccess(Authentication authentication, String permissionCode) {
+        Long employeeId = SecurityUtils.currentEmployeeId(authentication);
+        if (employeeId == null) {
+            return ScopedAccess.none();
+        }
+        List<UserRoleAssignment> grants = assignmentRepository.findActiveAssignmentsGrantingPermission(employeeId, permissionCode);
+        Set<Long> officeIds = new HashSet<>();
+        for (UserRoleAssignment grant : grants) {
+            switch (grant.getScopeType()) {
+                case ALL_JCI -> {
+                    return ScopedAccess.allJci();
+                }
+                case OFFICE -> {
+                    if (grant.getScopeValue() != null) {
+                        officeIds.add(grant.getScopeValue());
+                    }
+                }
+                case HO -> regionalOfficeRepository.findByOfficeType(OfficeType.HEAD_OFFICE)
+                        .forEach(office -> officeIds.add(office.getId()));
+                case SELF, REGION -> {
+                    // Contribute nothing - SELF has no meaning for a list of employees other than
+                    // the caller, and REGION is inert everywhere else in this codebase too.
+                }
+            }
+        }
+        return ScopedAccess.offices(officeIds);
     }
 
     /**

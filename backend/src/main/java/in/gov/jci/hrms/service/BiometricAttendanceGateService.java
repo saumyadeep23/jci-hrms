@@ -11,6 +11,8 @@ import in.gov.jci.hrms.repository.RegisteredDeviceRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -38,11 +40,12 @@ public class BiometricAttendanceGateService {
     private final AttendancePolicyService policyService;
     private final PunchIngestService ingestService;
     private final PunchSubmissionService submissionService;
+    private final AttendanceAuditService auditService;
 
     public BiometricAttendanceGateService(FaceTemplateService faceTemplateService, RegisteredDeviceRepository deviceRepository,
                                            BiometricChallengeService challengeService, LivenessProvider livenessProvider, FaceMatchProvider faceMatchProvider,
                                            AttestationProvider attestationProvider, AttendancePolicyService policyService, PunchIngestService ingestService,
-                                           PunchSubmissionService submissionService) {
+                                           PunchSubmissionService submissionService, AttendanceAuditService auditService) {
         this.faceTemplateService = faceTemplateService;
         this.deviceRepository = deviceRepository;
         this.challengeService = challengeService;
@@ -52,6 +55,7 @@ public class BiometricAttendanceGateService {
         this.policyService = policyService;
         this.ingestService = ingestService;
         this.submissionService = submissionService;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -104,17 +108,70 @@ public class BiometricAttendanceGateService {
 
         // 6. live face / PAD / deepfake-risk verification
         if (policy.biometricLivenessRequired()) {
-            byte[] captureData = decodeOrEmpty(request.livenessCaptureBase64());
-            List<java.time.Instant> frameTimestamps = request.frameTimestamps() == null ? List.of() : request.frameTimestamps();
+            List<Instant> frameTimestamps = request.frameTimestamps() == null ? List.of() : request.frameTimestamps();
+            List<String> framesBase64 = request.livenessFramesBase64() == null ? List.of() : request.livenessFramesBase64();
+
+            // Temporal challenge binding: every capture frame must have been taken no earlier than
+            // the challenge's own TTL window before now, and not in the future - a burst captured
+            // outside this window cannot be the one that was live-captured for THIS challenge, even
+            // though it has no cryptographic signature of its own (the device credential only signs
+            // the nonce, see BiometricChallengeService). This is a backend-only, best-effort binding;
+            // it does not replace a future client-side signed-burst protocol.
+            Instant now = Instant.now();
+            Instant earliestAllowed = now.minusSeconds(policy.biometricChallengeTtlSeconds());
+            boolean windowViolated = frameTimestamps.stream().anyMatch(ts -> ts.isBefore(earliestAllowed) || ts.isAfter(now.plusSeconds(5)));
+
+            List<byte[]> frames = new ArrayList<>();
+            boolean burstInvalid = framesBase64.size() < BiometricCaptureLimits.MIN_LIVENESS_FRAMES
+                    || framesBase64.size() > BiometricCaptureLimits.MAX_LIVENESS_FRAMES
+                    || framesBase64.size() != frameTimestamps.size();
+            if (!burstInvalid) {
+                for (String frameBase64 : framesBase64) {
+                    byte[] decoded = BiometricCaptureLimits.decodeBoundedImage(frameBase64, BiometricCaptureLimits.MAX_FRAME_BYTES);
+                    if (decoded == null) {
+                        burstInvalid = true;
+                        break;
+                    }
+                    frames.add(decoded);
+                }
+            }
+            if (burstInvalid) {
+                auditEvent("BIOMETRIC_LIVENESS_CHECK", employeeId, device.getId(), "LIVENESS_BURST_INVALID");
+                return ingestService.rejectPreGate(employeeId, submission, "LIVENESS_BURST_INVALID", device.getId());
+            }
+            if (windowViolated) {
+                auditEvent("BIOMETRIC_LIVENESS_CHECK", employeeId, device.getId(), "LIVENESS_CAPTURE_WINDOW_INVALID");
+                return ingestService.rejectPreGate(employeeId, submission, "LIVENESS_CAPTURE_WINDOW_INVALID", device.getId());
+            }
+
             LivenessProvider.LivenessResult livenessResult = livenessProvider.assess(
-                    new LivenessProvider.LivenessAssessmentRequest(employeeId, device.getId(), request.challengeType(), captureData, frameTimestamps));
+                    new LivenessProvider.LivenessAssessmentRequest(employeeId, device.getId(), request.challengeType(), request.sessionRef(), frames, frameTimestamps));
+            auditEvent("BIOMETRIC_LIVENESS_CHECK", employeeId, device.getId(), livenessResult.passed() ? "PASSED" : livenessResult.reasonCode());
             if (!livenessResult.passed()) {
-                return ingestService.rejectPreGate(employeeId, submission, "LIVENESS_FAILED", device.getId());
+                // Distinguish "the vendor is unreachable/misconfigured" from an ordinary negative
+                // liveness verdict - both LivenessProvider implementations shipped in this codebase
+                // (UnavailableLivenessProvider, MinivisionLivenessProvider) use this exact reasonCode
+                // for the former; anything else collapses to the generic client-facing denial.
+                String code = "LIVENESS_PROVIDER_UNAVAILABLE".equals(livenessResult.reasonCode()) ? "LIVENESS_PROVIDER_UNAVAILABLE" : "LIVENESS_FAILED";
+                return ingestService.rejectPreGate(employeeId, submission, code, device.getId());
             }
         }
 
-        // 7. facial match
-        FaceTemplateService.Verification verification = faceMatchProvider.match(employeeId, request.faceProbeBase64(), policy.faceThreshold());
+        // 7. facial match - which probe field is read depends on the ACTIVE provider, never the request's own say-so.
+        FaceMatchProvider.ProbeKind probeKind = faceMatchProvider.requiredProbeKind();
+        String probe = probeKind == FaceMatchProvider.ProbeKind.RAW_IMAGE ? request.faceProbeImageBase64() : request.faceProbeBase64();
+        if (probe == null || probe.isBlank()) {
+            auditEvent("BIOMETRIC_FACE_MATCH_CHECK", employeeId, device.getId(), "FACE_PROBE_INVALID");
+            return ingestService.rejectPreGate(employeeId, submission, "FACE_PROBE_INVALID", device.getId());
+        }
+        FaceTemplateService.Verification verification;
+        try {
+            verification = faceMatchProvider.match(employeeId, probe, policy.faceThreshold());
+        } catch (FaceMatchProviderUnavailableException e) {
+            auditEvent("BIOMETRIC_FACE_MATCH_CHECK", employeeId, device.getId(), "FACE_MATCH_PROVIDER_UNAVAILABLE");
+            return ingestService.rejectPreGate(employeeId, submission, "FACE_MATCH_PROVIDER_UNAVAILABLE", device.getId());
+        }
+        auditEvent("BIOMETRIC_FACE_MATCH_CHECK", employeeId, device.getId(), verification.result().name());
         if (verification.result() != FaceTemplateService.Result.MATCHED) {
             String code = switch (verification.result()) {
                 case MISMATCH -> "FACE_MISMATCH";
@@ -129,23 +186,33 @@ public class BiometricAttendanceGateService {
         if (policy.biometricAttestationRequired()) {
             AttestationProvider.AttestationResult attestationResult = attestationProvider.verify(new AttestationProvider.AttestationRequest(
                     employeeId, device.getId(), request.attestationPlatform(), request.attestationToken(), request.sessionRef().toString()));
+            auditEvent("BIOMETRIC_ATTESTATION_CHECK", employeeId, device.getId(), attestationResult.passed() ? "PASSED" : attestationResult.reasonCode());
             if (!attestationResult.passed()) {
                 return ingestService.rejectPreGate(employeeId, submission, "ATTESTATION_FAILED", device.getId());
             }
         }
 
         // all 8 checks passed - the ONE punch pipeline takes it from here (idempotency, duplicate window, geofence/shift attribution, DailyAttendance sync).
-        return submissionService.submit(employeeId, submission, false, policy);
+        // PunchIngestService.ingest() independently re-verifies submission.faceProbe() (the EMBEDDING
+        // field) against policy.faceRequired() - harmless redundancy when the embedding provider is
+        // active (same field this gate already matched on), but when CompreFace/RAW_IMAGE mode is
+        // active there IS no embedding to hand it (faceProbeBase64 may be null), and this gate has
+        // already authoritatively matched the raw-image probe above. Force faceRequired=false on
+        // JUST this call so the general pipeline's embedding recheck cannot re-reject what this gate
+        // already accepted - the MobilePunch row's verificationResult then reads NOT_PERFORMED for a
+        // CompreFace-gated punch (the authoritative verdict lives in the BIOMETRIC_FACE_MATCH_CHECK
+        // audit event instead), a known, documented difference from the embedding-provider path.
+        AttendancePolicyService.Policy effectivePolicy = probeKind == FaceMatchProvider.ProbeKind.RAW_IMAGE
+                ? new AttendancePolicyService.Policy(false, policy.faceThreshold(), policy.deviceBindingRequired(), policy.clockSkewFlagSeconds(),
+                        policy.futureRejectSeconds(), policy.duplicateWindowSeconds(), policy.shiftMarginMinutes(), policy.identityCacheTtlHours(),
+                        policy.maxBatchSize(), policy.biometricChallengeTtlSeconds(), policy.biometricChallengeRateLimitPerMinute(),
+                        policy.biometricLivenessRequired(), policy.biometricAttestationRequired())
+                : policy;
+        return submissionService.submit(employeeId, submission, false, effectivePolicy);
     }
 
-    private static byte[] decodeOrEmpty(String base64) {
-        if (base64 == null || base64.isBlank()) {
-            return new byte[0];
-        }
-        try {
-            return Base64.getDecoder().decode(base64);
-        } catch (IllegalArgumentException e) {
-            return new byte[0];
-        }
+    /** Traceability for every vendor-seam decision - employee/device/outcome only, NEVER the capture bytes themselves. */
+    private void auditEvent(String eventType, Long employeeId, Long deviceId, String outcomeCode) {
+        auditService.record(eventType, null, employeeId, null, "REGISTERED_DEVICE", String.valueOf(deviceId), outcomeCode, null);
     }
 }

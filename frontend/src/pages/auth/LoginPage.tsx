@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import axios from 'axios'
 import { KeyRound, Loader2, ShieldAlert } from 'lucide-react'
 import { BrandMark } from '../../components/common/BrandMark'
 import { useAuth } from '../../auth/AuthContext'
+import { SESSION_EXPIRED_REASON_KEY } from '../../auth/useSessionTimeout'
 import { apiClient } from '../../api/client'
 import type { CurrentUser } from '../../types/auth'
 
@@ -27,6 +28,21 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [showDevSignIn, setShowDevSignIn] = useState(false)
   const [pastedToken, setPastedToken] = useState('')
+  const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null)
+
+  // Set by useSessionTimeout right before an inactivity-triggered logout, in every tab that
+  // gets logged out (the one that detected it, and any others synced via BroadcastChannel/
+  // localStorage) - each tab's own LoginPage mount picks it up and clears it once shown.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(SESSION_EXPIRED_REASON_KEY) === 'inactivity') {
+        setSessionExpiredMessage('Your session expired due to inactivity. Please sign in again.')
+        localStorage.removeItem(SESSION_EXPIRED_REASON_KEY)
+      }
+    } catch {
+      // Storage denied (e.g. private-mode quota) - just skip the message.
+    }
+  }, [])
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />
@@ -37,17 +53,31 @@ export function LoginPage() {
     setSubmitting(true)
     setError(null)
     try {
-      const response = await apiClient.post<CurrentUser>('/auth/login', { email, password })
+      const location = await requestLocation()
+      const response = await apiClient.post<CurrentUser>('/auth/login', { email, password, ...location })
       setMe(response.data)
     } catch (err) {
       if (axios.isAxiosError<{ message?: string }>(err) && err.response?.status === 401) {
         setError(err.response.data?.message ?? 'Invalid email or password.')
+      } else if (axios.isAxiosError<{ message?: string }>(err) && err.response?.status === 409) {
+        // Concurrent-session rejection (ConcurrentSessionException) - the backend's message is
+        // already the exact, non-sensitive text to show ("You already have an active session...").
+        setError(err.response.data?.message ?? 'You already have an active session on another device.')
       } else {
         setError('Sign-in failed. Please try again.')
       }
     } finally {
       setSubmitting(false)
     }
+  }
+
+  function requestLocation(): Promise<{ latitude?: number; longitude?: number; locationAccuracyMeters?: number }> {
+    if (!navigator.geolocation) return Promise.resolve({})
+    return new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+      (position) => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude, locationAccuracyMeters: position.coords.accuracy }),
+      () => resolve({}),
+      { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 },
+    ))
   }
 
   function handleDevSignIn(e: React.FormEvent) {
@@ -68,6 +98,13 @@ export function LoginPage() {
             <p className="mt-2 text-sm font-medium text-slate-600">HRMS Employee Portal</p>
           </div>
         </div>
+
+        {sessionExpiredMessage && (
+          <div role="status" className="mb-4 flex items-start gap-2 rounded-md bg-amber-50 p-3 text-xs text-amber-800">
+            <ShieldAlert size={16} className="mt-0.5 shrink-0" />
+            <span>{sessionExpiredMessage}</span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

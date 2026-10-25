@@ -154,7 +154,7 @@ public class JciEccsLoanService {
      * stored the numeric personnel code in employee_id, so preserve that compatibility while making
      * membership validation authoritative for every loan submission.
      */
-    private java.util.Optional<JciEccsMember> findMembership(Employee employee) {
+    public java.util.Optional<JciEccsMember> findMembership(Employee employee) {
         java.util.Optional<JciEccsMember> byHrmsId = memberRepository.findByEmployeeId(employee.getId());
         if (byHrmsId.isPresent()) {
             return byHrmsId;
@@ -171,6 +171,21 @@ public class JciEccsLoanService {
     public List<JciEccsLoanResponse> list(JciEccsLoanStatus status) {
         List<JciEccsLoan> loans = status != null ? loanRepository.findByStatusOrderByCreatedAtDesc(status) : loanRepository.findAllByOrderByCreatedAtDesc();
         return loans.stream().map(JciEccsLoanResponse::from).toList();
+    }
+
+    /** Self-service "My Loans" list (merged Loans & Advances dashboard) - every loan (any status) the
+     * employee's own JCIECCS membership has ever held, same ordering as the admin list. Returns empty
+     * (never throws) for an employee with no JCIECCS membership at all, since "no loans" is a normal,
+     * expected state for an ESS caller, not an error. */
+    public List<JciEccsLoanResponse> listByEmployee(Long employeeId) {
+        Employee employee = employeeRepository.findById(employeeId).orElse(null);
+        if (employee == null) {
+            return List.of();
+        }
+        return findMembership(employee)
+                .map(member -> loanRepository.findByMember_IdOrderByCreatedAtDesc(member.getId()).stream()
+                        .map(JciEccsLoanResponse::from).toList())
+                .orElseGet(List::of);
     }
 
     public List<JciEccsLoanScheduleResponse> getSchedule(Long loanId) {

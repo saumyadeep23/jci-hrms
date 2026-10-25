@@ -1,7 +1,9 @@
 package in.gov.jci.hrms.exception;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -65,6 +67,20 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleInvalidCredentials(InvalidCredentialsException ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ErrorResponse.of(HttpStatus.UNAUTHORIZED.value(), "Unauthorized", ex.getMessage()));
+    }
+
+    /** Credentials were valid; the account just already has an active session elsewhere - see ConcurrentSessionException javadoc for why this message is deliberately specific. */
+    @ExceptionHandler(ConcurrentSessionException.class)
+    public ResponseEntity<ErrorResponse> handleConcurrentSession(ConcurrentSessionException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
+    }
+
+    /** VAPT remediation (RVAPT-H1/SEC-015): AuthRateLimiter's rejection - deliberately generic, same spirit as handleInvalidCredentials. */
+    @ExceptionHandler(TooManyAttemptsException.class)
+    public ResponseEntity<ErrorResponse> handleTooManyAttempts(TooManyAttemptsException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(ErrorResponse.of(HttpStatus.TOO_MANY_REQUESTS.value(), "Too Many Requests", ex.getMessage()));
     }
 
     @ExceptionHandler(BusinessRuleViolationException.class)
@@ -140,6 +156,20 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
     }
 
+    /** More specific than BusinessRuleViolationException (its supertype) - a payroll batch has a live calculation attempt; retry once it resolves. */
+    @ExceptionHandler(CalculationInProgressException.class)
+    public ResponseEntity<ErrorResponse> handleCalculationInProgress(CalculationInProgressException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
+    }
+
+    /** More specific than BusinessRuleViolationException (its supertype) - the month is locked by a governed Salary TDS Review entry; corrections go through that workflow instead. */
+    @ExceptionHandler(GovernedTdsEntryLockedException.class)
+    public ResponseEntity<ErrorResponse> handleGovernedTdsEntryLocked(GovernedTdsEntryLockedException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
+    }
+
     /** More specific than BusinessRuleViolationException (its supertype) - same pattern as handlePredecessorPayrollUnfinalized. Covers both this app's own explicit expectedVersion check (CpfTransactionDisputeService) and a raw Hibernate optimistic-lock failure, should one ever surface here instead. */
     @ExceptionHandler({ConcurrencyConflictException.class, org.springframework.orm.ObjectOptimisticLockingFailureException.class})
     public ResponseEntity<ErrorResponse> handleConcurrencyConflict(RuntimeException ex) {
@@ -180,4 +210,43 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ErrorResponse.of(HttpStatus.BAD_REQUEST.value(), "Bad Request", message, details));
     }
+
+    /**
+     * VAPT remediation (RVAPT-M6/SEC-017 catch-all safety): without this explicit, more-specific
+     * handler, adding the Exception.class catch-all below would intercept every @PreAuthorize
+     * denial and every explicitly-thrown AccessDeniedException (e.g.
+     * EmployeeBankAccountService.requireDifferentFromScrutinizer, CpfLoanApplicationService's
+     * maker/checker checks) before it ever reaches Spring Security's own ExceptionTranslationFilter
+     * - turning a correct 403 into a misleading 500. This keeps the status code and general shape
+     * (403, no internal detail) that callers already depend on.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ErrorResponse.of(HttpStatus.FORBIDDEN.value(), "Forbidden", "Access is denied."));
+    }
+
+    /** SEC-009: a concurrent loser on a DB unique-constraint check (e.g. PayrollBatchService's check-then-insert) previously fell through to a raw 500 instead of the same 409 the sequential path returns - same body shape as handleConcurrencyConflict since both mean "someone else's write already won". */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", "This record conflicts with an existing one. Please refresh and try again."));
+    }
+
+    /*
+     * VAPT remediation (RVAPT-M6/SEC-017) decision record: a blanket @ExceptionHandler(Exception.class)
+     * catch-all was tried here and then deliberately removed after `mvn verify` showed it broke
+     * dozens of unrelated controllers (e.g. AttendanceHistoryControllerTest.myHistory_missingQueryParams_returns400,
+     * PayScaleControllerTest's 405-on-removed-endpoint tests). Root cause: ExceptionHandlerExceptionResolver
+     * resolves @ExceptionHandler methods per-advice-bean before Spring's own DefaultHandlerExceptionResolver
+     * ever runs - so a same-class Exception.class match intercepts standard Spring MVC exceptions
+     * (MissingServletRequestParameterException -> 400, HttpRequestMethodNotSupportedException -> 405,
+     * HttpMessageNotReadableException -> 400, etc.) that otherwise get correct framework-default handling,
+     * turning them all into 500s. Doing this safely would mean extending ResponseEntityExceptionHandler and
+     * re-deriving every one of its overridable methods (a much larger, separately-reviewable change), not a
+     * single generic handler. Spring Boot's own default (non-leaking: see SEC-017 in
+     * docs/security/VAPT_READINESS_REGISTER.md) error response remains what any truly-unanticipated exception
+     * gets - unchanged from before this remediation pass. AccessDeniedException/DataIntegrityViolationException
+     * above are untouched by this decision: each matches a specific, narrow type with no shadowing risk.
+     */
 }

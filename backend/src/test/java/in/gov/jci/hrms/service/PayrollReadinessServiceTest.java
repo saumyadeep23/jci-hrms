@@ -37,6 +37,7 @@ import in.gov.jci.hrms.repository.EmployeeSuspensionNecRepository;
 import in.gov.jci.hrms.repository.EmployeeSuspensionRecordRepository;
 import in.gov.jci.hrms.repository.EmployeeVehicleAllotmentRepository;
 import in.gov.jci.hrms.repository.JciEccsCollectionBatchRepository;
+import in.gov.jci.hrms.repository.JciEccsMemberRepository;
 import in.gov.jci.hrms.repository.PayrollBatchRepository;
 import in.gov.jci.hrms.repository.PayrollHraRateRepository;
 import in.gov.jci.hrms.repository.PayrollMovementInputRepository;
@@ -93,6 +94,7 @@ class PayrollReadinessServiceTest {
     @Mock private CpfLoanApplicationRepository cpfLoanApplicationRepository;
     @Mock private CpfLoanRecoveryPolicyRepository cpfLoanRecoveryPolicyRepository;
     @Mock private JciEccsCollectionBatchRepository jciEccsCollectionBatchRepository;
+    @Mock private JciEccsMemberRepository jciEccsMemberRepository;
     @Mock private PayrollBatchRepository payrollBatchRepository;
     @Mock private EmployeeDeputationRecordRepository deputationRecordRepository;
     @Mock private EmployeeSuspensionRecordRepository suspensionRecordRepository;
@@ -114,7 +116,7 @@ class PayrollReadinessServiceTest {
                 regularPayFixationRepository, daRateHistoryRepository, payrollHraRateRepository, transportAllowanceRateRepository,
                 procurementAllowanceRateRepository, ptaxSlabRepository, stateMasterRepository, payrollStatutoryParameterRepository,
                 npsDeclarationRepository, quarterAllotmentRepository, vehicleAllotmentRepository, cpfLoanApplicationRepository,
-                cpfLoanRecoveryPolicyRepository, jciEccsCollectionBatchRepository, payrollBatchRepository, deputationRecordRepository,
+                cpfLoanRecoveryPolicyRepository, jciEccsCollectionBatchRepository, jciEccsMemberRepository, payrollBatchRepository, deputationRecordRepository,
                 suspensionRecordRepository, suspensionNecRepository, arrearBillLineRepository, payrollMovementInputRepository);
 
         Department department = new Department("ENG", "Engineering");
@@ -147,6 +149,7 @@ class PayrollReadinessServiceTest {
         when(vehicleAllotmentRepository.findByStatus(any())).thenReturn(List.of());
         when(cpfLoanApplicationRepository.findByStatusInOrderByCreatedAtDesc(any())).thenReturn(List.of());
         when(jciEccsCollectionBatchRepository.findByPayrollRunId(anyString())).thenReturn(Optional.empty());
+        when(jciEccsMemberRepository.findByMembershipStatus(any())).thenReturn(List.of());
         when(payrollBatchRepository.findBySalMonthAndSalYear(CYCLE_MONTH, CYCLE_YEAR)).thenReturn(Optional.empty());
         when(deputationRecordRepository.findAllActiveDeputations(any())).thenReturn(List.of());
         when(suspensionRecordRepository.findByStatus(any())).thenReturn(List.of());

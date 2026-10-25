@@ -41,8 +41,23 @@
   keys (datasource credentials, JWT config, SERVER_SSL_ENABLED). Never commit the real file - it holds
   the database password.
 
+.PARAMETER ServiceAccount
+  VAPT remediation (VAPT_READINESS_REPORT.md RVAPT-H3): the dedicated least-privileged local or domain
+  account the service should run as (e.g. '.\svc_hrms_backend'), instead of NSSM's own default of
+  LocalSystem. Without this, NSSM installs the service as LocalSystem and this script prints a loud
+  warning rather than silently accepting that default - a process that parses untrusted HTTP input and
+  uses PDF/XLSX libraries should not run with full local-machine privileges. See
+  SERVICE_ACCOUNT_PERMISSIONS.md in this same directory for exactly what that account needs (and nothing
+  more) before you create it.
+
+.PARAMETER ServiceAccountPassword
+  Required alongside -ServiceAccount (NSSM's ObjectName setting needs both). Pass this as a SecureString
+  via a prompt or a secrets manager in your own calling script - never hardcode it or pass it as a plain
+  command-line literal that ends up in shell history.
+
 .EXAMPLE
-  .\install-hrms-backend-service.ps1 -NssmExe 'C:\nssm\nssm.exe' -EnvFile 'C:\hrms\hrms-backend.env'
+  .\install-hrms-backend-service.ps1 -NssmExe 'C:\nssm\nssm.exe' -EnvFile 'C:\hrms\hrms-backend.env' `
+      -ServiceAccount '.\svc_hrms_backend' -ServiceAccountPassword (Read-Host -AsSecureString 'Service account password')
 #>
 [CmdletBinding()]
 param(
@@ -51,13 +66,17 @@ param(
     [Parameter(Mandatory = $true)][string]$NssmExe,
     [Parameter(Mandatory = $true)][string]$EnvFile,
     [string]$ServiceName = 'JciHrmsBackend',
-    [string]$SpringProfile = 'default'
+    [string]$SpringProfile = 'default',
+    [string]$ServiceAccount,
+    [System.Security.SecureString]$ServiceAccountPassword
 )
 
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path $NssmExe)) { throw "NSSM not found at '$NssmExe' - download it from https://nssm.cc/download first." }
 if (-not (Test-Path $EnvFile)) { throw "Env file not found at '$EnvFile' - copy hrms-backend.env.example and fill in real values first." }
+if ($ServiceAccount -and -not $ServiceAccountPassword) { throw "-ServiceAccountPassword is required when -ServiceAccount is supplied." }
+if ($ServiceAccountPassword -and -not $ServiceAccount) { throw "-ServiceAccount is required when -ServiceAccountPassword is supplied." }
 
 $backendDir = Join-Path $RepoRoot 'backend'
 $pomPath = Join-Path $backendDir 'pom.xml'
@@ -84,6 +103,29 @@ Write-Host "  EnvFile: $EnvFile"
 & $NssmExe set $ServiceName AppParameters "-jar `"$jarPath`" --spring.profiles.active=$SpringProfile"
 & $NssmExe set $ServiceName AppDirectory $backendDir
 & $NssmExe set $ServiceName AppEnvironmentExtra "@$EnvFile"
+
+# VAPT remediation (RVAPT-H3): run as the supplied least-privileged account instead of accepting NSSM's
+# own default of LocalSystem. See SERVICE_ACCOUNT_PERMISSIONS.md for exactly what this account needs
+# (read on backendDir/jarPath, write on $logDir below, outbound 5432/587/443, inbound on the configured
+# port) and nothing more - do not grant it local Administrator or any broader group membership.
+if ($ServiceAccount) {
+    $plainPassword = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto(
+        [System.Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($ServiceAccountPassword))
+    try {
+        & $NssmExe set $ServiceName ObjectName $ServiceAccount $plainPassword
+    } finally {
+        # Clear the decrypted copy from memory as soon as NSSM has consumed it - it is never written to
+        # disk or logged by this script either way.
+        $plainPassword = $null
+    }
+    Write-Host "Service will run as '$ServiceAccount' - see SERVICE_ACCOUNT_PERMISSIONS.md for the permissions it needs granted separately."
+} else {
+    Write-Warning ("No -ServiceAccount supplied - '$ServiceName' will run as LocalSystem (NSSM's own default), " +
+        "which has full local-machine privileges. This is not recommended once this host is anything more " +
+        "than a disposable local sandbox - re-run with -ServiceAccount/-ServiceAccountPassword, or set it " +
+        "after the fact with: nssm set $ServiceName ObjectName <account> <password>. See " +
+        "SERVICE_ACCOUNT_PERMISSIONS.md for how to provision that account first.")
+}
 
 # Crash recovery (Phase 20.B of the closure task): restart on any non-zero-or-unexpected exit, with a
 # short back-off so a persistently-crashing process (e.g. DB genuinely down) doesn't spin the CPU, but

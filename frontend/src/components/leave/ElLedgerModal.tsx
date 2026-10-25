@@ -31,6 +31,21 @@ type Row =
   | { kind: 'hold'; date: string; application: LeaveEncashmentResponse }
 
 /**
+ * A certified reconciliation may adopt a same-day baseline take-on as its
+ * opening evidence. Older data could contain both the baseline credit and a
+ * technical migration-opening credit for that identical amount. The former
+ * is the actual statutory opening; the latter remains in the audit data but
+ * must not be counted again in this running balance.
+ */
+export function isSupersededMigrationOpening(entry: LeaveLedgerEntryResponse, entries: LeaveLedgerEntryResponse[]): boolean {
+  return entry.source === 'MIGRATION_OPENING_BALANCE' && entries.some((candidate) =>
+    candidate.source === 'BASELINE_TAKEON'
+    && candidate.entryDate === entry.entryDate
+    && candidate.deltaDays === entry.deltaDays,
+  )
+}
+
+/**
  * Read-only EL sub-ledger audit trail for one employee - opened from the
  * In-Service EL Encashment admin review queue's "View Ledger" action so a
  * Gate 1 (HR) or Gate 2 (Finance) reviewer can see the transactions behind a
@@ -94,8 +109,12 @@ export function ElLedgerModal({ employeeId, employeeLabel, onClose, self = false
   const availableBeforeHold = mainElCredit == null || separateElCredit == null ? null : mainElCredit + separateElCredit
   const availableAfterHold = availableBeforeHold == null ? null : Math.max(0, availableBeforeHold - reservedDays)
 
+  const ledgerEntries = ledgerQuery.data ?? []
+  const supersededMigrationOpeningCount = ledgerEntries.filter((entry) => isSupersededMigrationOpening(entry, ledgerEntries)).length
+  const displayedLedgerEntries = ledgerEntries.filter((entry) => !isSupersededMigrationOpening(entry, ledgerEntries))
+
   const rows: Row[] = [
-    ...(ledgerQuery.data ?? []).map((entry): Row => ({ kind: 'ledger', date: entry.entryDate, entry })),
+    ...displayedLedgerEntries.map((entry): Row => ({ kind: 'ledger', date: entry.entryDate, entry })),
     ...underProcess.map((application): Row => ({ kind: 'hold', date: application.applicationDate, application })),
   ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
 
@@ -156,6 +175,11 @@ export function ElLedgerModal({ employeeId, employeeLabel, onClose, self = false
             <p className="mb-4 text-[11px] text-slate-400">
               Main EL Credit {mainElCredit?.toFixed(2) ?? '—'} + Separate EL Credit {separateElCredit?.toFixed(2) ?? '—'} - Under
               Process {reservedDays.toFixed(2)} = Available after hold {availableAfterHold?.toFixed(2) ?? '—'}
+            </p>
+          )}
+          {supersededMigrationOpeningCount > 0 && (
+            <p className="mb-3 rounded bg-slate-50 p-2 text-xs text-slate-600">
+              A legacy migration opening duplicates the certified baseline opening. It remains in the audit history but is excluded from this running balance.
             </p>
           )}
 

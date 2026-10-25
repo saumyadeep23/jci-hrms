@@ -102,7 +102,15 @@ export function DateField({
     const formatted = autoFormat(raw)
     setText(formatted)
     const iso = displayToIso(formatted)
-    if (iso) onChange(iso)
+    if (!iso) return
+    // Calendar buttons already honour min/max. Apply the same guard to typed
+    // and pasted dates so a constrained report cannot silently retain a
+    // future value that the calendar itself would not allow.
+    if ((min && iso < min) || (max && iso > max)) {
+      setText(value ? formatDate(value) : '')
+      return
+    }
+    onChange(iso)
   }
 
   function openCalendar() {

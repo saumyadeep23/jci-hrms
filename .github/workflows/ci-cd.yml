@@ -21,6 +21,11 @@ env:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    # VAPT remediation (RVAPT-M2): explicit least-privilege, same spirit as build-push-deploy's own
+    # permissions block below - this job only needs to read the repo to check it out and run the
+    # build, never anything else, regardless of whatever the org/repo's own GITHUB_TOKEN default is.
+    permissions:
+      contents: read
     env:
       # Belt-and-suspenders alongside the surefire <argLine> in pom.xml: keeps
       # test runs UTC-stable even if a runner's default TZ isn't UTC.

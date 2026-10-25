@@ -38,6 +38,7 @@ import in.gov.jci.hrms.repository.EmployeeSuspensionNecRepository;
 import in.gov.jci.hrms.repository.EmployeeSuspensionRecordRepository;
 import in.gov.jci.hrms.repository.EmployeeVehicleAllotmentRepository;
 import in.gov.jci.hrms.repository.JciEccsCollectionBatchRepository;
+import in.gov.jci.hrms.repository.JciEccsMemberRepository;
 import in.gov.jci.hrms.repository.PayrollBatchRepository;
 import in.gov.jci.hrms.entity.PayrollMovementInput;
 import in.gov.jci.hrms.repository.PayrollHraRateRepository;
@@ -105,6 +106,7 @@ public class PayrollReadinessService {
     private final CpfLoanApplicationRepository cpfLoanApplicationRepository;
     private final CpfLoanRecoveryPolicyRepository cpfLoanRecoveryPolicyRepository;
     private final JciEccsCollectionBatchRepository jciEccsCollectionBatchRepository;
+    private final JciEccsMemberRepository jciEccsMemberRepository;
     private final PayrollBatchRepository payrollBatchRepository;
     private final EmployeeDeputationRecordRepository deputationRecordRepository;
     private final EmployeeSuspensionRecordRepository suspensionRecordRepository;
@@ -133,6 +135,7 @@ public class PayrollReadinessService {
                                     CpfLoanApplicationRepository cpfLoanApplicationRepository,
                                     CpfLoanRecoveryPolicyRepository cpfLoanRecoveryPolicyRepository,
                                     JciEccsCollectionBatchRepository jciEccsCollectionBatchRepository,
+                                    JciEccsMemberRepository jciEccsMemberRepository,
                                     PayrollBatchRepository payrollBatchRepository,
                                     EmployeeDeputationRecordRepository deputationRecordRepository,
                                     EmployeeSuspensionRecordRepository suspensionRecordRepository,
@@ -156,6 +159,7 @@ public class PayrollReadinessService {
         this.cpfLoanApplicationRepository = cpfLoanApplicationRepository;
         this.cpfLoanRecoveryPolicyRepository = cpfLoanRecoveryPolicyRepository;
         this.jciEccsCollectionBatchRepository = jciEccsCollectionBatchRepository;
+        this.jciEccsMemberRepository = jciEccsMemberRepository;
         this.payrollBatchRepository = payrollBatchRepository;
         this.deputationRecordRepository = deputationRecordRepository;
         this.suspensionRecordRepository = suspensionRecordRepository;
@@ -182,9 +186,8 @@ public class PayrollReadinessService {
         assessPtaxSlabMaster(items, fixationByEmployeeId);
         assessStatutoryParameters(items);
         assessNpsPranPrerequisites(items, activeEmployees, cycleYear, cycleMonth);
-        PayrollBatch existingBatch = payrollBatchRepository.findBySalMonthAndSalYear(cycleMonth, cycleYear).orElse(null);
         assessCpfLoanRecoveryReadiness(items, cycleYear, cycleMonth);
-        assessJciEccsRecoveryReadiness(items, existingBatch);
+        assessJciEccsRecoveryReadiness(items, cycleYear, cycleMonth);
         assessAccommodationVehicleRecovery(items);
         assessTransferCases(items, cycleYear, cycleMonth);
         assessDeputationCases(items, periodEnd);
@@ -471,26 +474,31 @@ public class PayrollReadinessService {
         }
     }
 
-    private void assessJciEccsRecoveryReadiness(List<ReadinessItem> items, PayrollBatch existingBatch) {
-        String drillDown = "/jcieccs/payroll-recovery/demands";
-        if (existingBatch == null) {
+    private void assessJciEccsRecoveryReadiness(List<ReadinessItem> items, int cycleYear, int cycleMonth) {
+        String drillDown = "/jcieccs/payroll-recovery/demands?year=" + cycleYear + "&month=" + cycleMonth;
+        boolean hasActiveMembers = !jciEccsMemberRepository
+                .findByMembershipStatus(in.gov.jci.hrms.entity.JciEccsMembershipStatus.ACTIVE).isEmpty();
+        if (!hasActiveMembers) {
             items.add(new ReadinessItem("JCIECCS_RECOVERY_READINESS", CATEGORY_RECOVERY, ReadinessStatus.NOT_APPLICABLE,
-                    "JCIECCS recovery snapshot",
-                    "No payroll batch has been created for this cycle yet - the JCIECCS snapshot can only be requested once a batch exists.",
+                    "JCIECCS monthly demand",
+                    "There are no active JCIECCS members with payroll recoveries for this salary month.",
                     null, null, drillDown));
             return;
         }
-        boolean snapshotRequested = jciEccsCollectionBatchRepository.findByPayrollRunId(existingBatch.getId().toString()).isPresent();
-        if (snapshotRequested) {
+        boolean demandSubmitted = jciEccsCollectionBatchRepository
+                .findBySalaryYearAndSalaryMonthAndBatchStatus(cycleYear, cycleMonth,
+                        in.gov.jci.hrms.entity.JciEccsCollectionBatchStatus.LOCKED)
+                .isPresent();
+        if (demandSubmitted) {
             items.add(new ReadinessItem("JCIECCS_RECOVERY_READINESS", CATEGORY_RECOVERY, ReadinessStatus.READY,
-                    "JCIECCS recovery snapshot requested",
-                    "A JCIECCS collection snapshot has been requested and locked for this batch; thrift/term-loan/emergency-loan recoveries will post.",
+                    "JCIECCS monthly demand submitted",
+                    "A member-wise JCIECCS demand is locked for this salary month; thrift and loan recoveries (Heads 47, 52-55) will post from it.",
                     null, null, drillDown));
         } else {
-            items.add(new ReadinessItem("JCIECCS_RECOVERY_READINESS", CATEGORY_RECOVERY, ReadinessStatus.WARNING,
-                    "JCIECCS recovery snapshot not yet requested",
-                    "This batch exists but no JCIECCS collection snapshot has been requested for it. Every JCIECCS thrift/loan recovery "
-                            + "(Heads 47/52-55) will silently post as zero for this batch until the snapshot is requested and locked.",
+            items.add(new ReadinessItem("JCIECCS_RECOVERY_READINESS", CATEGORY_RECOVERY, ReadinessStatus.BLOCKER,
+                    "JCIECCS monthly demand pending",
+                    "JCIECCS must review and submit the member-wise demand for this salary month before payroll calculation. "
+                            + "Heads 47, 52-55 cannot be incorporated until the demand is locked.",
                     null, null, drillDown));
         }
     }

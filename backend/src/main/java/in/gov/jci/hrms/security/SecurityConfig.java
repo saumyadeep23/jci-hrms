@@ -10,11 +10,15 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoders;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -41,19 +45,34 @@ public class SecurityConfig {
     private final List<String> corsAllowedOrigins;
     private final Environment environment;
     private final CookieBearerTokenResolver bearerTokenResolver;
+    private final TokenValidAfterValidator tokenValidAfterValidator;
+    private final AuthSessionValidator authSessionValidator;
 
     public SecurityConfig(@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:}") String issuerUri,
                            @Value("${security.jwt.local-dev-secret}") String localDevSecret,
                            @Value("${security.auth.mode:local-dev}") String authMode,
                            @Value("#{'${hrms.cors.allowed-origins}'.split(',')}") List<String> corsAllowedOrigins,
                            Environment environment,
-                           CookieBearerTokenResolver bearerTokenResolver) {
+                           CookieBearerTokenResolver bearerTokenResolver,
+                           TokenValidAfterValidator tokenValidAfterValidator,
+                           AuthSessionValidator authSessionValidator) {
         this.issuerUri = issuerUri;
         this.localDevSecret = localDevSecret;
         this.authMode = authMode;
         this.corsAllowedOrigins = corsAllowedOrigins.stream().map(String::trim).filter(value -> !value.isEmpty()).toList();
         this.environment = environment;
         this.bearerTokenResolver = bearerTokenResolver;
+        this.tokenValidAfterValidator = tokenValidAfterValidator;
+        this.authSessionValidator = authSessionValidator;
+        // VAPT remediation (RVAPT-M5/SEC-023): corsConfigurationSource() below always sets
+        // allowCredentials(true), which browsers refuse to honor alongside a wildcard origin anyway -
+        // but fail fast at startup rather than relying on that browser-side refusal as the only
+        // backstop against a future misconfigured HRMS_CORS_ALLOWED_ORIGINS in a real deployment.
+        if (this.corsAllowedOrigins.contains("*")) {
+            throw new IllegalStateException(
+                    "hrms.cors.allowed-origins must not be '*' - this app always sets allowCredentials(true), "
+                            + "and a wildcard origin combined with credentialed CORS is a cross-origin credential-theft risk.");
+        }
     }
 
     @Bean
@@ -62,7 +81,27 @@ public class SecurityConfig {
                 // Customizer.withDefaults() has Spring Security look up the sole
                 // CorsConfigurationSource bean in the context (below) itself.
                 .cors(Customizer.withDefaults())
+                // CSRF stays disabled: the auth cookie is SameSite=Strict (AuthCookies) and this API is
+                // never called cross-site by design (every legitimate caller goes through the same-origin
+                // proxy/reverse-proxy - see AuthCookies javadoc) - a double-submit CSRF token would add
+                // frontend complexity for a gap SameSite=Strict already closes. See
+                // VAPT_REMEDIATION_SUMMARY.md for the explicit decision record (RVAPT-M10/SEC-018).
                 .csrf(csrf -> csrf.disable())
+                // VAPT remediation (RVAPT-M4/SEC-018): this backend only ever serves JSON, but still sets
+                // these so that any HTML the servlet container itself might render (a raw error page, for
+                // instance) can't be scripted/framed. default-src 'none' is deliberately the strictest
+                // starting point for an API-only origin - widen it only if this app ever starts serving
+                // HTML itself.
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
+                        .referrerPolicy(referrer -> referrer.policy(
+                                org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                        // This backend never itself renders a page that would use any of these features
+                        // (the frontend SPA - where the mobile punch flow's own camera/geolocation use
+                        // actually happens - is served from its own separate origin, governed by its own
+                        // headers, not this one) - so every feature is denied outright here.
+                        .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy",
+                                "geolocation=(), camera=(), microphone=(), payment=(), usb=()")))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // CorsFilter (registered by .cors() above) already intercepts and
@@ -144,10 +183,21 @@ public class SecurityConfig {
         boolean productionLike = AuthenticationModeGuard.isProductionLike(environment.getActiveProfiles());
         AuthenticationModeGuard.validate(mode, productionLike, issuerUri, localDevSecret);
 
+        // VAPT remediation (RVAPT-H4) + single-active-session policy (V248): every decoder path
+        // gets the same combined validator - the framework's own default (exp/nbf) plus
+        // tokenValidAfterValidator (logout invalidation) plus authSessionValidator (per-session
+        // revocation) - applying uniformly regardless of auth mode.
+        OAuth2TokenValidator<Jwt> validator = new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefault(), tokenValidAfterValidator, authSessionValidator);
+
         if (mode == JwtAuthMode.OIDC) {
-            return JwtDecoders.fromIssuerLocation(issuerUri);
+            NimbusJwtDecoder decoder = (NimbusJwtDecoder) JwtDecoders.fromIssuerLocation(issuerUri);
+            decoder.setJwtValidator(validator);
+            return decoder;
         }
         SecretKeySpec key = new SecretKeySpec(localDevSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        return NimbusJwtDecoder.withSecretKey(key).build();
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).build();
+        decoder.setJwtValidator(validator);
+        return decoder;
     }
 }

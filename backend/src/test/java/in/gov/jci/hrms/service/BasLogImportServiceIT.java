@@ -3,12 +3,15 @@ package in.gov.jci.hrms.service;
 import in.gov.jci.hrms.dto.BasImportAcceptedResult;
 import in.gov.jci.hrms.dto.BasManualPunchRequest;
 import in.gov.jci.hrms.dto.BasPendingResolutionRequest;
+import in.gov.jci.hrms.dto.BasRowCorrectionRequest;
+import in.gov.jci.hrms.dto.BasRowDispositionRequest;
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.Gender;
 import in.gov.jci.hrms.entity.LeaveApplication;
 import in.gov.jci.hrms.entity.LeaveApplicationStatus;
 import in.gov.jci.hrms.entity.LeaveWorkflowStage;
 import in.gov.jci.hrms.entity.PunchType;
+import in.gov.jci.hrms.entity.ReviewStatus;
 import in.gov.jci.hrms.entity.TourRequest;
 import in.gov.jci.hrms.entity.TourRequestStatus;
 import in.gov.jci.hrms.exception.AttendancePeriodBlockedException;
@@ -35,12 +38,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * BAS Log Import end to end on a disposable PostgreSQL: blank-punch employee-dates stage as PENDING_CLASSIFICATION
- * (never a fake punch/absence), unknown/malformed/duplicate rows are skipped with a row-level reason without
- * aborting the rest of the file, a weekly-off/holiday blank day needs no classification, every resolution path
- * (manual punch, official duty, CL/EL/COMMUTED/RH leave, confirmed absence) requires its OWN authoritative record
- * and never fabricates one, a resolved/already-resolved row cannot be resolved twice, and a pending classification
- * blocks payroll attendance period finalisation until resolved.
+ * BAS Import Review &amp; Reconciliation end to end on a disposable PostgreSQL: upload only ever stages rows
+ * (bas_staged_rows) - never mobile_punches/bas_import_rows/daily_attendance - until a batch is submitted,
+ * approved, and applied. A re-import is just an ordinary upload that the review stage flags as CONFLICT
+ * (replacement candidate); apply supersedes only the exact matching active evidence, atomically, and rollback
+ * restores it by inserting a fresh clone rather than ever un-rejecting the original row. Unknown/malformed/
+ * duplicate rows are classified with a reason without aborting the rest of the file. Blank-punch days require
+ * an explicit disposition (manual correction / pending classification / excluded) before a batch can even be
+ * submitted - nothing is ever silently applied. Every pending-classification resolution path still requires
+ * its OWN authoritative record and never fabricates one, and a pending classification still blocks payroll
+ * attendance period finalisation until resolved.
  */
 @SpringBootTest
 class BasLogImportServiceIT extends LeavePolicyFixture {
@@ -115,11 +122,31 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
             if (!"RUNNING".equals(b.get("status"))) return b;
             try { Thread.sleep(100); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
         }
-        throw new AssertionError("BAS import batch " + batchId + " did not finish in time");
+        throw new AssertionError("BAS import batch " + batchId + " did not finish staging in time");
     }
 
     private List<Map<String, Object>> rowsOf(Long batchId, String status) {
         return basImport.rows(batchId, status, null, null, null, null);
+    }
+
+    private List<Map<String, Object>> stagedRowsOf(Long batchId, String status) {
+        return basImport.review(batchId, status, null, null, null, null, null, null);
+    }
+
+    private Long stagedRowId(Long batchId, Employee e, LocalDate date) {
+        return jdbc.queryForObject("SELECT id FROM bas_staged_rows WHERE batch_id = ? AND employee_id = ? AND attendance_date = ? AND validation_status = 'INCOMPLETE'",
+                Long.class, batchId, e.getId(), date);
+    }
+
+    private void sendToPendingClassification(Long batchId, Employee e, LocalDate date) {
+        basImport.setDisposition(stagedRowId(batchId, e, date), new BasRowDispositionRequest("PENDING_CLASSIFICATION", null), approver.getId());
+    }
+
+    /** Submits (with the acknowledgement flag the frontend checkbox also sets), self-approves, and applies - the full HR_ADMIN happy path. */
+    private void submitApproveApply(Long batchId) {
+        basImport.submit(batchId, true, approver.getId());
+        basImport.approve(batchId, approver.getId());
+        basImport.apply(batchId, approver.getId());
     }
 
     private Long pendingRowId(Employee e, LocalDate date) {
@@ -144,40 +171,58 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         });
     }
 
-    // ---- 1. blank punches stage as pending; unknown/malformed/duplicate rows are skipped with a reason, not abort ---------------------------
+    // ---- 1. upload only ever stages; blank punches need a disposition; unknown/malformed/duplicate rows are classified with a reason ----------
 
-    @Test void blankPunchStagesAsPending_unknownMalformedDuplicateRowsSkippedWithReason_batchStillCompletes() {
+    @Test void uploadOnlyStages_neverTouchesLiveEvidence_thenApplyProducesExactlyTheSamePostApplyLedgerAsBefore() {
         Employee e1 = regular("BI1", Gender.MALE);
         byte[] wb = workbook(new String[][] {
-                { e1.getEmployeeCode(), iso(DAY_1), null, null },               // blank punch -> PENDING_CLASSIFICATION (1 raw)
-                { "NO-SUCH-PAYCODE", iso(DAY_1), "09:30", null },               // unknown employee, IN only -> SKIPPED (1 raw)
-                { e1.getEmployeeCode(), "not-a-date", "09:30", null },          // malformed -> SKIPPED, not an abort (1 raw, caught at parse time)
-                { e1.getEmployeeCode(), iso(DAY_2), "09:30", "18:10" },         // IN+OUT -> 2 raws, both imported
-                { e1.getEmployeeCode(), iso(DAY_2), "09:30", "18:10" },         // exact duplicate row -> 2 raws, both SKIPPED (duplicate punch evidence)
+                { e1.getEmployeeCode(), iso(DAY_1), null, null },               // blank punch -> INCOMPLETE (needs a disposition)
+                { "NO-SUCH-PAYCODE", iso(DAY_1), "09:30", null },               // unknown employee, IN only -> UNMATCHED
+                { e1.getEmployeeCode(), "not-a-date", "09:30", null },          // malformed -> UNMATCHED, not an abort (caught at parse time)
+                { e1.getEmployeeCode(), iso(DAY_2), "09:30", "18:10" },         // IN+OUT -> VALID candidate
+                { e1.getEmployeeCode(), iso(DAY_2), "09:30", "18:10" },         // exact duplicate row -> DUPLICATE, ignored
         });
         BasImportAcceptedResult accepted = basImport.acceptUpload(file("bas1.xlsx", wb), approver.getId());
-        assertThat(accepted.rowsRead()).isEqualTo(7); // 1 + 1 + 1(malformed) + 2 + 2
+        assertThat(accepted.rowsRead()).isEqualTo(7); // 1 + 1 + 1(malformed) + 2 + 2 raw punches read
         Map<String, Object> batch = awaitBatch(accepted.batchId());
         assertThat(batch.get("status")).isEqualTo("COMPLETED");
-        assertThat(((Number) batch.get("processed_rows")).intValue()).isEqualTo(((Number) batch.get("total_rows")).intValue()); // every source row accounted for
-        assertThat(((Number) batch.get("pending_dates")).intValue()).isEqualTo(1);
-        assertThat(((Number) batch.get("punches_imported")).intValue()).isEqualTo(2); // DAY_2's one real IN+OUT pair
-        assertThat(((Number) batch.get("skipped_rows")).intValue()).isEqualTo(4);     // 1 unknown + 1 malformed + 2 duplicate
+        assertThat(batch.get("workflow_status")).isEqualTo("VALIDATED");
 
-        List<Map<String, Object>> pendingRows = rowsOf(accepted.batchId(), "PENDING_CLASSIFICATION");
-        assertThat(pendingRows).hasSize(1);
-        assertThat(pendingRows.get(0).get("employee_code")).isEqualTo(e1.getEmployeeCode());
-
-        List<Map<String, Object>> skipped = rowsOf(accepted.batchId(), "SKIPPED");
-        assertThat(skipped).hasSize(4);
-        assertThat(skipped).anyMatch(r -> String.valueOf(r.get("detail")).contains("not an active HRMS employee"));
-        assertThat(skipped).anyMatch(r -> String.valueOf(r.get("detail")).startsWith("Malformed row"));
-        assertThat(skipped).filteredOn(r -> String.valueOf(r.get("detail")).contains("Duplicate punch evidence")).hasSize(2);
-
-        // no fake punch, no fake absence for the blank-punch date
+        // nothing is live yet - the entire point of the review gate
         assertThat(punches.findByEmployeeIdAndAttendanceDate(e1.getId(), DAY_1)).isEmpty();
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(e1.getId(), DAY_2)).isEmpty();
         assertThat(dailyAttendance.findByEmployeeIdAndAttendanceDate(e1.getId(), DAY_1)).isEmpty();
-        // DAY_2 was evaluated from the imported punches
+        assertThat(dailyAttendance.findByEmployeeIdAndAttendanceDate(e1.getId(), DAY_2)).isEmpty();
+
+        List<Map<String, Object>> staged = stagedRowsOf(accepted.batchId(), null);
+        assertThat(staged).filteredOn(r -> "INCOMPLETE".equals(r.get("validation_status"))).hasSize(1);
+        assertThat(staged).filteredOn(r -> "UNMATCHED".equals(r.get("validation_status")))
+                .hasSize(2)
+                .anyMatch(r -> String.valueOf(r.get("detail")).contains("not an active HRMS employee"))
+                .anyMatch(r -> String.valueOf(r.get("detail")).startsWith("Malformed row"));
+        assertThat(staged).filteredOn(r -> "VALID".equals(r.get("validation_status"))).hasSize(1);
+        assertThat(staged).filteredOn(r -> "DUPLICATE".equals(r.get("validation_status"))).hasSize(2); // the extra IN + extra OUT
+
+        // submit is blocked until the blank day gets an explicit disposition - never silently applied or defaulted
+        assertThatThrownBy(() -> basImport.submit(accepted.batchId(), true, approver.getId()))
+                .isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("BAS_INCOMPLETE_ROWS_UNDECIDED");
+        sendToPendingClassification(accepted.batchId(), e1, DAY_1);
+        assertThatThrownBy(() -> basImport.submit(accepted.batchId(), false, approver.getId()))
+                .as("acknowledged=false is rejected server-side even with every row decided")
+                .isInstanceOf(BusinessRuleViolationException.class);
+        submitApproveApply(accepted.batchId());
+
+        Map<String, Object> applied = jdbc.queryForMap("SELECT * FROM bas_import_batches WHERE id = ?", accepted.batchId());
+        assertThat(applied.get("workflow_status")).isEqualTo("APPLIED");
+        assertThat(((Number) applied.get("pending_dates")).intValue()).isEqualTo(1);
+        assertThat(((Number) applied.get("punches_imported")).intValue()).isEqualTo(2); // DAY_2's one real IN+OUT pair
+        assertThat(((Number) applied.get("skipped_rows")).intValue()).isEqualTo(4);     // 1 unknown + 1 malformed + 2 duplicate
+
+        assertThat(rowsOf(accepted.batchId(), "PENDING_CLASSIFICATION")).hasSize(1);
+        assertThat(rowsOf(accepted.batchId(), "SKIPPED"))
+                .hasSize(4)
+                .filteredOn(r -> String.valueOf(r.get("detail")).contains("Duplicate")).hasSize(2);
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(e1.getId(), DAY_1)).isEmpty(); // still no fake punch
         assertThat(dailyAttendance.findByEmployeeIdAndAttendanceDate(e1.getId(), DAY_2)).isPresent();
     }
 
@@ -189,49 +234,63 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         Map<String, Object> batch = awaitBatch(accepted.batchId());
         assertThat(batch.get("status")).isEqualTo("COMPLETED");
         assertThat(accepted.rowsRead()).isEqualTo(3); // blank day is one row; IN and OUT are separate raw punches
-        assertThat(((Number) batch.get("pending_dates")).intValue()).isEqualTo(1);
-        assertThat(((Number) batch.get("punches_imported")).intValue()).isEqualTo(2);
         assertThat(punches.findByEmployeeIdAndAttendanceDate(employee.getId(), DAY_1)).isEmpty();
+        assertThat(stagedRowsOf(accepted.batchId(), "INCOMPLETE")).hasSize(1);
+
+        sendToPendingClassification(accepted.batchId(), employee, DAY_1);
+        submitApproveApply(accepted.batchId());
+        Map<String, Object> applied = jdbc.queryForMap("SELECT * FROM bas_import_batches WHERE id = ?", accepted.batchId());
+        assertThat(((Number) applied.get("pending_dates")).intValue()).isEqualTo(1);
+        assertThat(((Number) applied.get("punches_imported")).intValue()).isEqualTo(2);
         assertThat(rowsOf(accepted.batchId(), "PENDING_CLASSIFICATION")).hasSize(1);
         assertThat(dailyAttendance.findByEmployeeIdAndAttendanceDate(employee.getId(), DAY_2)).isPresent();
     }
 
-    @Test void duplicatePendingClassification_andReUploadOfAlreadyClassifiedDay_areBothRejectedWithAReason() {
+    // ---- 2. the apply-time duplicate-classification guard is atomic: a second batch's apply fails closed, not a silent skip ----------------
+
+    @Test void applyTimeGuard_rejectsASecondBatchThatWouldDuplicateAnAlreadyAppliedPendingClassification_atomically() {
         Employee e2 = regular("BI2", Gender.FEMALE);
         Long firstBatch = basImport.acceptUpload(file("bas-a.xlsx", workbook(new String[][] { { e2.getEmployeeCode(), iso(DAY_1), null, null } })), approver.getId()).batchId();
         awaitBatch(firstBatch);
-        Long secondBatch = basImport.acceptUpload(file("bas-b.xlsx", workbook(new String[][] { { e2.getEmployeeCode(), iso(DAY_1), null, null } })), approver.getId()).batchId();
-        Map<String, Object> second = awaitBatch(secondBatch);
-        assertThat(((Number) second.get("pending_dates")).intValue()).isZero();
-        assertThat(((Number) second.get("skipped_rows")).intValue()).isEqualTo(1);
-        assertThat(rowsOf(secondBatch, "SKIPPED").get(0).get("detail")).asString().contains("already has a pending BAS classification");
+        sendToPendingClassification(firstBatch, e2, DAY_1);
+        submitApproveApply(firstBatch);
+        assertThat(rowsOf(firstBatch, "PENDING_CLASSIFICATION")).hasSize(1);
 
-        // resolve the original pending row, then re-upload the same employee-date again with real punches: it must not disturb the resolved day
-        basImport.resolvePending(pendingRowId(e2, DAY_1), new BasPendingResolutionRequest("CONFIRMED_ABSENT", null, null, "confirmed by roll call"), approver.getId());
-        Long thirdBatch = basImport.acceptUpload(file("bas-c.xlsx", workbook(new String[][] { { e2.getEmployeeCode(), iso(DAY_1), "09:30", "18:00" } })), approver.getId()).batchId();
-        Map<String, Object> third = awaitBatch(thirdBatch);
-        assertThat(((Number) third.get("punches_imported")).intValue()).isZero();
-        assertThat(((Number) third.get("skipped_rows")).intValue()).isEqualTo(2); // IN raw + OUT raw, both skipped together
-        assertThat(rowsOf(thirdBatch, "SKIPPED")).allMatch(r -> String.valueOf(r.get("detail")).contains("already has attendance evidence"));
+        // a second, independent batch staging the SAME still-unresolved blank day is allowed to stage (review happens per batch,
+        // not against another batch's not-yet-reviewed content) - but applying it collides with the real unique constraint and
+        // the whole apply fails atomically, leaving the batch FAILED rather than silently dropping the row.
+        Long secondBatch = basImport.acceptUpload(file("bas-b.xlsx", workbook(new String[][] { { e2.getEmployeeCode(), iso(DAY_1), null, null } })), approver.getId()).batchId();
+        awaitBatch(secondBatch);
+        sendToPendingClassification(secondBatch, e2, DAY_1);
+        basImport.submit(secondBatch, true, approver.getId());
+        basImport.approve(secondBatch, approver.getId());
+        assertThatThrownBy(() -> basImport.apply(secondBatch, approver.getId())).isInstanceOf(RuntimeException.class);
+        assertThat(jdbc.queryForObject("SELECT workflow_status FROM bas_import_batches WHERE id = ?", String.class, secondBatch)).isEqualTo("FAILED");
+        // the first batch's pending classification is completely undisturbed
+        assertThat(rowsOf(firstBatch, "PENDING_CLASSIFICATION")).hasSize(1);
     }
 
-    // ---- 2. weekly off needs no BAS classification unless there is contradictory evidence -----------------------------------------------
+    // ---- 3. weekly off needs no BAS classification unless there is contradictory evidence -----------------------------------------------
 
     @Test void weeklyOffBlankDay_needsNoClassification() {
         Employee e3 = regular("BI3", Gender.MALE);
         Long batchId = basImport.acceptUpload(file("bas-wo.xlsx", workbook(new String[][] { { e3.getEmployeeCode(), iso(SATURDAY), null, null } })), approver.getId()).batchId();
-        Map<String, Object> batch = awaitBatch(batchId);
-        assertThat(((Number) batch.get("pending_dates")).intValue()).isZero();
-        assertThat(((Number) batch.get("skipped_rows")).intValue()).isEqualTo(1);
-        assertThat(rowsOf(batchId, "SKIPPED").get(0).get("detail")).asString().contains("Weekly off");
+        awaitBatch(batchId);
+        assertThat(stagedRowsOf(batchId, "SKIPPED_NON_WORKING")).hasSize(1);
+        assertThat(stagedRowsOf(batchId, "SKIPPED_NON_WORKING").get(0).get("detail")).asString().contains("Weekly off");
+
+        submitApproveApply(batchId); // nothing INCOMPLETE here, so no disposition is required
+        assertThat(rowsOf(batchId, "SKIPPED")).hasSize(1);
     }
 
-    // ---- 3. every resolution path requires its OWN authoritative record; none is fabricated -----------------------------------------------
+    // ---- 4. every resolution path requires its OWN authoritative record; none is fabricated -----------------------------------------------
 
     @Test void manualPunchResolution_createsBasManualEvidence_andResolvesTheRow() {
         Employee e4 = regular("BI4", Gender.FEMALE);
         Long batchId = basImport.acceptUpload(file("bas-m.xlsx", workbook(new String[][] { { e4.getEmployeeCode(), iso(DAY_1), null, null } })), approver.getId()).batchId();
         awaitBatch(batchId);
+        sendToPendingClassification(batchId, e4, DAY_1);
+        submitApproveApply(batchId);
         Long rowId = pendingRowId(e4, DAY_1);
 
         assertThatThrownBy(() -> basImport.resolvePending(rowId, new BasPendingResolutionRequest("MANUAL_PUNCH", LocalDateTime.of(DAY_1, java.time.LocalTime.of(9, 30)), null, null), approver.getId()))
@@ -254,6 +313,8 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         Employee e5 = regular("BI5", Gender.MALE);
         Long batchId = basImport.acceptUpload(file("bas-od.xlsx", workbook(new String[][] { { e5.getEmployeeCode(), iso(DAY_1), null, null } })), approver.getId()).batchId();
         awaitBatch(batchId);
+        sendToPendingClassification(batchId, e5, DAY_1);
+        submitApproveApply(batchId);
         Long rowId = pendingRowId(e5, DAY_1);
 
         assertThatThrownBy(() -> basImport.resolvePending(rowId, new BasPendingResolutionRequest("OFFICIAL_DUTY", null, null, null), approver.getId()))
@@ -272,6 +333,8 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
             Employee e = regular("BIL" + code, Gender.FEMALE);
             Long batchId = basImport.acceptUpload(file("bas-" + code + ".xlsx", workbook(new String[][] { { e.getEmployeeCode(), iso(DAY_3), null, null } })), approver.getId()).batchId();
             awaitBatch(batchId);
+            sendToPendingClassification(batchId, e, DAY_3);
+            submitApproveApply(batchId);
             Long rowId = pendingRowId(e, DAY_3);
 
             assertThatThrownBy(() -> basImport.resolvePending(rowId, new BasPendingResolutionRequest(code, null, null, null), approver.getId()))
@@ -289,6 +352,8 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         Employee e6 = regular("BI6", Gender.MALE);
         Long batchId = basImport.acceptUpload(file("bas-ca.xlsx", workbook(new String[][] { { e6.getEmployeeCode(), iso(DAY_1), null, null } })), approver.getId()).batchId();
         awaitBatch(batchId);
+        sendToPendingClassification(batchId, e6, DAY_1);
+        submitApproveApply(batchId);
         Long rowId = pendingRowId(e6, DAY_1);
 
         assertThatThrownBy(() -> basImport.resolvePending(rowId, new BasPendingResolutionRequest("CONFIRMED_ABSENT", null, null, "  "), approver.getId()))
@@ -300,7 +365,7 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         assertThat(dailyAttendance.findByEmployeeIdAndAttendanceDate(e6.getId(), DAY_1).get().getDetailStatus().name()).isEqualTo("ABSENT");
     }
 
-    // ---- 4. a pending classification blocks payroll attendance period finalisation until resolved ----------------------------------------
+    // ---- 5. a pending classification blocks payroll attendance period finalisation until resolved ----------------------------------------
 
     @Test void pendingClassificationBlocksPayrollFinalisation_resolvingItUnblocks() {
         PayrollAttendancePeriod p = PayrollAttendancePeriod.of(2011, 4); // a far-past period unique to this test
@@ -310,6 +375,9 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
 
         Long batchId = basImport.acceptUpload(file("bas-period.xlsx", workbook(new String[][] { { e7.getEmployeeCode(), iso(weekday), null, null } })), approver.getId()).batchId();
         awaitBatch(batchId);
+        final LocalDate day = weekday;
+        sendToPendingClassification(batchId, e7, day);
+        submitApproveApply(batchId);
 
         AttendancePeriodService.Assessment blocked = periods.prepare(p.cycleYear(), p.cycleMonth(), approver.getId());
         assertThat(blocked.ready()).isFalse();
@@ -317,17 +385,18 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         assertThatThrownBy(() -> periods.finalise(p.cycleYear(), p.cycleMonth(), approver.getId(), "test"))
                 .isInstanceOf(AttendancePeriodBlockedException.class);
 
-        basImport.resolvePending(pendingRowId(e7, weekday), new BasPendingResolutionRequest("CONFIRMED_ABSENT", null, null, "confirmed absent for finalisation test"), approver.getId());
+        basImport.resolvePending(pendingRowId(e7, day), new BasPendingResolutionRequest("CONFIRMED_ABSENT", null, null, "confirmed absent for finalisation test"), approver.getId());
         AttendancePeriodService.Assessment ready = periods.prepare(p.cycleYear(), p.cycleMonth(), approver.getId());
         assertThat(ready.exceptions()).noneMatch(ex -> "BAS_PENDING_CLASSIFICATION".equals(ex.code()));
     }
 
-    // ---- 5. standalone manual punch (not tied to any pending row) still protects existing evidence --------------------------------------
+    // ---- 6. standalone manual punch (not tied to any pending row) still protects existing APPLIED evidence --------------------------------
 
     @Test void standaloneManualPunch_rejectsWhenNonBasEvidenceAlreadyExists_butAllowsASecondBasManualPunchTheSameDay() {
         Employee e8 = regular("BI8", Gender.MALE);
         Long batchId = basImport.acceptUpload(file("bas-std.xlsx", workbook(new String[][] { { e8.getEmployeeCode(), iso(DAY_1), "09:30", "18:00" } })), approver.getId()).batchId();
         awaitBatch(batchId);
+        submitApproveApply(batchId); // VALID candidate, nothing to disposition - becomes live evidence
         assertThatThrownBy(() -> basImport.addManualPunch(
                 new BasManualPunchRequest(e8.getEmployeeCode(), LocalDateTime.of(DAY_1, java.time.LocalTime.of(9, 5)), PunchType.IN, "conflicting re-entry"), approver.getId()))
                 .isInstanceOf(BusinessRuleViolationException.class);
@@ -336,5 +405,79 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         basImport.addManualPunch(new BasManualPunchRequest(e9.getEmployeeCode(), LocalDateTime.of(DAY_1, java.time.LocalTime.of(9, 0)), PunchType.IN, "first entry"), approver.getId());
         basImport.addManualPunch(new BasManualPunchRequest(e9.getEmployeeCode(), LocalDateTime.of(DAY_1, java.time.LocalTime.of(18, 0)), PunchType.OUT, "second entry"), approver.getId());
         assertThat(punches.findByEmployeeIdAndAttendanceDate(e9.getId(), DAY_1)).hasSize(2);
+    }
+
+    // ---- 7. the core defect fix: a re-import never touches live evidence until applied; apply supersedes exactly; rollback restores ---------
+
+    @Test void reimport_flagsConflictWithoutTouchingLiveEvidence_applySupersedesExactlyTheMatchingDay_rollbackRestoresIt() {
+        Employee e10 = regular("BI10", Gender.MALE);
+        // first upload: the employee's only active evidence for DAY_1 and DAY_2
+        Long firstBatch = basImport.acceptUpload(file("bas-first.xlsx", workbook(new String[][] {
+                { e10.getEmployeeCode(), iso(DAY_1), "09:30", "18:00" },
+                { e10.getEmployeeCode(), iso(DAY_2), "09:30", "18:00" },
+        })), approver.getId()).batchId();
+        awaitBatch(firstBatch);
+        submitApproveApply(firstBatch);
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_1)).hasSize(2);
+        Long originalInPunchId = punches.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_1).stream()
+                .filter(p -> p.getPunchType() == PunchType.IN).findFirst().orElseThrow().getId();
+
+        // a corrected BAS re-export for DAY_1 only, with a different IN time - this is the exact scenario that used to go Absent
+        Long reimportBatch = basImport.acceptUpload(file("bas-reimport.xlsx", workbook(new String[][] {
+                { e10.getEmployeeCode(), iso(DAY_1), "08:45", "18:00" },
+        })), approver.getId()).batchId();
+        awaitBatch(reimportBatch);
+        assertThat(jdbc.queryForObject("SELECT workflow_status FROM bas_import_batches WHERE id = ?", String.class, reimportBatch)).isEqualTo("VALIDATED");
+        assertThat(stagedRowsOf(reimportBatch, "CONFLICT")).hasSize(1);
+        basImport.revalidate(reimportBatch); // what the review screen does on open - escalates to UNDER_REVIEW once it sees the conflict
+        assertThat(jdbc.queryForObject("SELECT workflow_status FROM bas_import_batches WHERE id = ?", String.class, reimportBatch)).isEqualTo("UNDER_REVIEW");
+
+        // the defect this feature fixes: DAY_1's original evidence is still fully active and attendance is NOT Absent while the re-import sits in review
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_1).stream().filter(p -> p.getReviewStatus() != ReviewStatus.REJECTED)).hasSize(2);
+        assertThat(dailyAttendance.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_1).get().getDetailStatus().name()).isNotEqualTo("ABSENT");
+        // DAY_2 (untouched by this batch) is completely unaffected
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_2).stream().filter(p -> p.getReviewStatus() != ReviewStatus.REJECTED)).hasSize(2);
+
+        submitApproveApply(reimportBatch);
+
+        // apply superseded ONLY DAY_1's exact prior evidence - DAY_2 untouched, the original punch row preserved (REJECTED, not deleted)
+        List<in.gov.jci.hrms.entity.MobilePunch> day1Active = punches.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_1).stream().filter(p -> p.getReviewStatus() != ReviewStatus.REJECTED).toList();
+        assertThat(day1Active).hasSize(2);
+        assertThat(day1Active).anyMatch(p -> p.getPunchType() == PunchType.IN && p.getPunchTime().equals(java.time.LocalDateTime.of(DAY_1, java.time.LocalTime.of(8, 45)).atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant()));
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_2).stream().filter(p -> p.getReviewStatus() != ReviewStatus.REJECTED)).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT review_status FROM mobile_punches WHERE id = ?", String.class, originalInPunchId)).isEqualTo("REJECTED");
+        assertThat(jdbc.queryForObject("SELECT rejection_code FROM mobile_punches WHERE id = ?", String.class, originalInPunchId)).isEqualTo("BAS_REIMPORT_SUPERSEDED");
+
+        // rollback restores DAY_1's original evidence by inserting a fresh clone, rejects the newly-applied rows, and recomputes - DAY_2 untouched throughout
+        basImport.rollback(reimportBatch, "wrong file applied", "ROLLBACK BAS APPLY", approver.getId());
+        assertThat(jdbc.queryForObject("SELECT workflow_status FROM bas_import_batches WHERE id = ?", String.class, reimportBatch)).isEqualTo("ROLLED_BACK");
+        List<in.gov.jci.hrms.entity.MobilePunch> restored = punches.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_1).stream().filter(p -> p.getReviewStatus() != ReviewStatus.REJECTED).toList();
+        assertThat(restored).hasSize(2);
+        assertThat(restored).anyMatch(p -> p.getPunchType() == PunchType.IN && p.getPunchTime().equals(java.time.LocalDateTime.of(DAY_1, java.time.LocalTime.of(9, 30)).atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant()));
+        assertThat(jdbc.queryForObject("SELECT review_status FROM mobile_punches WHERE id = ?", String.class, originalInPunchId)).as("the original row is never un-rejected").isEqualTo("REJECTED");
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(e10.getId(), DAY_2).stream().filter(p -> p.getReviewStatus() != ReviewStatus.REJECTED)).hasSize(2);
+
+        // rollback is a one-way, terminal action - cannot be rolled back again, and a bad confirmation phrase is rejected
+        assertThatThrownBy(() -> basImport.rollback(reimportBatch, "again", "ROLLBACK BAS APPLY", approver.getId())).isInstanceOf(BusinessRuleViolationException.class);
+    }
+
+    @Test void manualCorrectionOnAnIncompleteRow_isAppliedAsTheMissingPunch_neverDefaultedSilently() {
+        Employee e11 = regular("BI11", Gender.FEMALE);
+        Long batchId = basImport.acceptUpload(file("bas-correction.xlsx", workbook(new String[][] { { e11.getEmployeeCode(), iso(DAY_1), "09:30", null } })), approver.getId()).batchId();
+        awaitBatch(batchId);
+        Long rowId = stagedRowId(batchId, e11, DAY_1);
+        assertThatThrownBy(() -> basImport.submit(batchId, true, approver.getId())).isInstanceOf(BusinessRuleViolationException.class);
+
+        assertThatThrownBy(() -> basImport.addCorrection(rowId, new BasRowCorrectionRequest("ADD_MISSING_OUT", LocalDateTime.of(DAY_1, java.time.LocalTime.of(18, 0)), " "), approver.getId()))
+                .as("reason is mandatory").isInstanceOf(BusinessRuleViolationException.class);
+        assertThatThrownBy(() -> basImport.addCorrection(rowId, new BasRowCorrectionRequest("ADD_MISSING_OUT", LocalDateTime.of(DAY_1.plusDays(1), java.time.LocalTime.of(18, 0)), "Wrong day"), approver.getId()))
+                .as("a correction cannot move a BAS row to another employee-date").isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("BAS attendance date");
+        basImport.addCorrection(rowId, new BasRowCorrectionRequest("ADD_MISSING_OUT", LocalDateTime.of(DAY_1, java.time.LocalTime.of(18, 0)), "HR witnessed, device missed the OUT scan"), approver.getId());
+        submitApproveApply(batchId);
+
+        List<in.gov.jci.hrms.entity.MobilePunch> live = punches.findByEmployeeIdAndAttendanceDate(e11.getId(), DAY_1);
+        assertThat(live).hasSize(2);
+        assertThat(live).extracting("punchType").containsExactlyInAnyOrder(PunchType.IN, PunchType.OUT);
+        assertThat(count("select count(*) from bas_row_corrections where staged_row_id = ?", rowId)).isEqualTo(1);
     }
 }

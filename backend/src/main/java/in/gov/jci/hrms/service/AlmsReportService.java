@@ -72,7 +72,7 @@ public class AlmsReportService {
     // 0. HR Attendance History (the all-employee counterpart to ESS history)
     // -------------------------------------------------------------------
     public Page<AttendanceHistoryReportRow> generateAttendanceHistory(LocalDate startDate, LocalDate endDate, Long officeId, String search, Pageable pageable) {
-        if (endDate.isBefore(startDate)) throw new BusinessRuleViolationException("endDate must not be before startDate");
+        requireCompletedAttendancePeriod(startDate, endDate, "endDate");
         String searchPattern = search == null || search.isBlank() ? null : "%" + search.trim().toLowerCase() + "%";
         String employeeFilter = " FROM employees e WHERE e.deleted_at IS NULL AND e.data_classification = 'GENUINE' "
                 + "AND (CAST(? AS BIGINT) IS NULL OR e.ro_id = ? OR e.dpc_id = ?) "
@@ -108,9 +108,7 @@ public class AlmsReportService {
     // 1. Statutory Muster Roll (Form II)
     // -------------------------------------------------------------------
     public Page<MusterRollRow> generateMusterRoll(LocalDate startDate, LocalDate endDate, Long officeId, String cadre, Pageable pageable) {
-        if (endDate.isBefore(startDate)) {
-            throw new BusinessRuleViolationException("endDate must not be before startDate");
-        }
+        requireCompletedAttendancePeriod(startDate, endDate, "endDate");
         String cadreFilter = (cadre == null || cadre.isBlank() || "ALL".equalsIgnoreCase(cadre)) ? null : cadre.toUpperCase();
 
         long total = jdbcTemplate.queryForObject(
@@ -252,9 +250,7 @@ public class AlmsReportService {
     // 2. 25th Payroll Cutoff Disbursal Feed
     // -------------------------------------------------------------------
     public List<PayrollCutoffFeedRow> generatePayrollFeed(LocalDate periodStart, LocalDate periodEnd, Long officeId) {
-        if (periodEnd.isBefore(periodStart)) {
-            throw new BusinessRuleViolationException("periodEnd must not be before periodStart");
-        }
+        requireCompletedAttendancePeriod(periodStart, periodEnd, "periodEnd");
         int totalCycleDays = (int) ChronoUnit.DAYS.between(periodStart, periodEnd) + 1;
         boolean locked = Boolean.TRUE.equals(jdbcTemplate.queryForObject(
                 "SELECT EXISTS(SELECT 1 FROM attendance_payroll_cutoff WHERE period_start = ? AND period_end = ? AND is_frozen = true)",
@@ -423,6 +419,7 @@ public class AlmsReportService {
     // 5. In-Service Encashment Register
     // -------------------------------------------------------------------
     public List<EncashmentRegisterRow> generateEncashmentRegister(LocalDate fromDate, LocalDate toDate) {
+        requireCompletedAttendancePeriod(fromDate, toDate, "toDate");
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT lea.id, e.employee_code, e.first_name, e.last_name, e.date_of_joining, lea.encashment_type, "
                         + "lea.el_days_claimed, hr.employee_code AS hr_approved_by, lea.hr_approved_at, "
@@ -467,6 +464,17 @@ public class AlmsReportService {
     // -------------------------------------------------------------------
     // helpers
     // -------------------------------------------------------------------
+    /** ALMS attendance-period reports must never project an uncompleted future day. */
+    private void requireCompletedAttendancePeriod(LocalDate startDate, LocalDate endDate, String endParameter) {
+        if (endDate.isBefore(startDate)) {
+            throw new BusinessRuleViolationException(endParameter + " must not be before the start date");
+        }
+        LocalDate today = LocalDate.now(IST);
+        if (startDate.isAfter(today) || endDate.isAfter(today)) {
+            throw new BusinessRuleViolationException("ALMS attendance reports are available only through " + today + ".");
+        }
+    }
+
     private Map<Long, Long> countByEmployee(String sql, Object... args) {
         Map<Long, Long> result = new LinkedHashMap<>();
         jdbcTemplate.query(sql, (rs, i) -> {

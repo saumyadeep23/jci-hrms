@@ -61,13 +61,15 @@ public class JciEccsPayrollBatchController {
     public JciEccsCollectionBatchResponse confirmDebit(@PathVariable String payrollRunId,
                                                          @Valid @RequestBody JciEccsDebitConfirmationRequest request, Authentication authentication) {
         Long performedByEmployeeId = SecurityUtils.currentEmployeeId(authentication);
-        return deadlockRetryTemplate.execute(() -> debitConfirmationService.confirmDebit(payrollRunId, request, performedByEmployeeId));
+        PayrollBatch payrollBatch = resolvePayrollBatch(payrollRunId);
+        String demandKey = snapshotService.resolveDemandKey(payrollBatch);
+        return deadlockRetryTemplate.execute(() -> debitConfirmationService.confirmDebit(demandKey, request, performedByEmployeeId));
     }
 
     @GetMapping("/reconciliation")
     @PreAuthorize("hasAnyRole('COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN') or @rbac.hasPermission(authentication, 'JCIECCS_VIEW')")
     public JciEccsCollectionBatchResponse reconciliation(@PathVariable String payrollRunId) {
-        return snapshotService.getByPayrollRunId(payrollRunId);
+        return snapshotService.getByPayrollRunId(snapshotService.resolveDemandKey(resolvePayrollBatch(payrollRunId)));
     }
 
     private PayrollBatch resolvePayrollBatch(String payrollRunId) {

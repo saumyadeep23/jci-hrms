@@ -1,13 +1,20 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { Plus } from 'lucide-react'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { useToast } from '../../components/common/ToastProvider'
 import { describeApiError } from '../../lib/apiError'
-import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, PrimaryButton } from '../../components/common/ui'
+import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, PrimaryButton, SecondaryButton } from '../../components/common/ui'
 import type { Page, PayrollBatchResponse, PayrollBatchType } from '../../types/api'
+
+const MIN_RERUN_REASON_LENGTH = 10
+
+function isConflict(error: unknown): boolean {
+  return isAxiosError(error) && error.response?.status === 409
+}
 
 const STEPS = ['Inputs received', 'Readiness validation', 'Bill preparation', 'HR Bill review/finalisation', 'Financial approval', 'Disbursement']
 
@@ -28,8 +35,12 @@ function currentStepIndex(status: PayrollBatchResponse['status']): number {
  * Disbursement authority and is shown here only as a read-only stage in the stepper, never a
  * button. Finance continues to use the existing Payroll Batches page for financial approval and
  * disbursement.
+ *
+ * `showHeader` defaults to true for the standalone route; the Payroll Workspace's embedded Batch
+ * Initiation tab passes `showHeader={false}` so its own PageHeader isn't duplicated inside the
+ * workspace's already-titled tab.
  */
-export function ClaimsBillPayrollBatchPage() {
+export function ClaimsBillPayrollBatchPage({ showHeader = true }: { showHeader?: boolean } = {}) {
   const queryClient = useQueryClient()
   const { show } = useToast()
   const { employeeId } = useAuth()
@@ -54,11 +65,26 @@ export function ClaimsBillPayrollBatchPage() {
     onError: (error) => show({ tone: 'error', message: describeApiError(error, 'Could not create the batch (one may already exist for this cycle).') }),
   })
 
+  const [rerunTarget, setRerunTarget] = useState<number | null>(null)
+  const [rerunReason, setRerunReason] = useState('')
+
   const calculateMutation = useMutation({
-    mutationFn: async (id: number) => (await apiClient.post(`/v1/payroll/batches/${id}/calculate`)).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Batch calculated.' }); invalidate() },
-    onError: (error) => show({ tone: 'error', message: describeApiError(error, 'Could not calculate the batch.') }),
+    mutationFn: async ({ id, confirmRerun, reason }: { id: number; confirmRerun?: boolean; reason?: string }) =>
+      (await apiClient.post(`/v1/payroll/batches/${id}/calculate`, confirmRerun ? { confirmRerun: true, reason } : {})).data,
+    onSuccess: () => {
+      show({ tone: 'success', message: 'Batch calculated.' })
+      setRerunTarget(null)
+      setRerunReason('')
+      invalidate()
+    },
+    onError: (error) => show({
+      tone: 'error',
+      message: isConflict(error)
+        ? 'A calculation is already in progress for this batch - try again shortly.'
+        : describeApiError(error, 'Could not calculate the batch.'),
+    }),
   })
+  const rerunReasonValid = rerunReason.trim().length >= MIN_RERUN_REASON_LENGTH
 
   const finalizeMutation = useMutation({
     mutationFn: async (id: number) => (await apiClient.post(`/v1/payroll/batches/${id}/finalize`, null, { params: { finalizedByEmployeeId: employeeId } })).data,
@@ -70,7 +96,9 @@ export function ClaimsBillPayrollBatchPage() {
 
   return (
     <div>
-      <PageHeader title="Payroll Batch Initiation" description="HR Bill: prepare and finalize a salary batch. Financial approval and disbursement happen on Finance's own screen." />
+      {showHeader && (
+        <PageHeader title="Payroll Batch Initiation" description="HR Bill: prepare and finalize a salary batch. Financial approval and disbursement happen on Finance's own screen." />
+      )}
 
       <Card className="mb-6">
         <Link to="/claims-bill-workspace/payroll-readiness" className="mb-3 inline-block text-xs font-medium text-brand-forest underline">
@@ -108,7 +136,7 @@ export function ClaimsBillPayrollBatchPage() {
               <div onClick={() => setSelectedBatchId(batch.id)}>
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-semibold text-slate-700">{batch.batchNo}</p>
-                  <Badge>{batch.status}</Badge>
+                  <Badge>{batch.historicalImport ? 'HISTORICAL' : batch.status}</Badge>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">{batch.totalEmployees} employees · ₹{batch.totalNet.toFixed(2)} net</p>
               </div>
@@ -121,6 +149,13 @@ export function ClaimsBillPayrollBatchPage() {
           {selectedBatch && (
             <>
               <h2 className="mb-3 text-sm font-semibold text-slate-700">{selectedBatch.batchNo}</h2>
+              {selectedBatch.historicalImport ? (
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                  <p className="font-medium text-slate-700">Completed historical payroll</p>
+                  <p className="mt-1 text-xs">Imported from the legacy payroll system. This batch was already disbursed before HRMS and does not go through the current HR or Finance workflow.</p>
+                </div>
+              ) : (
+                <>
               <ol className="mb-4 space-y-1 text-xs">
                 {STEPS.map((step, i) => {
                   const current = currentStepIndex(selectedBatch.status)
@@ -134,9 +169,14 @@ export function ClaimsBillPayrollBatchPage() {
               </ol>
 
               <div className="flex flex-wrap gap-2">
-                {(selectedBatch.status === 'DRAFT' || selectedBatch.status === 'CALCULATED') && (
-                  <PrimaryButton onClick={() => calculateMutation.mutate(selectedBatch.id)} disabled={calculateMutation.isPending}>
-                    {selectedBatch.status === 'DRAFT' ? 'Calculate' : 'Recalculate'}
+                {selectedBatch.status === 'DRAFT' && (
+                  <PrimaryButton onClick={() => calculateMutation.mutate({ id: selectedBatch.id })} disabled={calculateMutation.isPending}>
+                    Calculate
+                  </PrimaryButton>
+                )}
+                {selectedBatch.status === 'CALCULATED' && (
+                  <PrimaryButton onClick={() => { setRerunTarget(selectedBatch.id); setRerunReason('') }} disabled={calculateMutation.isPending}>
+                    Recalculate
                   </PrimaryButton>
                 )}
                 {selectedBatch.status === 'CALCULATED' && (
@@ -148,6 +188,33 @@ export function ClaimsBillPayrollBatchPage() {
                   <p className="text-xs text-slate-500">This batch is now with Finance. Financial approval and disbursement happen on Finance's own Payroll Batches screen.</p>
                 )}
               </div>
+              {rerunTarget === selectedBatch.id && (
+                <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3">
+                  <p className="text-xs text-amber-800">
+                    This batch was already calculated. Recalculating starts a new run, invalidates any previously
+                    prepared or approved Salary TDS entries for it, and requires a reason.
+                  </p>
+                  <label htmlFor="rerun-reason" className="mb-1 mt-2 block text-xs font-medium text-slate-600">Reason (minimum {MIN_RERUN_REASON_LENGTH} characters)</label>
+                  <input
+                    id="rerun-reason"
+                    type="text"
+                    value={rerunReason}
+                    onChange={(e) => setRerunReason(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <div className="mt-2 flex gap-2">
+                    <PrimaryButton
+                      onClick={() => calculateMutation.mutate({ id: selectedBatch.id, confirmRerun: true, reason: rerunReason })}
+                      disabled={!rerunReasonValid || calculateMutation.isPending}
+                    >
+                      Confirm Recalculation
+                    </PrimaryButton>
+                    <SecondaryButton onClick={() => setRerunTarget(null)}>Cancel</SecondaryButton>
+                  </div>
+                </div>
+              )}
+                </>
+              )}
             </>
           )}
         </Card>

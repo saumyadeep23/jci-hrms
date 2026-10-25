@@ -10,6 +10,7 @@ import in.gov.jci.hrms.entity.ScopeType;
 import in.gov.jci.hrms.entity.UserRoleAssignment;
 import in.gov.jci.hrms.repository.ApplicationUserRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
+import in.gov.jci.hrms.repository.RegionalOfficeRepository;
 import in.gov.jci.hrms.repository.UserRoleAssignmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,13 +41,15 @@ class RbacSecurityTest {
     private UserRoleAssignmentRepository assignmentRepository;
     @Mock
     private EmployeeRepository employeeRepository;
+    @Mock
+    private RegionalOfficeRepository regionalOfficeRepository;
 
     private RbacSecurity rbac;
     private ApplicationUser callerUser;
 
     @BeforeEach
     void setUp() {
-        rbac = new RbacSecurity(assignmentRepository, employeeRepository, mockUserRepository());
+        rbac = new RbacSecurity(assignmentRepository, employeeRepository, mockUserRepository(), regionalOfficeRepository);
         Employee callerEmployee = employeeWithId(1L, null);
         callerUser = new ApplicationUser(callerEmployee, "caller@jcimail.in");
         ReflectionTestUtils.setField(callerUser, "id", 100L);
@@ -157,5 +160,59 @@ class RbacSecurityTest {
                 .thenReturn(List.of(assignmentWithScope(ScopeType.REGION, null)));
 
         assertThat(rbac.hasPermissionInScope(tokenFor(1L), PERMISSION, 2L)).isFalse();
+    }
+
+    // ---- resolveScopedAccess (TDS Workspace list/dashboard scoping) --------------------------------------
+
+    @Test
+    void resolveScopedAccess_noJwtEmployeeId_returnsNone() {
+        var anon = new org.springframework.security.authentication.AnonymousAuthenticationToken(
+                "key", "anon", List.of(new SimpleGrantedAuthority("ROLE_ANONYMOUS")));
+        assertThat(rbac.resolveScopedAccess(anon, PERMISSION)).isInstanceOf(ScopedAccess.None.class);
+    }
+
+    @Test
+    void resolveScopedAccess_allJciGrant_returnsAllJci_evenAmongOtherGrants() {
+        when(assignmentRepository.findActiveAssignmentsGrantingPermission(1L, PERMISSION))
+                .thenReturn(List.of(assignmentWithScope(ScopeType.OFFICE, 50L), assignmentWithScope(ScopeType.ALL_JCI, null)));
+
+        assertThat(rbac.resolveScopedAccess(tokenFor(1L), PERMISSION)).isInstanceOf(ScopedAccess.AllJci.class);
+    }
+
+    @Test
+    void resolveScopedAccess_officeGrant_returnsThatOfficeId() {
+        when(assignmentRepository.findActiveAssignmentsGrantingPermission(1L, PERMISSION))
+                .thenReturn(List.of(assignmentWithScope(ScopeType.OFFICE, 50L)));
+
+        var access = rbac.resolveScopedAccess(tokenFor(1L), PERMISSION);
+        assertThat(access).isInstanceOf(ScopedAccess.Offices.class);
+        assertThat(((ScopedAccess.Offices) access).officeIds()).containsExactly(50L);
+    }
+
+    @Test
+    void resolveScopedAccess_hoGrant_resolvesToActualHeadOfficeIds() {
+        when(assignmentRepository.findActiveAssignmentsGrantingPermission(1L, PERMISSION))
+                .thenReturn(List.of(assignmentWithScope(ScopeType.HO, null)));
+        RegionalOffice ho1 = officeWithId(10L, OfficeType.HEAD_OFFICE);
+        when(regionalOfficeRepository.findByOfficeType(OfficeType.HEAD_OFFICE)).thenReturn(List.of(ho1));
+
+        var access = rbac.resolveScopedAccess(tokenFor(1L), PERMISSION);
+        assertThat(access).isInstanceOf(ScopedAccess.Offices.class);
+        assertThat(((ScopedAccess.Offices) access).officeIds()).containsExactly(10L);
+    }
+
+    @Test
+    void resolveScopedAccess_selfOrRegionGrant_contributesNothing_returnsNone() {
+        when(assignmentRepository.findActiveAssignmentsGrantingPermission(1L, PERMISSION))
+                .thenReturn(List.of(assignmentWithScope(ScopeType.SELF, null), assignmentWithScope(ScopeType.REGION, null)));
+
+        assertThat(rbac.resolveScopedAccess(tokenFor(1L), PERMISSION)).isInstanceOf(ScopedAccess.None.class);
+    }
+
+    @Test
+    void resolveScopedAccess_noGrants_returnsNone() {
+        when(assignmentRepository.findActiveAssignmentsGrantingPermission(1L, PERMISSION)).thenReturn(List.of());
+
+        assertThat(rbac.resolveScopedAccess(tokenFor(1L), PERMISSION)).isInstanceOf(ScopedAccess.None.class);
     }
 }

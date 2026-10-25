@@ -15,7 +15,6 @@ const EmployeeOnboardingPage = lazy(() => import('./pages/admin/EmployeeOnboardi
 const LeaveSanctionAuthorityPage = lazy(() => import('./pages/admin/LeaveSanctionAuthorityPage').then(m => ({ default: m.LeaveSanctionAuthorityPage })))
 const SalarySlipsPage = lazy(() => import('./pages/ess/SalarySlipsPage').then(m => ({ default: m.SalarySlipsPage })))
 const PfStatementPage = lazy(() => import('./pages/ess/PfStatementPage').then(m => ({ default: m.PfStatementPage })))
-const CpfLoanSimulatorPage = lazy(() => import('./pages/ess/CpfLoanSimulatorPage').then(m => ({ default: m.CpfLoanSimulatorPage })))
 const Form16Page = lazy(() => import('./pages/ess/Form16Page').then(m => ({ default: m.Form16Page })))
 const ProfilePage = lazy(() => import('./pages/ess/ProfilePage').then(m => ({ default: m.ProfilePage })))
 const ProfileDevicesPage = lazy(() => import('./pages/ess/ProfileDevicesPage').then(m => ({ default: m.ProfileDevicesPage })))
@@ -42,7 +41,7 @@ const LeaveAdministrationPage = lazy(() => import('./pages/hr/LeaveAdministratio
 const LateCondonationAuthorityPage = lazy(() => import('./pages/hr/LateCondonationAuthorityPage').then(m => ({ default: m.LateCondonationAuthorityPage })))
 const RegularizationApprovalQueuePage = lazy(() => import('./pages/hr/RegularizationApprovalQueuePage').then(m => ({ default: m.RegularizationApprovalQueuePage })))
 const LeaveEncashmentPage = lazy(() => import('./pages/ess/LeaveEncashmentPage').then(m => ({ default: m.LeaveEncashmentPage })))
-const CeaClaimsPage = lazy(() => import('./pages/ess/CeaClaimsPage').then(m => ({ default: m.CeaClaimsPage })))
+const CeaWorkspacePage = lazy(() => import('./pages/claims-bill-workspace/cea-workspace/CeaWorkspacePage').then(m => ({ default: m.CeaWorkspacePage })))
 const LeaveBaselineTakeOnPage = lazy(() => import('./pages/admin/LeaveBaselineTakeOnPage').then(m => ({ default: m.LeaveBaselineTakeOnPage })))
 const LeavePolicyGovernancePage = lazy(() => import('./pages/admin/LeavePolicyGovernancePage').then(m => ({ default: m.LeavePolicyGovernancePage })))
 const PersonalFileConfigurationPage = lazy(() => import('./pages/admin/PersonalFileConfigurationPage').then(m => ({ default: m.PersonalFileConfigurationPage })))
@@ -124,6 +123,7 @@ const MemberStagingPage = lazy(() => import('./pages/coop/jcieccs/MemberStagingP
 const ActiveLoansPage = lazy(() => import('./pages/coop/jcieccs/ActiveLoansPage').then(m => ({ default: m.ActiveLoansPage })))
 const ApplyLoanPage = lazy(() => import('./pages/coop/jcieccs/ApplyLoanPage').then(m => ({ default: m.ApplyLoanPage })))
 const RestructureTopUpPage = lazy(() => import('./pages/coop/jcieccs/RestructureTopUpPage').then(m => ({ default: m.RestructureTopUpPage })))
+const LoanRequestsAdminPage = lazy(() => import('./pages/coop/jcieccs/LoanRequestsAdminPage').then(m => ({ default: m.LoanRequestsAdminPage })))
 const CashRepaymentPage = lazy(() => import('./pages/coop/jcieccs/CashRepaymentPage').then(m => ({ default: m.CashRepaymentPage })))
 const PayrollDemandsPage = lazy(() => import('./pages/coop/jcieccs/PayrollDemandsPage').then(m => ({ default: m.PayrollDemandsPage })))
 const DeductionReconciliationPage = lazy(() => import('./pages/coop/jcieccs/DeductionReconciliationPage').then(m => ({ default: m.DeductionReconciliationPage })))
@@ -132,17 +132,22 @@ const IntegrityCheckPage = lazy(() => import('./pages/coop/jcieccs/IntegrityChec
 const SeparationClearancePage = lazy(() => import('./pages/coop/jcieccs/SeparationClearancePage').then(m => ({ default: m.SeparationClearancePage })))
 const LoanMasterAdminPage = lazy(() => import('./pages/coop/jcieccs/LoanMasterAdminPage').then(m => ({ default: m.LoanMasterAdminPage })))
 const ClaimsBillWorkspacePage = lazy(() => import('./pages/claims-bill-workspace/ClaimsBillWorkspacePage').then(m => ({ default: m.ClaimsBillWorkspacePage })))
+const TadaWorkspacePage = lazy(() => import('./pages/claims-bill-workspace/TadaWorkspacePage').then(m => ({ default: m.TadaWorkspacePage })))
 const PayrollReadinessPage = lazy(() => import('./pages/claims-bill-workspace/PayrollReadinessPage').then(m => ({ default: m.PayrollReadinessPage })))
 const PaymentReadyInboxPage = lazy(() => import('./pages/claims-bill-workspace/PaymentReadyInboxPage').then(m => ({ default: m.PaymentReadyInboxPage })))
 const ArrearBillLedgerPage = lazy(() => import('./pages/claims-bill-workspace/ArrearBillLedgerPage').then(m => ({ default: m.ArrearBillLedgerPage })))
 const ClaimsBillPayrollBatchPage = lazy(() => import('./pages/claims-bill-workspace/ClaimsBillPayrollBatchPage').then(m => ({ default: m.ClaimsBillPayrollBatchPage })))
+const PayrollWorkspacePage = lazy(() => import('./pages/claims-bill-workspace/payroll-workspace/PayrollWorkspacePage').then(m => ({ default: m.PayrollWorkspacePage })))
 const NpsDeclarationPage = lazy(() => import('./pages/ess/NpsDeclarationPage').then(m => ({ default: m.NpsDeclarationPage })))
+const TaxRegimeDeclarationPage = lazy(() => import('./pages/ess/TaxRegimeDeclarationPage').then(m => ({ default: m.TaxRegimeDeclarationPage })))
+const TdsWorkspacePage = lazy(() => import('./pages/tds-workspace/TdsWorkspacePage').then(m => ({ default: m.TdsWorkspacePage })))
 const TadaEntitlementPage = lazy(() => import('./pages/ess/TadaEntitlementPage').then(m => ({ default: m.TadaEntitlementPage })))
 const TravelClaimCalculationPage = lazy(() => import('./pages/ess/TravelClaimCalculationPage').then(m => ({ default: m.TravelClaimCalculationPage })))
 const TravelClaimPortalPage = lazy(() => import('./pages/ess/TravelClaimPortalPage').then(m => ({ default: m.TravelClaimPortalPage })))
 const TravelClaimPhysicalBillReceiptWorkspacePage = lazy(() => import('./pages/hr/TravelClaimPhysicalBillReceiptWorkspacePage').then(m => ({ default: m.TravelClaimPhysicalBillReceiptWorkspacePage })))
 const TravelClaimFinanceWorkspacePage = lazy(() => import('./pages/finance/TravelClaimFinanceWorkspacePage').then(m => ({ default: m.TravelClaimFinanceWorkspacePage })))
 const TadaPolicyGovernancePage = lazy(() => import('./pages/admin/TadaPolicyGovernancePage').then(m => ({ default: m.TadaPolicyGovernancePage })))
+const MedicalWorkspacePage = lazy(() => import('./pages/medical/MedicalWorkspacePage').then(m => ({ default: m.MedicalWorkspacePage })))
 
 /** Shown while a lazily-loaded route chunk is still downloading - kept intentionally minimal so it never flashes jarringly on a fast connection. */
 function RouteLoadingFallback() {
@@ -173,6 +178,8 @@ const CPF_TRUST_ROLES: Role[] = ['FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN', 'F
 const PAYROLL_MASTER_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_BILL', 'BILL_SUPERVISOR', 'FINANCE_ADMIN']
 /** Employee Claims & Bill Workspace - matches the CLAIMS_BILL_VIEW/PREPARE/REVIEW/FINALIZE permissions granted to HR_ADMIN and HR_ADMIN_BILL only (V203). Deliberately excludes FINANCE_ADMIN - financial approval/disbursement stays on Finance's own screens. */
 const CLAIMS_BILL_WORKSPACE_PERMISSIONS = ['CLAIMS_BILL_VIEW', 'CLAIMS_BILL_PREPARE', 'ARREAR_BILL_PREPARE']
+/** CEA (Children Education Allowance) 7-tab workspace (V265) - replaces the former hardcoded roles=['HR_ADMIN', 'FINANCE_ADMIN'] gate (FINANCE_ADMIN was never a seeded role). Tabs self-gate further by the more specific CEA_* permission each needs. */
+const CEA_WORKSPACE_PERMISSIONS = ['CEA_CLAIM_VIEW', 'CEA_HR_VIEW', 'CEA_FINANCE_VIEW', 'CEA_REGISTER_VIEW']
 /** TA4 HR Bill Receipt and Verification workspace - matches TRAVEL_CLAIM_PHYSICAL_RECEIPT_VIEW, granted to HR_MAKER_BILL/HR_ADMIN_BILL/HR_ADMIN (V217). Write actions are gated per-button inside the page by the finer-grained RECORD/REVOKE/CONFIRM/FORWARD permissions. */
 const TRAVEL_CLAIM_PHYSICAL_RECEIPT_PERMISSIONS = ['TRAVEL_CLAIM_PHYSICAL_RECEIPT_VIEW']
 /** TA5 Finance Bill Examination, Approval, and Payment Recording workspace - matches TRAVEL_CLAIM_FINANCE_VIEW, granted to FIN_MAKER_DISB/FIN_ADMIN_DISB/FIN_ADMIN (read-write) and HR_ADMIN_BILL/HR_ADMIN (read-only, for the re-forward action) (V219). Write actions are gated per-button inside the page by the finer-grained EXAMINE/RETURN_TO_HR/APPROVE/FORWARD_TO_FINANCE and DISBURSEMENT_* permissions. */
@@ -210,7 +217,9 @@ function App() {
       <Route path="/payslips" element={<Navigate to="/ess/salary-slips" replace />} />
       <Route path="/ess/salary-slips" element={<Protected><SalarySlipsPage /></Protected>} />
       <Route path="/pf-statement" element={<Protected><PfStatementPage /></Protected>} />
-      <Route path="/ess/cpf/loan-simulator" element={<Protected><CpfLoanSimulatorPage /></Protected>} />
+      {/* Merged Loans & Advances dashboard: the former standalone simulator now lives in /loans' own
+          Check Eligibility & Apply tab with CPF preselected - this keeps the old bookmark working. */}
+      <Route path="/ess/cpf/loan-simulator" element={<Navigate to="/loans?tab=apply&scheme=CPF" replace />} />
       <Route path="/form16" element={<Protected><Form16Page /></Protected>} />
       <Route path="/profile" element={<Protected><ProfilePage /></Protected>} />
       <Route path="/profile/devices" element={<Protected><ProfileDevicesPage /></Protected>} />
@@ -227,7 +236,7 @@ function App() {
       <Route path="/my-transfers" element={<Protected><MyTransfersPage /></Protected>} />
       <Route path="/leaves" element={<Protected><LeavePage /></Protected>} />
       <Route path="/self-service/leave/encashment" element={<Protected><LeaveEncashmentPage /></Protected>} />
-      <Route path="/self-service/cea-claims" element={<Protected><CeaClaimsPage /></Protected>} />
+      <Route path="/self-service/cea-claims" element={<Protected><CeaWorkspacePage /></Protected>} />
       <Route path="/loans" element={<Protected><LoansPage /></Protected>} />
       <Route path="/apar" element={<Protected><AparSelfAppraisalPage /></Protected>} />
 
@@ -242,7 +251,7 @@ function App() {
       <Route path="/leave/late-condonation" element={<LateCondonationAuthorityPage />} />
       <Route path="/leave/financial-processing" element={<Protected roles={['FINANCE_ADMIN']} permissions={['DISBURSEMENT_PREPARE', 'DISBURSEMENT_AUTHORIZE', 'DISBURSEMENT_REVERSE']} anyOf><LeaveFinancialProcessingPage /></Protected>} />
       <Route path="/attendance/periods" element={<Protected roles={[]} permissions={['ATTENDANCE_PERIOD_VIEW']}><AttendancePeriodPage /></Protected>} />
-      <Route path="/attendance/bas-log-import" element={<Protected roles={['HR_ADMIN', 'SYSTEM_ADMIN']}><BasLogImportPage /></Protected>} />
+      <Route path="/attendance/bas-log-import" element={<Protected permissions={['BAS_IMPORT_VIEW']}><BasLogImportPage /></Protected>} />
       {/* The API returns only the signed-in employee's own designated-approver queue and
           approves only when that employee matches the request's approver.  HoDs therefore do
           not need an HR-admin role merely to reach their queue. */}
@@ -297,17 +306,23 @@ function App() {
       <Route path="/hr/nps-declarations" element={<Protected roles={PAYROLL_MASTER_ROLES}><NpsDeclarationDeskPage /></Protected>} />
       <Route path="/admin/payroll/nps-declarations" element={<Protected roles={PAYROLL_MASTER_ROLES}><NpsComplianceDashboardPage /></Protected>} />
       <Route path="/claims-bill-workspace" element={<Protected permissions={CLAIMS_BILL_WORKSPACE_PERMISSIONS}><ClaimsBillWorkspacePage /></Protected>} />
+      <Route path="/claims-bill-workspace/cea" element={<Protected permissions={CEA_WORKSPACE_PERMISSIONS}><CeaWorkspacePage /></Protected>} />
+      <Route path="/claims-bill-workspace/tada-workspace" element={<Protected><TadaWorkspacePage /></Protected>} />
       <Route path="/claims-bill-workspace/payroll-readiness" element={<Protected permissions={CLAIMS_BILL_WORKSPACE_PERMISSIONS}><PayrollReadinessPage /></Protected>} />
       <Route path="/claims-bill-workspace/payment-ready" element={<Protected permissions={CLAIMS_BILL_WORKSPACE_PERMISSIONS}><PaymentReadyInboxPage /></Protected>} />
       <Route path="/claims-bill-workspace/arrears" element={<Protected permissions={CLAIMS_BILL_WORKSPACE_PERMISSIONS}><ArrearBillLedgerPage /></Protected>} />
       <Route path="/claims-bill-workspace/payroll-batches" element={<Protected permissions={CLAIMS_BILL_WORKSPACE_PERMISSIONS}><ClaimsBillPayrollBatchPage /></Protected>} />
+      <Route path="/claims-bill-workspace/payroll-workspace" element={<Protected permissions={CLAIMS_BILL_WORKSPACE_PERMISSIONS}><PayrollWorkspacePage /></Protected>} />
       <Route path="/self-service/nps-declaration" element={<Protected><NpsDeclarationPage /></Protected>} />
+      <Route path="/self-service/tax-regime-declaration" element={<Protected><TaxRegimeDeclarationPage /></Protected>} />
+      <Route path="/tds-workspace" element={<Protected><TdsWorkspacePage /></Protected>} />
       <Route path="/self-service/tada-entitlement" element={<Protected><TadaEntitlementPage /></Protected>} />
       <Route path="/self-service/travel-claims" element={<Protected><TravelClaimPortalPage /></Protected>} />
       <Route path="/self-service/travel-claims/:claimId/calculation" element={<Protected><TravelClaimCalculationPage /></Protected>} />
       <Route path="/hr/travel-claims/physical-bill-receipts" element={<Protected permissions={TRAVEL_CLAIM_PHYSICAL_RECEIPT_PERMISSIONS}><TravelClaimPhysicalBillReceiptWorkspacePage /></Protected>} />
       <Route path="/finance/travel-claims" element={<Protected permissions={TRAVEL_CLAIM_FINANCE_PERMISSIONS}><TravelClaimFinanceWorkspacePage /></Protected>} />
       <Route path="/admin/payroll/masters/tada-policy" element={<Protected permissions={['TADA_MASTER_VIEW']}><TadaPolicyGovernancePage /></Protected>} />
+      <Route path="/medical-claims/workspace" element={<Protected><MedicalWorkspacePage /></Protected>} />
       <Route path="/apar-cycles" element={<Protected roles={HR_ROLES}><AparCycleManagementPage /></Protected>} />
       <Route path="/migration" element={<Protected roles={HR_ROLES}><LegacyMigrationPage /></Protected>} />
       <Route path="/disciplinary" element={<Protected roles={HR_ROLES}><DisciplinaryTrackerPage /></Protected>} />
@@ -351,6 +366,7 @@ function App() {
       <Route path="/jcieccs/loans/active" element={<Protected roles={JCIECCS_ROLES}><ActiveLoansPage /></Protected>} />
       <Route path="/jcieccs/loans/apply" element={<Protected roles={JCIECCS_ROLES}><ApplyLoanPage /></Protected>} />
       <Route path="/jcieccs/loans/restructure" element={<Protected roles={JCIECCS_ROLES}><RestructureTopUpPage /></Protected>} />
+      <Route path="/jcieccs/loans/requests" element={<Protected roles={JCIECCS_ROLES}><LoanRequestsAdminPage /></Protected>} />
       <Route path="/jcieccs/loans/cash-repayment" element={<Protected roles={JCIECCS_ROLES}><CashRepaymentPage /></Protected>} />
       <Route path="/jcieccs/payroll-recovery/demands" element={<Protected roles={JCIECCS_ROLES}><PayrollDemandsPage /></Protected>} />
       <Route path="/jcieccs/payroll-recovery/reconciliation" element={<Protected roles={JCIECCS_ROLES}><DeductionReconciliationPage /></Protected>} />

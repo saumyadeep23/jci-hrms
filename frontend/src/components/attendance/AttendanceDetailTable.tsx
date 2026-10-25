@@ -44,6 +44,8 @@ const DETAIL_STATUS_STYLES: Record<AttendanceDetailStatus, string> = {
   HALF_DAY_ABSENT: 'bg-rose-100 text-rose-800 border-rose-300',
   HOLIDAY: 'bg-slate-100 text-slate-700 border-slate-300',
   WEEKOFF: 'bg-slate-100 text-slate-700 border-slate-300',
+  WORKED_HOLIDAY: 'bg-violet-100 text-violet-800 border-violet-300',
+  WORKED_WEEKOFF: 'bg-violet-100 text-violet-800 border-violet-300',
   ON_TOUR: 'bg-sky-100 text-sky-800 border-sky-300',
 }
 
@@ -60,6 +62,8 @@ const DETAIL_STATUS_LABELS: Record<AttendanceDetailStatus, string> = {
   ON_LEAVE: 'On Leave',
   HOLIDAY: 'Holiday',
   WEEKOFF: 'Week Off',
+  WORKED_HOLIDAY: 'Worked on Holiday',
+  WORKED_WEEKOFF: 'Worked on Week Off',
   ABSENT: 'Absent',
   ON_TOUR: '✈️ On Tour / OD',
 }

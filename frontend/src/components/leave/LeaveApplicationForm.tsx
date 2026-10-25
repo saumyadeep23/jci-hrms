@@ -129,31 +129,26 @@ export function LeaveApplicationForm({
   const balancesQuery = useQuery({
     queryKey: ['leave-balances-mine', balanceYear],
     queryFn: async () => (await apiClient.get<LeaveBalanceResponse[]>('/leave-balances/mine', { params: { year: balanceYear } })).data,
-    enabled: !isEl,
   })
   const selectedBalance = balancesQuery.data?.find((b) => String(b.leaveTypeId) === leaveTypeId)
-
-  // EL's "current balance" is NOT the generic leave_balances row (that ledger
-  // is never debited/credited for EL at all - see LeaveApplicationService,
-  // which only touches it for non-EL types - so it holds a stale, unrelated
-  // number for EL). The real EL balance, split into encashable (preserved,
-  // never usable for taking physical leave) and enjoyable (debited first for
-  // physical leave - see LeaveBalanceSplitCard's own note), lives in the
-  // leave_entitlement_balance sub-ledger instead.
-  const elEntitlementQuery = useQuery({
+  const historicalElQuery = useQuery({
     queryKey: ['leave-entitlement-balance-mine', balanceYear],
-    queryFn: async () =>
-      (await apiClient.get<LeaveEntitlementBalanceResponse[]>('/v1/leave-entitlement-balance/mine', { params: { year: balanceYear } })).data,
-    enabled: isEl,
+    queryFn: async () => (await apiClient.get<LeaveEntitlementBalanceResponse[]>(
+      '/v1/leave-entitlement-balance/mine', { params: { year: balanceYear } },
+    )).data,
+    enabled: isEl && balancesQuery.isSuccess && !selectedBalance,
   })
-  const selectedElBalance = elEntitlementQuery.data?.find((b) => String(b.leaveTypeId) === leaveTypeId)
-  // Computed from the split rather than trusted from selectedElBalance.availableBalance directly -
-  // see LeaveBalanceSplitCard's identical reasoning.
-  const selectedElTotalAvailable = selectedElBalance
-    ? Number(selectedElBalance.encashableAvailable || 0) + Number(selectedElBalance.enjoyableAvailable || 0)
-    : undefined
-  const balanceLoading = isEl ? elEntitlementQuery.isLoading : balancesQuery.isLoading
-  const effectiveAvailableDays = isEl ? selectedElBalance?.enjoyableAvailable : selectedBalance?.availableDays
+  const historicalEl = historicalElQuery.data?.find((b) => String(b.leaveTypeId) === leaveTypeId)
+
+  // Historical split columns are audit data; only an activated statutory pool
+  // provides authoritative EL availability (including available buffer days).
+  const elUnified = isEl && selectedBalance?.authorityState === 'UNIFIED_ACTIVE'
+  const balanceLoading = balancesQuery.isLoading || (isEl && !selectedBalance && historicalElQuery.isLoading)
+  const effectiveAvailableDays = isEl
+    ? elUnified ? selectedBalance.unifiedAvailableDays ?? selectedBalance.availableDays : undefined
+    : selectedBalance?.availableDays
+  const elBalanceReady = !isEl || (elUnified && !balancesQuery.isFetching && !balancesQuery.isError
+    && effectiveAvailableDays !== undefined && Number.isFinite(effectiveAvailableDays))
 
   const detailsKey = JSON.stringify(categoryDetails)
   const debounced = useDebouncedValue({ leaveTypeId, startDate, endDate: effectiveEndDate, leaveSession: effectiveLeaveSession, detailsKey }, 400)
@@ -267,7 +262,7 @@ export function LeaveApplicationForm({
     outstationDepartureAt && outstationReturnAt && outstationAddress.trim() && outstationContact.trim(),
   )
   const canSave = previewReady && !isStale && !previewQuery.isFetching && previewQuery.data?.valid === true && reason.trim().length > 0 && outstationComplete && missingFields.length === 0
-  const canSubmit = canSave && !overBalance && !submitMutation.isPending && category?.authorityConfirmed !== false && (!attachmentRequired || medicalCertificatePresent)
+  const canSubmit = canSave && elBalanceReady && !overBalance && !submitMutation.isPending && category?.authorityConfirmed !== false && (!attachmentRequired || medicalCertificatePresent)
 
   return (
     <Card>
@@ -310,10 +305,24 @@ export function LeaveApplicationForm({
             <div className="mt-1.5">
               {balanceLoading ? (
                 <span className="text-xs text-slate-400">Checking balance...</span>
-              ) : isEl && selectedElBalance ? (
-                <Badge tone={selectedElBalance.enjoyableAvailable > 0 ? 'success' : 'danger'}>
-                  Current Balance: {selectedElBalance.enjoyableAvailable} Days (Enjoyable) / {selectedElTotalAvailable} Days (Total)
-                </Badge>
+              ) : isEl ? (
+                balancesQuery.isError || (!selectedBalance && historicalElQuery.isError) ? (
+                  <Badge tone="danger">Could not check EL balance. Please try again.</Badge>
+                ) : elBalanceReady ? (
+                  <Badge tone={effectiveAvailableDays! > 0 ? 'success' : 'danger'}>
+                    Current Balance: {effectiveAvailableDays} Days
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">
+                    {selectedBalance?.authorityState === 'VERIFIED'
+                      ? 'EL balance verified; awaiting HR activation.'
+                      : historicalEl
+                        ? `Recorded EL Balance: ${historicalEl.availableBalance} Days. Awaiting HR reconciliation and activation before submission.`
+                      : selectedBalance
+                        ? 'EL account awaiting HR reconciliation and activation.'
+                        : `No authoritative EL balance on record for ${balanceYear}. Please contact HR.`}
+                  </Badge>
+                )
               ) : nonDebit ? (
                 <Badge tone="neutral">Special leave - no balance is debited</Badge>
               ) : !isEl && selectedBalance ? (

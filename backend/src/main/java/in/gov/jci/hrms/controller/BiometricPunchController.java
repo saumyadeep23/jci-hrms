@@ -89,12 +89,16 @@ public class BiometricPunchController {
             case "CHALLENGE_NOT_FOUND", "CHALLENGE_EXPIRED" -> "Your attendance challenge has expired - request a new one and try again.";
             case "CHALLENGE_SIGNATURE_INVALID" -> "Could not verify this device's credential for the challenge.";
             case "LIVENESS_FAILED" -> "Live verification failed - please try again in good lighting, following the on-screen prompt.";
+            case "LIVENESS_PROVIDER_UNAVAILABLE" -> "Live verification is temporarily unavailable - please try again shortly.";
+            case "LIVENESS_BURST_INVALID" -> "The live-capture images could not be read - please retake and try again.";
+            case "LIVENESS_CAPTURE_WINDOW_INVALID" -> "The live capture took too long - request a new challenge and try again promptly.";
             case "ATTESTATION_FAILED" -> "This device failed an integrity check and cannot be used for biometric attendance.";
             case "DEVICE_NOT_REGISTERED" -> "Attendance must be recorded from a device registered to you.";
             case "DEVICE_NOT_APPROVED" -> "This device is not yet approved for attendance.";
             case "FACE_MISMATCH" -> "Face verification failed.";
             case "FACE_TEMPLATE_MISSING" -> "No approved biometric enrolment was found for you.";
             case "FACE_PROBE_INVALID" -> "The face verification data was not usable.";
+            case "FACE_MATCH_PROVIDER_UNAVAILABLE" -> "Face verification is temporarily unavailable - please try again shortly.";
             default -> "The punch was refused.";
         };
     }

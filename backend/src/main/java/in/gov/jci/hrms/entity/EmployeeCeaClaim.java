@@ -133,6 +133,12 @@ public class EmployeeCeaClaim implements Auditable {
     @Column(name = "supporting_doc_ref", length = 100)
     private String supportingDocRef;
 
+    /** Anti-double-claim attestation: "the same benefit has not been claimed for this child and
+     * period by my spouse" - a required, auditable declaration rather than an automated
+     * cross-employee check (no reliable linkage exists to a spouse's own employee record/claims). */
+    @Column(name = "spousal_declaration_accepted", nullable = false)
+    private boolean spousalDeclarationAccepted = false;
+
     @Column(name = "rejection_reason")
     private String rejectionReason;
 
@@ -341,6 +347,14 @@ public class EmployeeCeaClaim implements Auditable {
 
     public void setSupportingDocRef(String supportingDocRef) {
         this.supportingDocRef = supportingDocRef;
+    }
+
+    public boolean isSpousalDeclarationAccepted() {
+        return spousalDeclarationAccepted;
+    }
+
+    public void setSpousalDeclarationAccepted(boolean spousalDeclarationAccepted) {
+        this.spousalDeclarationAccepted = spousalDeclarationAccepted;
     }
 
     public String getRejectionReason() {

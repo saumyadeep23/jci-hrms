@@ -9,6 +9,7 @@ import in.gov.jci.hrms.entity.CpfLoanRecoveryPhase;
 import in.gov.jci.hrms.entity.CpfTrustMemberLedgerEntry;
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.PayrollBatch;
+import in.gov.jci.hrms.entity.PayrollBatchPaymentStatus;
 import in.gov.jci.hrms.entity.PayrollBatchStatus;
 import in.gov.jci.hrms.entity.PayrollMonthlyHeadItem;
 import in.gov.jci.hrms.entity.PayrollMonthlyRecord;
@@ -19,6 +20,7 @@ import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.repository.CpfLoanApplicationRepository;
 import in.gov.jci.hrms.repository.CpfLoanBatchRecoveryRepository;
 import in.gov.jci.hrms.repository.CpfTrustMemberLedgerEntryRepository;
+import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.PayrollBatchRepository;
 import in.gov.jci.hrms.repository.PayrollMonthlyHeadItemRepository;
 import in.gov.jci.hrms.repository.PayrollMonthlyRecordRepository;
@@ -30,6 +32,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
@@ -90,6 +93,7 @@ public class CpfLedgerSyncService {
     private final CpfLoanApplicationRepository cpfLoanApplicationRepository;
     private final PayrollRunRepository payrollRunRepository;
     private final CpfLoanBatchRecoveryRepository batchRecoveryRepository;
+    private final EmployeeRepository employeeRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -97,7 +101,8 @@ public class CpfLedgerSyncService {
     public CpfLedgerSyncService(PayrollBatchRepository payrollBatchRepository, PayrollMonthlyRecordRepository payrollMonthlyRecordRepository,
                                  PayrollMonthlyHeadItemRepository headItemRepository, PayrollMonthlyStatutoryItemRepository statutoryItemRepository,
                                  CpfTrustMemberLedgerEntryRepository ledgerRepository, CpfLoanApplicationRepository cpfLoanApplicationRepository,
-                                 PayrollRunRepository payrollRunRepository, CpfLoanBatchRecoveryRepository batchRecoveryRepository) {
+                                 PayrollRunRepository payrollRunRepository, CpfLoanBatchRecoveryRepository batchRecoveryRepository,
+                                 EmployeeRepository employeeRepository) {
         this.payrollBatchRepository = payrollBatchRepository;
         this.payrollMonthlyRecordRepository = payrollMonthlyRecordRepository;
         this.headItemRepository = headItemRepository;
@@ -106,11 +111,47 @@ public class CpfLedgerSyncService {
         this.batchRecoveryRepository = batchRecoveryRepository;
         this.cpfLoanApplicationRepository = cpfLoanApplicationRepository;
         this.payrollRunRepository = payrollRunRepository;
+        this.employeeRepository = employeeRepository;
     }
 
-    /** HR_FINALIZED -> DISBURSED (FINANCE_APPROVED also accepted, for whenever that transition itself gets built) - then syncs the CPF Trust ledger for every employee in the batch. */
+    /**
+     * HR_FINALIZED -> FINANCE_APPROVED (Payroll Workspace Finance Disbursal tab) - the transition this
+     * class's own javadoc on {@link #disburse} already anticipated but that, until now, no service ever
+     * performed; {@code financeApprovedBy}/{@code financeApprovedAt}/{@code financeRemarks} (V69) had no
+     * writer at all before this method. Does not itself move money or touch the CPF ledger - only
+     * {@link #disburse} does that.
+     */
+    @Transactional
+    public PayrollBatch financeApprove(Long batchId, Long approvedByEmployeeId, String remarks) {
+        PayrollBatch batch = payrollBatchRepository.findById(batchId)
+                .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
+        if (batch.getStatus() != PayrollBatchStatus.HR_FINALIZED) {
+            throw new BusinessRuleViolationException(
+                    "Payroll batch " + batchId + " must be HR_FINALIZED to record Finance approval but is " + batch.getStatus());
+        }
+        batch.setStatus(PayrollBatchStatus.FINANCE_APPROVED);
+        if (approvedByEmployeeId != null) {
+            employeeRepository.findById(approvedByEmployeeId).ifPresent(batch::setFinanceApprovedBy);
+        }
+        batch.setFinanceApprovedAt(Instant.now());
+        batch.setFinanceRemarks(remarks);
+        return batch;
+    }
+
+    /**
+     * HR_FINALIZED -> DISBURSED (FINANCE_APPROVED also accepted - a batch may be disbursed in the same
+     * step as approval, or approved first via {@link #financeApprove} and disbursed separately) - then
+     * syncs the CPF Trust ledger for every employee in the batch. {@code voucherRefNo} (V69, previously
+     * unwritten) and {@code disbursedBy}/{@code disbursedAt}/{@code paymentStatus} (V242, new columns)
+     * record the actual payment, not just the lifecycle-status flip.
+     */
     @Transactional
     public PayrollBatch disburse(Long batchId, Long disbursedByEmployeeId) {
+        return disburse(batchId, disbursedByEmployeeId, null, null);
+    }
+
+    @Transactional
+    public PayrollBatch disburse(Long batchId, Long disbursedByEmployeeId, String voucherRefNo, String remarks) {
         PayrollBatch batch = payrollBatchRepository.findById(batchId)
                 .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
         if (batch.getStatus() != PayrollBatchStatus.HR_FINALIZED && batch.getStatus() != PayrollBatchStatus.FINANCE_APPROVED) {
@@ -118,6 +159,17 @@ public class CpfLedgerSyncService {
                     "Payroll batch " + batchId + " must be HR_FINALIZED or FINANCE_APPROVED to disburse but is " + batch.getStatus());
         }
         batch.setStatus(PayrollBatchStatus.DISBURSED);
+        if (voucherRefNo != null && !voucherRefNo.isBlank()) {
+            batch.setVoucherRefNo(voucherRefNo);
+        }
+        if (remarks != null && !remarks.isBlank()) {
+            batch.setFinanceRemarks(remarks);
+        }
+        if (disbursedByEmployeeId != null) {
+            employeeRepository.findById(disbursedByEmployeeId).ifPresent(batch::setDisbursedBy);
+        }
+        batch.setDisbursedAt(Instant.now());
+        batch.setPaymentStatus(PayrollBatchPaymentStatus.PAID);
         syncForBatch(batch);
         return batch;
     }

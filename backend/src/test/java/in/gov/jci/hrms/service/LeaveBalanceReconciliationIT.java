@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import in.gov.jci.hrms.entity.*;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.repository.LeaveBalanceReconciliationRepository;
+import in.gov.jci.hrms.repository.LeaveLedgerEntryRepository;
 import in.gov.jci.hrms.service.LeaveReconciliationBulkImportService.ImportResult;
 import in.gov.jci.hrms.service.LeaveReconciliationBulkImportService.ImportRow;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest
 class LeaveBalanceReconciliationIT extends LeavePolicyFixture {
-    @Autowired LeaveReconciliationService recon; @Autowired LeaveReconciliationBulkImportService bulk; @Autowired LeaveBalanceReconciliationRepository reconRepo;
+    @Autowired LeaveReconciliationService recon; @Autowired LeaveReconciliationBulkImportService bulk; @Autowired LeaveBalanceReconciliationRepository reconRepo; @Autowired LeaveLedgerEntryRepository ledgerRepo;
     @Autowired ObjectMapper json; @Autowired LeaveInitialCreditService initial; @Autowired LeaveAccrualOrchestrator orchestrator;
 
     private static final LocalDate TAKE_ON = LocalDate.of(2026, 1, 1);
@@ -197,6 +198,21 @@ class LeaveBalanceReconciliationIT extends LeavePolicyFixture {
         assertThat(entry.get("actor_kind")).isEqualTo("EMPLOYEE");
         assertThat(((Number) entry.get("actor_employee_id")).longValue()).isEqualTo(checker.getId());
         assertThat(count("select count(*) from leave_ledger_entries where employee_id = ?", subject.getId())).as("no other posting: no invented history").isEqualTo(1);
+    }
+
+    @Test void activationAdoptsMatchingBaselineTakeOn_insteadOfPostingTheOpeningTwice() {
+        LeaveLedgerEntry baseline = new LeaveLedgerEntry(subject, type("EL"), TAKE_ON, new BigDecimal("42.5"),
+                "Baseline take-on verified against the service book", LeaveLedgerSource.BASELINE_TAKEON);
+        baseline = ledgerRepo.saveAndFlush(baseline);
+
+        Long id = verified(subject, "EL", "42.5");
+        recon.activate(id, checker.getId());
+
+        assertThat(ledger(subject, "EL", "BASELINE_TAKEON")).isEqualTo(1);
+        assertThat(ledger(subject, "EL", "MIGRATION_OPENING_BALANCE")).isZero();
+        assertThat(jdbc.queryForObject("select opening_ledger_entry_id from leave_balance_reconciliations where id = ?", Long.class, id))
+                .isEqualTo(baseline.getId());
+        assertThat(balanceRow(subject, "EL", 2026).getPermanentBalance()).isEqualByComparingTo("42.5");
     }
 
     @Test void t12_activationRetryIsIdempotent() {

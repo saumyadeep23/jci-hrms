@@ -15,5 +15,5 @@ public interface LeaveBaselineInitializationRepository extends JpaRepository<Lea
 
     boolean existsByEmployeeIdAndLeaveTypeId(Long employeeId, Long leaveTypeId);
 
-    List<LeaveBaselineInitialization> findTop100ByOrderByCreatedAtDesc();
+    List<LeaveBaselineInitialization> findAllByOrderByCreatedAtDesc();
 }

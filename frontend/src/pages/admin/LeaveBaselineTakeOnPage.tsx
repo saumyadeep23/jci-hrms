@@ -4,6 +4,7 @@ import { CheckCircle2, Download, Upload, XCircle } from 'lucide-react'
 import { apiClient } from '../../api/client'
 import { describeApiError } from '../../lib/apiError'
 import { DateField } from '../../components/common/DateField'
+import { LeaveReconciliationPanel } from '../../components/leave/LeaveReconciliationPanel'
 import { useToast } from '../../components/common/ToastProvider'
 import { useAuth } from '../../auth/AuthContext'
 import { Badge, Card, ErrorState, PageHeader, PrimaryButton, SecondaryButton } from '../../components/common/ui'
@@ -481,6 +482,7 @@ export function LeaveBaselineTakeOnPage() {
         </Card>
       )}
 
+      <LeaveReconciliationPanel baselines={historyQuery.data ?? []} />
       <Card className="mt-6">
         <h2 className="text-base font-semibold text-slate-800">Baseline entry log</h2>
         <p className="mt-1 text-sm text-slate-500">Shows the employee record, entry maker, and approval status.</p>

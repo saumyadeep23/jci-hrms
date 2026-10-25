@@ -1,0 +1,16 @@
+package in.gov.jci.hrms.entity;
+
+/** The document classifications named in MEDICAL_WORKFLOW_REQUIREMENTS.md / MEDICAL_SAMPLE_CLAIM_MAPPING.md. */
+public enum MedicalClaimDocumentType {
+    PRESCRIPTION,
+    CONSULTATION_RECEIPT,
+    PHARMACY_INVOICE,
+    DIAGNOSTIC_INVOICE,
+    HOSPITAL_BILL,
+    DISCHARGE_SUMMARY,
+    REFERRAL,
+    ESTIMATE_COUNSELLING,
+    DECLARATION,
+    CERTIFICATE,
+    OTHER
+}

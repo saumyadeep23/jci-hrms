@@ -3,6 +3,7 @@ package in.gov.jci.hrms.controller;
 import in.gov.jci.hrms.dto.CpfLoanApplicationRequest;
 import in.gov.jci.hrms.dto.CpfLoanApplicationResponse;
 import in.gov.jci.hrms.dto.CpfLoanEligibilityResponse;
+import in.gov.jci.hrms.dto.CpfLoanProjectedScheduleResponse;
 import in.gov.jci.hrms.dto.CpfLoanRecoveryHistoryEntryResponse;
 import in.gov.jci.hrms.dto.CpfLoanSanctionRequest;
 import in.gov.jci.hrms.dto.CpfLoanSettlementQuoteResponse;
@@ -69,8 +70,10 @@ public class CpfLoanController {
         return cpfLoanApplicationService.findPending();
     }
 
+    /** Also self-accessible (merged Loans & Advances dashboard's My Loans tab) - @cpfLoanSec.isSelf
+     * mirrors LoanController/JciEccsLoanController's own employee self-access convention. */
     @GetMapping("/employee/{employeeId}")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW') or @cpfLoanSec.isSelf(authentication, #employeeId)")
     public List<CpfLoanApplicationResponse> byEmployee(@PathVariable Long employeeId) {
         return cpfLoanApplicationService.findByEmployee(employeeId);
     }
@@ -111,9 +114,19 @@ public class CpfLoanController {
     }
 
     @GetMapping("/{id}/recovery-history")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW') or @cpfLoanSec.isSelfLoan(authentication, #id)")
     public List<CpfLoanRecoveryHistoryEntryResponse> recoveryHistory(@PathVariable Long id) {
         return cpfLoanApplicationService.findRecoveryHistory(id);
+    }
+
+    /** Merged Loans & Advances dashboard (section 5 verification) - a REMAINING-installment projection
+     * built from this loan's own live state, not a generic EMI recalculation. See
+     * CpfLoanApplicationService.projectRemainingSchedule's own javadoc for the exact rule and its one
+     * stated assumption. Self-accessible, mirroring recovery-history above. */
+    @GetMapping("/{id}/projected-schedule")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW') or @cpfLoanSec.isSelfLoan(authentication, #id)")
+    public CpfLoanProjectedScheduleResponse projectedSchedule(@PathVariable Long id) {
+        return cpfLoanApplicationService.projectRemainingSchedule(id);
     }
 
     /** CPF Trust Reports & Registers - the Settlement Register's org-wide feed (every direct cash/instrument settlement across every loan). */

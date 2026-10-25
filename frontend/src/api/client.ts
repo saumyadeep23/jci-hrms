@@ -3,6 +3,8 @@ import { notifyToast } from '../lib/toastBridge'
 import { setBackendUnreachable } from '../lib/networkStatus'
 import { isNetworkError } from '../lib/apiError'
 
+let lastForbiddenToastAt = -Infinity
+
 const TOKEN_STORAGE_KEY = 'jci-hrms-token'
 const PUBLIC_AUTH_PATHS = ['/login', '/forgot-password', '/setup-password', '/reset-password', '/activate']
 
@@ -127,7 +129,11 @@ apiClient.interceptors.response.use(
         window.location.assign('/login')
       }
     } else if (status === 403) {
-      notifyToast({ tone: 'error', title: 'Access denied', message: "You don't have permission to do that." })
+      const now = Date.now()
+      if (now - lastForbiddenToastAt >= 5000) {
+        lastForbiddenToastAt = now
+        notifyToast({ tone: 'error', title: 'Access denied', message: "You don't have permission to do that." })
+      }
     } else if (status >= 500) {
       notifyToast({ tone: 'error', title: 'Server error', message: 'Something went wrong on our end. Please try again shortly.' })
     }

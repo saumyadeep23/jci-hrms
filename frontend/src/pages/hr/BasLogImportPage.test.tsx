@@ -4,13 +4,25 @@ import userEvent from '@testing-library/user-event'
 import { apiClient } from '../../api/client'
 import { mockApi } from '../../test/mockApi'
 import { renderWithProviders } from '../../test/renderWithProviders'
+import { useAuth } from '../../auth/AuthContext'
 import { BasLogImportPage } from './BasLogImportPage'
 
 const show = vi.fn()
 vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn() } }))
 vi.mock('../../components/common/ToastProvider', () => ({ useToast: () => ({ show }) }))
+vi.mock('../../auth/AuthContext', () => ({ useAuth: vi.fn() }))
 
-beforeEach(() => vi.clearAllMocks())
+const PREPARE_AND_APPROVE = ['BAS_IMPORT_VIEW', 'BAS_IMPORT_PREPARE', 'BAS_IMPORT_APPROVE']
+const PREPARE_ONLY = ['BAS_IMPORT_VIEW', 'BAS_IMPORT_PREPARE']
+
+function setPermissions(permissions: string[]) {
+  vi.mocked(useAuth).mockReturnValue({ me: { permissions } } as unknown as ReturnType<typeof useAuth>)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  setPermissions(PREPARE_AND_APPROVE)
+})
 
 type Row = Record<string, unknown>
 
@@ -186,6 +198,203 @@ describe('BAS Log Import page', () => {
         punchTime: '2026-09-15T09:00',
         punchType: 'IN',
         remarks: null,
+      }),
+    )
+  })
+
+  it('shows the review summary for a selected batch and blocks submit while rows are undecided', async () => {
+    mockApi({
+      // bas-log-import/batches/7/review-summary and /review are listed before the plain /batches
+      // route because mockApi matches on the FIRST key whose path is a substring of the request
+      // URL - the broad /batches key would otherwise shadow these more specific ones.
+      'GET /attendance/bas-log-import/batches/7/review-summary': {
+        new_punches: 2, replacement_candidates: 1, duplicates_ignored: 0, unmatched_rows: 0,
+        incomplete_total: 1, incomplete_manual_correction: 0, incomplete_pending_classification: 0, incomplete_excluded: 0, incomplete_undecided: 1,
+        manual_corrections: 0, affected_employees: 3, affected_days: 2,
+      },
+      'GET /attendance/bas-log-import/batches/7/review': [],
+      'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status: 'VALIDATED' })],
+      'POST /attendance/bas-log-import/batches/7/revalidate': {},
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review')
+    await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument())
+    await user.selectOptions(batchSelect, '7')
+    expect(await screen.findByText(/1 still undecided/)).toBeInTheDocument()
+    await user.click(screen.getByLabelText(/I have reviewed the summary/))
+    expect(screen.getByRole('button', { name: 'Submit for approval' })).toBeDisabled()
+  })
+
+  it('requires a reason before saving a manual correction for an incomplete row', async () => {
+    const incompleteRow = {
+      id: 50, batch_id: 7, employee_code: 'EMP-3', full_name: 'A B', attendance_date: '2026-09-18',
+      region: 'WB', location: 'HO', device_id: 'BAS-EXCEL', proposed_in_time: null, proposed_out_time: '2026-09-18T18:00:00Z',
+      current_in_time: null, current_out_time: null, validation_status: 'INCOMPLETE', has_manual_correction: false, disposition: null, diff_reason: null,
+    }
+    mockApi({
+      'GET /attendance/bas-log-import/batches/7/review-summary': { incomplete_undecided: 1 },
+      'GET /attendance/bas-log-import/batches/7/review': [incompleteRow],
+      'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status: 'VALIDATED' })],
+      'POST /attendance/bas-log-import/batches/7/revalidate': {},
+      'POST /attendance/bas-log-import/staged-rows/50/correction': {},
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review')
+    await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument())
+    await user.selectOptions(batchSelect, '7')
+    await user.click(await screen.findByRole('button', { name: 'Add correction' }))
+    const dialog = within(screen.getByRole('dialog'))
+    const save = dialog.getByRole('button', { name: 'Save correction' })
+    expect(dialog.getByLabelText('Attendance date')).toHaveValue('18-09-2026')
+    expect(dialog.getByLabelText('Attendance date')).toHaveAttribute('readonly')
+    expect(save).toBeDisabled()
+    await user.type(dialog.getByLabelText(/Corrected IN time/), '09:00')
+    expect(save).toBeDisabled() // still missing a reason
+    await user.type(dialog.getByLabelText(/Reason/), 'Device offline, HR witnessed entry')
+    expect(save).toBeEnabled()
+    await user.click(save)
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith('/attendance/bas-log-import/staged-rows/50/correction', {
+        correctionType: 'ADD_MISSING_IN',
+        correctedValue: '2026-09-18T09:00',
+        reason: 'Device offline, HR witnessed entry',
+      }),
+    )
+  })
+
+  it('captures both missing punches in one correction action', async () => {
+    const blankRow = {
+      id: 53, batch_id: 7, employee_code: 'EMP-6', full_name: 'G H', attendance_date: '2026-09-21',
+      location: 'HO', device_id: 'BAS-EXCEL', proposed_in_time: null, proposed_out_time: null,
+      current_in_time: null, current_out_time: null, validation_status: 'INCOMPLETE', has_manual_correction: false, disposition: null,
+    }
+    mockApi({
+      'GET /attendance/bas-log-import/batches/7/review-summary': { incomplete_undecided: 1 },
+      'GET /attendance/bas-log-import/batches/7/review': [blankRow],
+      'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status: 'VALIDATED' })],
+      'POST /attendance/bas-log-import/batches/7/revalidate': {},
+      'POST /attendance/bas-log-import/staged-rows/53/both-missing-corrections': {},
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review')
+    await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument())
+    await user.selectOptions(batchSelect, '7')
+    await user.click(await screen.findByRole('button', { name: 'Add correction' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.type(dialog.getByLabelText('Corrected IN time'), '09:00')
+    await user.type(dialog.getByLabelText('Corrected OUT time'), '18:00')
+    await user.type(dialog.getByLabelText(/Reason/), 'Device was offline')
+    await user.click(dialog.getByRole('button', { name: 'Save both corrections' }))
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/attendance/bas-log-import/staged-rows/53/both-missing-corrections', {
+      correctedInTime: '2026-09-21T09:00', correctedOutTime: '2026-09-21T18:00', reason: 'Device was offline',
+    }))
+  })
+
+  it('allows an authorised preparer to override a BAS-supplied punch with an audited reason', async () => {
+    const suppliedRow = {
+      id: 51, batch_id: 7, employee_code: 'EMP-4', full_name: 'C D', attendance_date: '2026-09-19',
+      location: 'HO', device_id: 'BAS-EXCEL', proposed_in_time: '2026-09-19T09:00:00Z', proposed_out_time: '2026-09-19T18:00:00Z',
+      current_in_time: null, current_out_time: null, validation_status: 'VALID', has_manual_correction: false, disposition: null, diff_reason: null,
+    }
+    mockApi({
+      'GET /attendance/bas-log-import/batches/7/review-summary': { incomplete_undecided: 0 },
+      'GET /attendance/bas-log-import/batches/7/review': [suppliedRow],
+      'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status: 'VALIDATED' })],
+      'POST /attendance/bas-log-import/batches/7/revalidate': {},
+      'POST /attendance/bas-log-import/staged-rows/51/correction': {},
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review')
+    await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument())
+    await user.selectOptions(batchSelect, '7')
+    await user.click(await screen.findByRole('button', { name: 'Override BAS punch' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.selectOptions(dialog.getByLabelText('Correction type'), 'OVERRIDE_OUT')
+    await user.type(dialog.getByLabelText(/Corrected OUT time/), '18:30')
+    await user.type(dialog.getByLabelText(/Reason/), 'Verified late device upload')
+    await user.click(dialog.getByRole('button', { name: 'Save correction' }))
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/attendance/bas-log-import/staged-rows/51/correction', {
+      correctionType: 'OVERRIDE_OUT', correctedValue: '2026-09-19T18:30', reason: 'Verified late device upload',
+    }))
+  })
+
+  it('shows approved leave and blocks a BAS punch override for that employee-date', async () => {
+    const leaveRow = {
+      id: 52, batch_id: 7, employee_code: 'EMP-5', full_name: 'E F', attendance_date: '2026-09-20',
+      location: 'HO', device_id: 'BAS-EXCEL', proposed_in_time: '2026-09-20T09:00:00Z', proposed_out_time: '2026-09-20T18:00:00Z',
+      current_in_time: null, current_out_time: null, validation_status: 'VALID', has_manual_correction: false, disposition: null,
+      has_approved_leave: true, leave_type_code: 'EL', leave_type_name: 'Earned Leave', leave_session: 'FULL_DAY',
+    }
+    mockApi({
+      'GET /attendance/bas-log-import/batches/7/review-summary': { incomplete_undecided: 0 },
+      'GET /attendance/bas-log-import/batches/7/review': [leaveRow],
+      'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status: 'VALIDATED' })],
+      'POST /attendance/bas-log-import/batches/7/revalidate': {},
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review')
+    await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument())
+    await user.selectOptions(batchSelect, '7')
+    expect(await screen.findByText(/EL — Earned Leave/)).toBeInTheDocument()
+    expect(screen.getByText('Override blocked: approved leave')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Override BAS punch' })).not.toBeInTheDocument()
+  })
+
+  it('hides approve and reject for a preparer without BAS_IMPORT_APPROVE, but still allows cancel', async () => {
+    setPermissions(PREPARE_ONLY)
+    mockApi({
+      'GET /attendance/bas-log-import/batches/7/review-summary': { incomplete_undecided: 0 },
+      'GET /attendance/bas-log-import/batches/7/review': [],
+      'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status: 'SUBMITTED' })],
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review')
+    await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument())
+    await user.selectOptions(batchSelect, '7')
+    await screen.findByText(/still undecided/)
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel batch' })).toBeInTheDocument()
+  })
+
+  it('requires the typed confirmation phrase before rolling back an applied batch', async () => {
+    mockApi({
+      'GET /attendance/bas-log-import/batches/7/review-summary': { incomplete_undecided: 0 },
+      'GET /attendance/bas-log-import/batches/7/review': [],
+      'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status: 'APPLIED' })],
+      'POST /attendance/bas-log-import/batches/7/rollback': {},
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review')
+    await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument())
+    await user.selectOptions(batchSelect, '7')
+    await user.click(await screen.findByRole('button', { name: 'Roll back' }))
+    const dialog = within(screen.getByRole('dialog'))
+    const confirmButton = dialog.getByRole('button', { name: 'Roll back' })
+    expect(confirmButton).toBeDisabled()
+    await user.type(dialog.getByLabelText(/Reason/), 'Wrong file applied')
+    expect(confirmButton).toBeDisabled()
+    await user.type(dialog.getByLabelText(/Type/), 'ROLLBACK BAS APPLY')
+    expect(confirmButton).toBeEnabled()
+    await user.click(confirmButton)
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith('/attendance/bas-log-import/batches/7/rollback', {
+        reason: 'Wrong file applied',
+        confirmation: 'ROLLBACK BAS APPLY',
       }),
     )
   })

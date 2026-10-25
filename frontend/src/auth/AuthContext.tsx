@@ -88,6 +88,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMe(null)
   }, [])
 
+  useEffect(() => {
+    if (!me) return
+    const heartbeat = () => { apiClient.post('/auth/session/heartbeat').catch(() => {}) }
+    const closeSession = (event: PageTransitionEvent) => {
+      if (event.persisted) return
+      if (navigator.sendBeacon) navigator.sendBeacon('/api/auth/logout', new Blob([], { type: 'text/plain' }))
+      else fetch('/api/auth/logout', { method: 'POST', credentials: 'include', keepalive: true }).catch(() => {})
+    }
+    const interval = window.setInterval(heartbeat, 30000)
+    window.addEventListener('pagehide', closeSession)
+    return () => { window.clearInterval(interval); window.removeEventListener('pagehide', closeSession) }
+  }, [me])
+
   const value = useMemo<AuthContextValue>(() => {
     const decoded = token ? decodeJwt(token) : null
     const roles = extractRoles(decoded)

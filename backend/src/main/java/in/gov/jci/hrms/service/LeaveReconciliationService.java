@@ -15,7 +15,7 @@ import java.util.Set;
  * Governed historical-balance take-on for the statutory EL / HPL heads.
  * LEGACY -> RECONCILIATION_REQUIRED -> VERIFIED -> UNIFIED_ACTIVE; there is no shortcut and no typed balance.
  * UNKNOWN != ZERO: a NULL balance can never be certified or activated. The preparer (or importer) can never certify their own record.
- * Activation posts exactly one MIGRATION_OPENING_BALANCE ledger entry (never INITIAL_JOINING_CREDIT) and is idempotent and row-locked.
+ * Activation posts exactly one opening ledger entry (never INITIAL_JOINING_CREDIT) and is idempotent and row-locked.
  * CL / RH are calendar-year Leave Card entitlements credited by the accrual engine; they are not reconciled here.
  */
 @Service
@@ -90,7 +90,12 @@ public class LeaveReconciliationService {
   return reconciliations.saveAndFlush(r);
  }
 
- /** Exactly-once take-on: one immutable MIGRATION_OPENING_BALANCE ledger entry linked to the reconciliation. A retry returns the existing result. */
+ /**
+  * Exactly-once take-on: one immutable opening ledger entry linked to the reconciliation.
+  * A verified baseline take-on is itself the opening evidence, so it is adopted rather
+  * than posted a second time as MIGRATION_OPENING_BALANCE.  This keeps the statutory
+  * ledger and its running balance faithful to the certified opening amount.
+  */
  @Transactional
  public LeaveBalanceReconciliation activate(Long reconciliationId,Long activatorId){
   LeaveBalanceReconciliation r=lock(reconciliationId);
@@ -111,20 +116,27 @@ public class LeaveReconciliationService {
 
   BigDecimal certified=r.getProposedOpeningBalance();
   BigDecimal before=b.getPermanentBalance();
-  LeaveLedgerEntry opening=new LeaveLedgerEntry(r.getEmployee(),r.getLeaveType(),r.getTakeOnAsOfDate(),certified.subtract(before),
-   "Certified migration opening balance ("+r.getSourceType()+" "+r.getSourceReference()+")",LeaveLedgerSource.MIGRATION_OPENING_BALANCE);
-  opening.setTransactionCategory("MIGRATION_OPENING_BALANCE");
-  opening.setSanctionReference("LEAVE_RECONCILIATION#"+r.getId());
-  opening.setPreBalance(before); opening.setPostBalance(certified); opening.setPreBuffer(BigDecimal.ZERO); opening.setPostBuffer(BigDecimal.ZERO);
-  opening.setActorEmployee(activator); opening.setApproverEmployee(r.getVerifiedBy());
-  opening=ledger.saveAndFlush(opening);
+  LeaveLedgerEntry opening=ledger.findByEmployeeIdAndSourceAndEntryDateBetween(
+    r.getEmployee().getId(), LeaveLedgerSource.BASELINE_TAKEON, r.getTakeOnAsOfDate(), r.getTakeOnAsOfDate()).stream()
+   .filter(entry -> entry.getLeaveType().getId().equals(r.getLeaveType().getId()))
+   .filter(entry -> entry.getDeltaDays().compareTo(certified)==0)
+   .findFirst().orElse(null);
+  if(opening==null){
+   opening=new LeaveLedgerEntry(r.getEmployee(),r.getLeaveType(),r.getTakeOnAsOfDate(),certified.subtract(before),
+    "Certified migration opening balance ("+r.getSourceType()+" "+r.getSourceReference()+")",LeaveLedgerSource.MIGRATION_OPENING_BALANCE);
+   opening.setTransactionCategory("MIGRATION_OPENING_BALANCE");
+   opening.setSanctionReference("LEAVE_RECONCILIATION#"+r.getId());
+   opening.setPreBalance(before); opening.setPostBalance(certified); opening.setPreBuffer(BigDecimal.ZERO); opening.setPostBuffer(BigDecimal.ZERO);
+   opening.setActorEmployee(activator); opening.setApproverEmployee(r.getVerifiedBy());
+   opening=ledger.saveAndFlush(opening);
+  }
 
   b.setCreditedDays(certified); b.setAuthorityState(LeaveAuthorityState.UNIFIED_ACTIVE);
   balances.saveAndFlush(b);
 
   r.setOpeningLedgerEntry(opening); r.setActivatedAt(Instant.now()); r.setActivatedBy(activator);
   r.setStatus(LeaveReconciliationStatus.UNIFIED_ACTIVE);
-  record(r,"ACTIVATED",LeaveReconciliationStatus.VERIFIED,activatorId,certified,r.getTakeOnAsOfDate(),"ledger entry "+opening.getId());
+  record(r,"ACTIVATED",LeaveReconciliationStatus.VERIFIED,activatorId,certified,r.getTakeOnAsOfDate(),"opening ledger entry "+opening.getId());
   return reconciliations.saveAndFlush(r);
  }
 

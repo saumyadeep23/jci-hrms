@@ -14,6 +14,8 @@ public interface JciEccsCollectionDetailRepository extends JpaRepository<JciEccs
 
     List<JciEccsCollectionDetail> findByBatch_IdOrderByEmployeeIdAsc(Long batchId);
 
+    void deleteByBatch_Id(Long batchId);
+
     Optional<JciEccsCollectionDetail> findByBatch_IdAndEmployeeId(Long batchId, Long employeeId);
 
     /** Phase 5 concurrency hardening: two identical/duplicate debit-confirmation callbacks for the same
@@ -29,6 +31,13 @@ public interface JciEccsCollectionDetailRepository extends JpaRepository<JciEccs
      * exist yet (JCIECCS snapshot not requested before Payroll calculates), in which case this returns
      * empty and the resolver contributes zero to that employee's deductions for this run. */
     Optional<JciEccsCollectionDetail> findByBatch_PayrollRunIdAndEmployeeId(String payrollRunId, Long employeeId);
+
+    @Query("SELECT d FROM JciEccsCollectionDetail d WHERE d.batch.salaryYear = :salaryYear "
+            + "AND d.batch.salaryMonth = :salaryMonth AND d.batch.batchStatus = in.gov.jci.hrms.entity.JciEccsCollectionBatchStatus.LOCKED "
+            + "AND d.employeeId = :employeeId")
+    Optional<JciEccsCollectionDetail> findLockedMonthlyDemand(@Param("salaryYear") int salaryYear,
+                                                                @Param("salaryMonth") int salaryMonth,
+                                                                @Param("employeeId") Long employeeId);
 
     /** Phase 1 cash-vs-locked-snapshot check (JciEccsLoanService.postCashRepayment): a LOCKED batch whose
      * debit for this loan hasn't been confirmed yet (still PENDING_DEBIT) is the exact window where a cash

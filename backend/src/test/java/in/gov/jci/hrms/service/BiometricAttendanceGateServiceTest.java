@@ -56,20 +56,24 @@ class BiometricAttendanceGateServiceTest {
     @Mock private AttendancePolicyService policyService;
     @Mock private PunchIngestService ingestService;
     @Mock private PunchSubmissionService submissionService;
+    @Mock private AttendanceAuditService auditService;
 
     private BiometricAttendanceGateService gate;
     private RegisteredDevice mobileDevice;
     private UUID sessionRef;
 
+    private static final byte[] JPEG_FRAME = new byte[]{(byte) 0xFF, (byte) 0xD8, 1, 2, 3};
+
     @BeforeEach
     void setUp() {
         gate = new BiometricAttendanceGateService(faceTemplateService, deviceRepository, challengeService, livenessProvider, faceMatchProvider,
-                attestationProvider, policyService, ingestService, submissionService);
+                attestationProvider, policyService, ingestService, submissionService, auditService);
 
         mobileDevice = mock(RegisteredDevice.class);
         org.mockito.Mockito.lenient().when(mobileDevice.getId()).thenReturn(DEVICE_ID);
         org.mockito.Mockito.lenient().when(mobileDevice.getStatus()).thenReturn(DeviceApprovalStatus.APPROVED);
         org.mockito.Mockito.lenient().when(mobileDevice.isMobile()).thenReturn(true);
+        org.mockito.Mockito.lenient().when(faceMatchProvider.requiredProbeKind()).thenReturn(FaceMatchProvider.ProbeKind.EMBEDDING);
         sessionRef = UUID.randomUUID();
 
         when(policyService.current()).thenReturn(new AttendancePolicyService.Policy(
@@ -79,7 +83,7 @@ class BiometricAttendanceGateServiceTest {
     private BiometricPunchVerifyRequest request() {
         return new BiometricPunchVerifyRequest(sessionRef, PunchType.IN, "dev-1", UUID.randomUUID(), Instant.now(), new BigDecimal("28.6"),
                 new BigDecimal("77.2"), new BigDecimal("5"), 330, 1L, Base64.getEncoder().encodeToString(new byte[]{1, 2, 3}), "BLINK",
-                Base64.getEncoder().encodeToString("capture".getBytes()), List.of(Instant.now()), "probe-base64",
+                List.of(Base64.getEncoder().encodeToString(JPEG_FRAME)), List.of(Instant.now()), "probe-base64", null,
                 Platform.ANDROID_PLAY_INTEGRITY, "attestation-token");
     }
 
@@ -182,6 +186,51 @@ class BiometricAttendanceGateServiceTest {
         assertThat(gate.evaluate(EMPLOYEE_ID, request()).code()).isEqualTo("LIVENESS_FAILED");
         verify(faceMatchProvider, never()).match(any(), any(), any());
         verify(attestationProvider, never()).verify(any());
+    }
+
+    @Test
+    void check6_livenessBurstInvalid_wrongMediaType_denies_withoutCallingLivenessProvider() {
+        stubAllChecksUpToButNotIncluding(6);
+        BiometricPunchVerifyRequest badBurst = new BiometricPunchVerifyRequest(sessionRef, PunchType.IN, "dev-1", UUID.randomUUID(), Instant.now(),
+                new BigDecimal("28.6"), new BigDecimal("77.2"), new BigDecimal("5"), 330, 1L, Base64.getEncoder().encodeToString(new byte[]{1, 2, 3}),
+                "BLINK", List.of(Base64.getEncoder().encodeToString("not-an-image".getBytes())), List.of(Instant.now()), "probe-base64", null,
+                Platform.ANDROID_PLAY_INTEGRITY, "attestation-token");
+        rejectedOutcome("LIVENESS_BURST_INVALID");
+
+        assertThat(gate.evaluate(EMPLOYEE_ID, badBurst).code()).isEqualTo("LIVENESS_BURST_INVALID");
+        verify(livenessProvider, never()).assess(any());
+    }
+
+    @Test
+    void check6_livenessCaptureWindowStale_denies() {
+        stubAllChecksUpToButNotIncluding(6);
+        BiometricPunchVerifyRequest staleCapture = new BiometricPunchVerifyRequest(sessionRef, PunchType.IN, "dev-1", UUID.randomUUID(), Instant.now(),
+                new BigDecimal("28.6"), new BigDecimal("77.2"), new BigDecimal("5"), 330, 1L, Base64.getEncoder().encodeToString(new byte[]{1, 2, 3}),
+                "BLINK", List.of(Base64.getEncoder().encodeToString(JPEG_FRAME)), List.of(Instant.now().minusSeconds(3600)), "probe-base64", null,
+                Platform.ANDROID_PLAY_INTEGRITY, "attestation-token");
+        rejectedOutcome("LIVENESS_CAPTURE_WINDOW_INVALID");
+
+        assertThat(gate.evaluate(EMPLOYEE_ID, staleCapture).code()).isEqualTo("LIVENESS_CAPTURE_WINDOW_INVALID");
+        verify(livenessProvider, never()).assess(any());
+    }
+
+    @Test
+    void check7_faceMatchProviderUnavailable_denies_asDistinctCodeFromMismatch() {
+        stubAllChecksUpToButNotIncluding(7);
+        when(faceMatchProvider.match(eq(EMPLOYEE_ID), any(), any())).thenThrow(new FaceMatchProviderUnavailableException("vendor down"));
+        rejectedOutcome("FACE_MATCH_PROVIDER_UNAVAILABLE");
+
+        assertThat(gate.evaluate(EMPLOYEE_ID, request()).code()).isEqualTo("FACE_MATCH_PROVIDER_UNAVAILABLE");
+    }
+
+    @Test
+    void check7_rawImageProviderActive_missingProbeImage_denies_withoutCallingMatch() {
+        stubAllChecksUpToButNotIncluding(7);
+        when(faceMatchProvider.requiredProbeKind()).thenReturn(FaceMatchProvider.ProbeKind.RAW_IMAGE);
+        rejectedOutcome("FACE_PROBE_INVALID");
+
+        assertThat(gate.evaluate(EMPLOYEE_ID, request()).code()).isEqualTo("FACE_PROBE_INVALID");
+        verify(faceMatchProvider, never()).match(any(), any(), any());
     }
 
     @Test

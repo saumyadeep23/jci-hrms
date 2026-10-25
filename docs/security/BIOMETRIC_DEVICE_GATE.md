@@ -3,9 +3,10 @@
 **Scope:** menu relocation/rename, Profile-facing biometric enrollment review lifecycle, device
 registration (max 2 active devices, mobile-mandatory, server-issued device credential), an admin
 review screen, and an 8-point server-side gate that must pass before any biometric attendance
-record is created. Migrations `V237`-`V240`. No real liveness/PAD/deepfake or platform-attestation
-vendor is wired in this codebase — the shipped defaults are fail-closed stubs that always deny; see
-§3.
+record is created. Migrations `V237`-`V240`. The shipped DEFAULTS are still fail-closed stubs that
+always deny (see §3); two configuration-driven real implementations — a CompreFace-backed
+`FaceMatchProvider` and a Minivision-backed `LivenessProvider` — now exist but are **off by
+default** (§3a/§3b). No platform-attestation vendor (Play Integrity/App Attest) is wired at all.
 
 ---
 
@@ -52,11 +53,11 @@ blanket one.
 Three interfaces, following the existing `RpSenioritySnapshotVerifier`/
 `UnavailableRpSenioritySnapshotVerifier`/`SeniorityRegisterAdapterImpl` seam pattern:
 
-| Interface | Default implementation | Behavior |
-|---|---|---|
-| `FaceMatchProvider` | `EmbeddingCosineFaceMatchProvider` (`@Component`, always registered) | **Real** comparator — delegates to `FaceTemplateService`'s existing cosine-similarity match. Not a stub; there is no vendor seam needed here unless a different comparison algorithm is ever wanted. |
-| `LivenessProvider` | `UnavailableLivenessProvider` (`@Component @Profile("!test") @ConditionalOnMissingBean(name="realLivenessProviderImpl")`) | **Always denies** (`LIVENESS_PROVIDER_UNAVAILABLE`). No PAD/deepfake-risk vendor is wired. |
-| `AttestationProvider` | `UnavailableAttestationProvider` (same pattern, bean name `realAttestationProviderImpl`) | **Always denies** (`ATTESTATION_PROVIDER_UNAVAILABLE`). No Play Integrity / App Attest verification is wired. |
+| Interface | Default implementation | Alternative real implementation | Behavior |
+|---|---|---|---|
+| `FaceMatchProvider` | `EmbeddingCosineFaceMatchProvider` (`@Component`, always registered, effectively `@Primary` when CompreFace mode is off) | `CompreFaceFaceMatchProvider` (`@Primary @ConditionalOnProperty(hrms.biometric.compreface.enabled=true)`) — see §3a | Default: real in-house embedding comparator — delegates to `FaceTemplateService`'s cosine-similarity match. CompreFace mode: queries a self-hosted CompreFace Recognition service with a raw probe image instead. |
+| `LivenessProvider` | `UnavailableLivenessProvider` (`@Component @Profile("!test") @ConditionalOnMissingBean(name="realLivenessProviderImpl")`) | `MinivisionLivenessProvider` (bean name `realLivenessProviderImpl`, `@ConditionalOnProperty(hrms.biometric.minivision.enabled=true)`) — see §3b | Default: **always denies** (`LIVENESS_PROVIDER_UNAVAILABLE`). Minivision mode: calls a local sidecar wrapping the Minivision Silent-Face-Anti-Spoofing model; still fails closed on any ambiguity. |
+| `AttestationProvider` | `UnavailableAttestationProvider` (same pattern, bean name `realAttestationProviderImpl`) | none | **Always denies** (`ATTESTATION_PROVIDER_UNAVAILABLE`). No Play Integrity / App Attest verification is wired. |
 
 **To wire a real vendor:** add a `@Component @Primary @Profile("!test")` bean of the relevant
 interface, named so the `@ConditionalOnMissingBean` on the stub above stops matching (mirror
@@ -69,6 +70,86 @@ Tests needing a controllable pass/fail double (e.g. `BiometricAttendanceGateIT`)
 `TestLivenessProvider`/`TestAttestationProvider` (`src/test/java`, `@Profile("test")`), keyed by
 employee id and defaulting to deny until a test explicitly calls `forcePass(employeeId)` —
 mirroring `TestSeniorityAdapter`'s own pattern.
+
+### 3a. CompreFace mode — a deliberate, scoped departure from "never an image"
+
+`CompreFaceFaceMatchProvider` (off unless `hrms.biometric.compreface.enabled=true` — see
+`docker/compreface/README.md` for full local setup, API-key creation, and verification commands)
+queries a self-hosted [CompreFace](https://github.com/exadel-inc/CompreFace) Recognition service.
+CompreFace compares raw **images**, not pre-computed embeddings, so enabling this provider is not a
+transparent swap:
+
+- `FaceMatchProvider.requiredProbeKind()` returns `RAW_IMAGE` for this provider; the gate then reads
+  the verify request's `faceProbeImageBase64` field instead of the embedding-only `faceProbeBase64`
+  field (`BiometricAttendanceGateService`, gate check #7). A raw probe image therefore transits from
+  the mobile client, through this backend (decoded only long enough to validate size/media-type via
+  `BiometricCaptureLimits`, then forwarded and discarded), to the CompreFace container — it is
+  **never written to disk, the database, or any log** by this codebase, but it does leave the
+  embedding-only boundary the rest of the system (`FaceTemplateService`, standard enrolment) keeps.
+  **Review this against the compliance posture in CLAUDE.md (Aadhaar-linked data, STQC/CERT-In)
+  before enabling it outside local dev.**
+- Populating CompreFace's own face gallery (one "subject" per employee, keyed by
+  `employeeId.toString()`) is a manual operator step today (CompreFace's own Admin UI/API) —
+  `CompreFaceFaceMatchProvider` only queries `/api/v1/recognition/recognize`, it does not enrol.
+  A never-enrolled employee and a genuine non-match both resolve to `MISMATCH`, never
+  `TEMPLATE_MISSING` (CompreFace's response shape doesn't distinguish the two).
+- A vendor failure (unreachable, timeout, non-2xx, malformed JSON, missing API key) throws
+  `FaceMatchProviderUnavailableException` rather than returning a `Verification` — the gate catches
+  this and denies with the client-facing code `FACE_MATCH_PROVIDER_UNAVAILABLE`, distinct from an
+  ordinary `FACE_MISMATCH`. `FaceTemplateService.Result` (the enum the default embedding path
+  returns) is intentionally left untouched — it is shared with the general (non-biometric-gate)
+  punch pipeline, which never needs an "unavailable" state since its own comparator is in-house math.
+- CompreFace's own Postgres holds the enrolled face images in its own storage, outside
+  `BiometricTemplateCrypto`'s encryption boundary entirely — a separate operational/compliance
+  consideration from the biometric vault described in §5.
+- On a successful CompreFace match, the general punch pipeline's own embedding-based re-verification
+  (`PunchIngestService.ingest`, which normally re-checks `faceProbeBase64` against
+  `policy.faceRequired()`) is bypassed for that one call — there is no embedding to hand it. The
+  resulting `MobilePunch.verificationResult` column reads `NOT_PERFORMED` for a CompreFace-gated
+  punch (the authoritative verdict lives in the `BIOMETRIC_FACE_MATCH_CHECK` audit event instead,
+  see §6a) — a known, intentional difference from the embedding-provider path, not a bug.
+
+### 3b. Minivision mode — local anti-spoofing sidecar
+
+`MinivisionLivenessProvider` (bean name `realLivenessProviderImpl`, off unless
+`hrms.biometric.minivision.enabled=true` — see `docker/minivision/README.md` for the exact HTTP
+contract, a skeleton FastAPI sidecar, and verification commands) calls a local inference service
+wrapping the [Minivision Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing)
+model. Unlike CompreFace, this needed no change to the "never interpret capture content in Java"
+boundary — `LivenessAssessmentRequest.frames` was always meant to carry opaque capture bytes to a
+vendor SDK; it is now a bounded burst (`BiometricCaptureLimits.MIN_LIVENESS_FRAMES`-`MAX_LIVENESS_FRAMES`,
+each frame JPEG/PNG-sniffed and size-capped) instead of one opaque blob, so a future mobile client
+can send several still frames across the challenge's cue sequence rather than a single image.
+
+No model weights are downloaded or bundled by this codebase, anywhere — `docker/minivision/` ships
+only the HTTP contract and an unfilled skeleton; you obtain weights from the upstream project
+yourself. Until filled in, the skeleton sidecar returns HTTP 503, which this provider correctly
+treats as `LIVENESS_PROVIDER_UNAVAILABLE` rather than silently passing.
+
+Fails closed on: sidecar unreachable/timeout, non-2xx, malformed JSON, missing `live`/`score`
+fields, or `score` below `hrms.biometric.minivision.score-threshold` (default `0.90`) — all
+collapse to `LivenessResult.deny(...)`, never a thrown exception past this class's own boundary.
+`BiometricAttendanceGateService` distinguishes the vendor-down case
+(`reasonCode="LIVENESS_PROVIDER_UNAVAILABLE"`, client-facing code `LIVENESS_PROVIDER_UNAVAILABLE`)
+from an ordinary negative liveness verdict (client-facing code `LIVENESS_FAILED`).
+
+### 3c. Environment variables (both off by default)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HRMS_BIOMETRIC_COMPREFACE_ENABLED` | `false` | Master switch for §3a |
+| `HRMS_BIOMETRIC_COMPREFACE_BASE_URL` | `http://localhost:8000` | CompreFace front-end/API entry point |
+| `HRMS_BIOMETRIC_COMPREFACE_API_KEY` | *(blank)* | Recognition service API key — blank while enabled fails closed (`FaceMatchProviderUnavailableException`), never silently skips the check |
+| `HRMS_BIOMETRIC_COMPREFACE_CONNECT_TIMEOUT_MS` / `..._READ_TIMEOUT_MS` | `3000` / `5000` | HTTP timeouts to CompreFace |
+| `HRMS_BIOMETRIC_MINIVISION_ENABLED` | `false` | Master switch for §3b |
+| `HRMS_BIOMETRIC_MINIVISION_BASE_URL` | `http://localhost:8001` | Local sidecar entry point |
+| `HRMS_BIOMETRIC_MINIVISION_SCORE_THRESHOLD` | `0.90` | Minimum liveness score to pass, independent of `live=true/false` |
+| `HRMS_BIOMETRIC_MINIVISION_MIN_FRAMES` / `..._MAX_FRAMES` | `1` / `8` | Burst size bounds (also enforced request-side by `BiometricCaptureLimits`) |
+| `HRMS_BIOMETRIC_MINIVISION_CONNECT_TIMEOUT_MS` / `..._READ_TIMEOUT_MS` | `3000` / `8000` | HTTP timeouts to the sidecar |
+
+Full local setup and `curl` verification commands for each: `docker/compreface/README.md`,
+`docker/minivision/README.md`. Fail-closed contract tests that need neither vendor actually running
+(a loopback HTTP server stands in): `mvn -f backend/pom.xml -q test -Dtest=CompreFaceFaceMatchProviderTest,MinivisionLivenessProviderTest`.
 
 ## 4. Device credential — asymmetric keypair, not a shared secret
 
@@ -116,8 +197,8 @@ controllers are untouched. Checks run in order, each a hard deny with no accept-
 | 3 | At least one approved active mobile device exists | `NO_APPROVED_MOBILE_DEVICE` (in practice unreachable once check 2 passes, since check 2 already requires the current device to be mobile — kept as an explicit, independently-tested guard per the acceptance spec, not removed as "redundant") |
 | 4 | Current device registered to this employee | `DEVICE_NOT_REGISTERED` |
 | 5 | Challenge valid, unexpired, unused (signature-verified) | `CHALLENGE_NOT_FOUND`, `CHALLENGE_EXPIRED`, `CHALLENGE_SIGNATURE_INVALID` |
-| 6 | Liveness / PAD / deepfake-risk passes | `LIVENESS_FAILED` |
-| 7 | Facial match passes | `FACE_MISMATCH`, `FACE_TEMPLATE_MISSING`, `FACE_PROBE_INVALID` |
+| 6 | Capture burst well-formed (count/size/media-type), captured within the challenge's TTL window, then liveness / PAD / deepfake-risk passes | `LIVENESS_BURST_INVALID`, `LIVENESS_CAPTURE_WINDOW_INVALID`, `LIVENESS_PROVIDER_UNAVAILABLE`, `LIVENESS_FAILED` |
+| 7 | Probe present for the active provider, then facial match passes | `FACE_PROBE_INVALID`, `FACE_MATCH_PROVIDER_UNAVAILABLE`, `FACE_MISMATCH`, `FACE_TEMPLATE_MISSING` |
 | 8 | Platform attestation passes | `ATTESTATION_FAILED` |
 
 On any denial, `PunchIngestService.rejectPreGate(...)` writes the same `MobilePunch` evidence shape
@@ -133,13 +214,45 @@ mutation of a row once `status='CONSUMED'` — a verified challenge can never be
 application code has a bug. `BiometricAttendanceGateIT.replayingAConsumedChallenge_isDenied_...`
 proves this end-to-end with a real signature.
 
+### 6a. Capture contract hardening and audit events
+
+- **Nonce/challenge binding**: the device signature over the challenge nonce (check #5) remains the
+  only *cryptographically* bound evidence — that protocol change lives in the mobile client, out of
+  scope here. On top of it, the gate now passes the same `sessionRef` the signature was checked
+  against through to `LivenessProvider`/`AttestationProvider` as a correlation identifier, and
+  enforces **temporal** binding: every frame's timestamp must fall within
+  `[now - BIOMETRIC_CHALLENGE_TTL_SECONDS, now + 5s]`, denying `LIVENESS_CAPTURE_WINDOW_INVALID`
+  otherwise — a burst captured well before or after the challenge window cannot be the one that was
+  live-captured for it, even without a per-byte signature.
+- **Payload limits & media types**: `BiometricCaptureLimits` is the single place bounding frame
+  count (1-8), per-frame/probe decoded size (≤1.5MB), and media type (JPEG/PNG magic-byte sniffed,
+  never trusting a claimed content-type) — enforced both by `BiometricPunchVerifyRequest`'s bean
+  validation (request shape) and again inside whichever provider decodes the bytes (defensive,
+  fail-closed on any mismatch: `LIVENESS_BURST_INVALID` / `FACE_PROBE_INVALID`).
+- **Expiry & idempotency**: covered by the challenge TTL (check #5) plus the capture-window check
+  above for the biometric-specific evidence, and by the general pipeline's existing
+  `clientUuid`/duplicate-window idempotency (`PunchSubmissionService`) for the punch itself — neither
+  is duplicated here.
+- **Audit events**: `BiometricAttendanceGateService` writes one `AttendanceAuditService.record(...)`
+  event per vendor-seam decision — `BIOMETRIC_LIVENESS_CHECK`, `BIOMETRIC_FACE_MATCH_CHECK`,
+  `BIOMETRIC_ATTESTATION_CHECK` — carrying only employee id, device id, and the outcome/reason code,
+  **never** capture bytes or the probe/embedding itself (see `AttendanceAuditService`'s own class
+  javadoc, unchanged, and `CompreFaceFaceMatchProviderTest`/`MinivisionLivenessProviderTest`'s
+  "never logs the raw bytes" tests for the vendor-call logging itself).
+- **Distinct client-facing errors**: enrolment-pending (`BIOMETRIC_PROFILE_NOT_APPROVED`),
+  device-not-approved (`DEVICE_NOT_APPROVED`/`DEVICE_NOT_MOBILE`/`DEVICE_NOT_REGISTERED`),
+  liveness-denied (`LIVENESS_FAILED`) vs. liveness-provider-down (`LIVENESS_PROVIDER_UNAVAILABLE`),
+  and face-mismatch (`FACE_MISMATCH`) vs. face-match-provider-down
+  (`FACE_MATCH_PROVIDER_UNAVAILABLE`) are now all distinguishable codes, each with its own
+  client-safe message in `BiometricPunchController.rejectionMessage(...)`.
+
 ### Policy keys (`attendance_engine_policy`, `V239`)
 
 | Key | Default | Effect |
 |---|---|---|
 | `BIOMETRIC_CHALLENGE_TTL_SECONDS` | `60` | Challenge validity window |
 | `BIOMETRIC_CHALLENGE_RATE_LIMIT_PER_MINUTE` | `10` | Per (employee, device) challenge-issuance limit |
-| `BIOMETRIC_LIVENESS_REQUIRED` | `true` | Gate denies unless `LivenessProvider` passes — effectively always-deny today since no vendor is wired |
+| `BIOMETRIC_LIVENESS_REQUIRED` | `true` | Gate denies unless `LivenessProvider` passes — always-deny with the default stub, or the real Minivision verdict when `hrms.biometric.minivision.enabled=true` (§3b) |
 | `BIOMETRIC_ATTESTATION_REQUIRED` | `true` | Same, for `AttestationProvider` |
 
 Both `_REQUIRED` flags exist so a real vendor integration can be rolled out gradually (wire the
@@ -187,8 +300,24 @@ so a future native mobile app can call it.
 
 ## 10. Known follow-ups (not built here)
 
-- No real `LivenessProvider`/`AttestationProvider` vendor — see §3.
+- No `AttestationProvider` vendor at all (Play Integrity / App Attest) — see §3. `LivenessProvider`
+  and `FaceMatchProvider` now each have a real, configuration-driven, **off-by-default**
+  implementation (§3a/§3b); neither is enabled for any environment by default, and enabling
+  CompreFace mode is a scoped departure from the embedding-only guarantee (§3a) that needs its own
+  compliance review before use beyond local dev.
+- **No native mobile app exists** to actually produce a frame burst, an attestation token, or a
+  device-signed challenge response in the field — `BiometricPunchController` exists so a future
+  native app can call it, but nothing in this codebase (including the two new sidecars above) stands
+  in for that client. Both sidecar setups (`docker/compreface/`, `docker/minivision/`) are local
+  backend-seam testing aids, not a path to a production biometric punch on their own.
+- No automated CompreFace enrolment pipeline from `FaceTemplateService` — populating CompreFace's
+  gallery is a manual operator step (§3a).
+- The Minivision sidecar skeleton (`docker/minivision/app/main.py`) ships unfilled by design — no
+  model weights are downloaded or bundled anywhere in this codebase.
 - No key-rotation mechanism for either encryption vault (`DocumentVaultCrypto` or
   `BiometricTemplateCrypto`).
 - `DEVICE_BINDING_REQUIRED` (general punch pipeline flag, `V120`) remains independent of this
   feature's gate, which always enforces device binding regardless of that flag's value.
+- The capture-window binding in §6a is backend-only (frame timestamps vs. the challenge TTL) — it is
+  not a cryptographic binding of the capture bytes to the nonce, since that requires a mobile-client
+  protocol change (signing frames+nonce together) that is out of scope without a native app.

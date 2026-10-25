@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -96,6 +97,40 @@ public class PayrollBatch implements Auditable {
 
     @Column(name = "voucher_ref_no", length = 50)
     private String voucherRefNo;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "disbursed_by")
+    private Employee disbursedBy;
+
+    @Column(name = "disbursed_at")
+    private Instant disbursedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false, length = 20)
+    private PayrollBatchPaymentStatus paymentStatus = PayrollBatchPaymentStatus.PENDING;
+
+    @Column(name = "historical_import_id")
+    private Long historicalImportId;
+
+    /**
+     * Bumped only when PayrollBatchComputationService.processBatch() successfully completes a
+     * RECOMPUTE of an already-CALCULATED batch (a genuine, confirmed rerun) - see
+     * PayrollBatchCalculationAttempt.targetRunVersion. Every SalaryTdsEntry is pinned to the
+     * run_version it was prepared against, so a rerun invalidates prior approvals simply by
+     * changing which run_version counts as current - nothing is deleted or flagged stale.
+     */
+    @Column(name = "run_version", nullable = false)
+    private int runVersion = 1;
+
+    /**
+     * Coordinates every batch-total-mutating operation (calculation-attempt claim, processBatch,
+     * SalaryTdsEntry prepare/approve/reopen, finalizeBatch, and the legacy TdsService override
+     * guard) through one lock - see PayrollBatchRepository's PESSIMISTIC_WRITE fetch-for-update
+     * method, which every one of those acquires first.
+     */
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     @CreationTimestamp
     @Column(name = "created_at")
@@ -227,12 +262,69 @@ public class PayrollBatch implements Auditable {
         return voucherRefNo;
     }
 
+    public void setVoucherRefNo(String voucherRefNo) {
+        this.voucherRefNo = voucherRefNo;
+    }
+
+    public void setFinanceApprovedBy(Employee financeApprovedBy) {
+        this.financeApprovedBy = financeApprovedBy;
+    }
+
+    public void setFinanceApprovedAt(Instant financeApprovedAt) {
+        this.financeApprovedAt = financeApprovedAt;
+    }
+
+    public void setFinanceRemarks(String financeRemarks) {
+        this.financeRemarks = financeRemarks;
+    }
+
+    public Employee getDisbursedBy() {
+        return disbursedBy;
+    }
+
+    public void setDisbursedBy(Employee disbursedBy) {
+        this.disbursedBy = disbursedBy;
+    }
+
+    public Instant getDisbursedAt() {
+        return disbursedAt;
+    }
+
+    public void setDisbursedAt(Instant disbursedAt) {
+        this.disbursedAt = disbursedAt;
+    }
+
+    public PayrollBatchPaymentStatus getPaymentStatus() {
+        return paymentStatus;
+    }
+
+    public void setPaymentStatus(PayrollBatchPaymentStatus paymentStatus) {
+        this.paymentStatus = paymentStatus;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    /** Historical imports are completed records brought across from the legacy payroll system, not batches in the live HR/Finance workflow. */
+    public boolean isHistoricalImport() {
+        return historicalImportId != null;
+    }
+
+    public int getRunVersion() {
+        return runVersion;
+    }
+
+    public void setRunVersion(int runVersion) {
+        this.runVersion = runVersion;
+    }
+
+    public long getVersion() {
+        return version;
     }
 
     @Override

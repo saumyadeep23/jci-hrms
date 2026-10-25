@@ -245,7 +245,7 @@ public class DailyAttendance implements Auditable {
      */
     public static AttendanceStatus toCoarseStatus(AttendanceDetailStatus detailStatus) {
         return switch (detailStatus) {
-            case PRESENT, GRACE_APPLIED, LATE_SHORT_HOURS, REQUIRES_REGULARIZATION, UNAUTHORIZED_LATE, ON_TOUR, IN_PROGRESS ->
+            case PRESENT, GRACE_APPLIED, LATE_SHORT_HOURS, REQUIRES_REGULARIZATION, UNAUTHORIZED_LATE, ON_TOUR, IN_PROGRESS, WORKED_HOLIDAY, WORKED_WEEKOFF ->
                     AttendanceStatus.PRESENT;
             case HALF_DAY_PRESENT, HALF_DAY_SHORT, HALF_DAY_ABSENT -> AttendanceStatus.HALF_DAY;
             case ABSENT, MISSED_PUNCH -> AttendanceStatus.ABSENT;

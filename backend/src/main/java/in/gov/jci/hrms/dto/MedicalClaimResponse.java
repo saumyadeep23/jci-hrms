@@ -22,11 +22,23 @@ public record MedicalClaimResponse(
         LocalDate submissionDate,
         String verifiedBy,
         String approvedByFinance,
+        String treatmentDescription,
+        String illnessLocation,
+        LocalDate treatmentStartDate,
+        LocalDate treatmentCompletionDate,
+        boolean continuingTreatment,
+        int currentVersion,
         Instant createdAt,
         Instant updatedAt,
-        List<MedicalClaimItemResponse> items
+        List<MedicalClaimItemResponse> items,
+        List<MedicalClaimBillLineResponse> billLines
 ) {
     public static MedicalClaimResponse from(MedicalClaim claim, List<MedicalClaimItemResponse> items) {
+        return from(claim, items, List.of());
+    }
+
+    public static MedicalClaimResponse from(MedicalClaim claim, List<MedicalClaimItemResponse> items,
+                                              List<MedicalClaimBillLineResponse> billLines) {
         EmployeeDependent dependent = claim.getDependent();
         return new MedicalClaimResponse(
                 claim.getId(),
@@ -41,9 +53,24 @@ public record MedicalClaimResponse(
                 claim.getSubmissionDate(),
                 claim.getVerifiedBy(),
                 claim.getApprovedByFinance(),
+                claim.getTreatmentDescription(),
+                claim.getIllnessLocation(),
+                claim.getTreatmentStartDate(),
+                claim.getTreatmentCompletionDate(),
+                claim.isContinuingTreatment(),
+                claim.getCurrentVersion(),
                 claim.getCreatedAt(),
                 claim.getUpdatedAt(),
-                items
+                items,
+                billLines
         );
+    }
+
+    /** Splices in bill lines fetched separately (MedicalClaimBillLineService), without rebuilding the rest. */
+    public MedicalClaimResponse withBillLines(List<MedicalClaimBillLineResponse> billLines) {
+        return new MedicalClaimResponse(id, claimNumber, employeeId, employeeCode, dependentId, dependentName,
+                totalClaimedAmount, totalAllowedAmount, status, submissionDate, verifiedBy, approvedByFinance,
+                treatmentDescription, illnessLocation, treatmentStartDate, treatmentCompletionDate,
+                continuingTreatment, currentVersion, createdAt, updatedAt, items, billLines);
     }
 }

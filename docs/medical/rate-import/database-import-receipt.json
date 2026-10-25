@@ -1,0 +1,33 @@
+{
+  "database": "local jcihrms",
+  "schema": "public.medical_rate_masters",
+  "import_date": "2026-10-24",
+  "maker_employee_code": "2827",
+  "maker_name": "BITAN BISWAS",
+  "source_documents": 4,
+  "source_entries": 2285,
+  "pending_master_rows": 2633,
+  "active_imported_rows": 0,
+  "counts": {
+    "Approved Bed Charge Rate.pdf": 101,
+    "Approved package charges.pdf": 453,
+    "JCI Medical Book New Rate 2025 - Annex - A & B.pdf": 2078,
+    "Spectacles.pdf": 1
+  },
+  "undated_chart_effective_from": "2026-10-01",
+  "spectacles_effective_from": "2022-11-16",
+  "checks": [
+    "Maker and dates verified in database",
+    "Repeat pending import created zero additional rows",
+    "All four original PDF content checksums match database bytes",
+    "All imported masters are PENDING_REVIEW"
+  ],
+  "remaining": [
+    "Independent checker review/approval",
+    "Unverified units and category mappings",
+    "Obscured third bed-grade label retained unresolved; no all-grade activation",
+    "Source overlaps and package repetitions retained separately",
+    "Handwritten bed-chart amendments preserved in original PDF; not separately activated",
+    "No employee eligibility rates activated"
+  ]
+}

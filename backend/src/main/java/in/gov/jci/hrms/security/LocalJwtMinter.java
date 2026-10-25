@@ -42,7 +42,13 @@ public class LocalJwtMinter {
         return JwtAuthMode.parse(authMode) == JwtAuthMode.LOCAL_DEV;
     }
 
-    public String mint(String subject, Long employeeId, Collection<String> roleCodes, Duration ttl) {
+    /**
+     * {@code sessionTokenId} becomes the JWT's standard "jti" claim - AuthSessionValidator reads
+     * it back on every authenticated request to decide whether this specific session is still
+     * ACTIVE (see V248/AuthSession). Callers must mint with the same id they persisted via
+     * AuthSessionService.createSession.
+     */
+    public String mint(String subject, Long employeeId, Collection<String> roleCodes, Duration ttl, String sessionTokenId) {
         if (!isAvailable()) {
             throw new IllegalStateException("Password-login JWT minting is only available when security.auth.mode=local-dev "
                     + "(active mode: " + authMode + "); an external OIDC IdP is authoritative otherwise.");
@@ -54,6 +60,7 @@ public class LocalJwtMinter {
                 .claim("realm_access", Map.of("roles", roleCodes))
                 .issueTime(Date.from(now))
                 .expirationTime(Date.from(now.plus(ttl)))
+                .jwtID(sessionTokenId)
                 .build();
         try {
             SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);

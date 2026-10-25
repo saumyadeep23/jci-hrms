@@ -1,3 +1,4 @@
+import { shouldRetryQuery } from './api/queryRetry'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -11,7 +12,7 @@ import { NetworkStatusBanner } from './components/common/NetworkStatusBanner.tsx
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: shouldRetryQuery,
       staleTime: 30_000,
       refetchOnWindowFocus: false,
     },

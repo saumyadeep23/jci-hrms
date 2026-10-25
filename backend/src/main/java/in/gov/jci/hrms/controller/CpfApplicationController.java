@@ -39,7 +39,7 @@ public class CpfApplicationController {
     /** Task 4 Part 20: widened to EMPLOYEE for self-service (Simulator + Apply for Loan), restricted to
      * the caller's own employeeCode via @cpfApplicationSec.isSelf - admins retain unrestricted access. */
     @GetMapping("/eligibility")
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN') or (hasRole('EMPLOYEE') and @cpfApplicationSec.isSelf(authentication, #employeeCode))")
+    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN') or (@employeeSelfService.isEmployee(authentication) and @cpfApplicationSec.isSelf(authentication, #employeeCode))")
     public CpfApplicationEligibilityResponse eligibility(@RequestParam String employeeCode, @RequestParam String purposeCode,
                                                           @RequestParam(required = false) java.math.BigDecimal basicPlusDa,
                                                           @RequestParam(required = false) java.math.BigDecimal propertyCost,
@@ -53,7 +53,7 @@ public class CpfApplicationController {
     }
 
     @GetMapping("/employee/{employeeCode}")
-    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN') or (hasRole('EMPLOYEE') and @cpfApplicationSec.isSelf(authentication, #employeeCode))")
+    @PreAuthorize("hasAnyRole('FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN') or (@employeeSelfService.isEmployee(authentication) and @cpfApplicationSec.isSelf(authentication, #employeeCode))")
     public List<CpfApplicationResponse> byEmployee(@PathVariable String employeeCode) {
         return applicationService.findByEmployee(employeeCode);
     }
@@ -63,7 +63,7 @@ public class CpfApplicationController {
      * Sanction/disburse/reject remain CPF_ADMIN-only, untouched - "may not approve own
      * application" stays enforced by simply never granting EMPLOYEE those three endpoints. */
     @PostMapping
-    @PreAuthorize("hasAnyRole('CPF_ADMIN', 'SUPER_ADMIN') or (hasRole('EMPLOYEE') and @cpfApplicationSec.isSelf(authentication, #request.employeeCode()))")
+    @PreAuthorize("hasAnyRole('CPF_ADMIN', 'SUPER_ADMIN') or (@employeeSelfService.isEmployee(authentication) and @cpfApplicationSec.isSelf(authentication, #request.employeeCode()))")
     public ResponseEntity<CpfApplicationResponse> apply(@Valid @RequestBody CpfApplicationRequest request, Authentication authentication) {
         String createdBy = SecurityUtils.currentUsername(authentication);
         CpfApplicationResponse created = applicationService.apply(request, createdBy != null ? createdBy : "system");

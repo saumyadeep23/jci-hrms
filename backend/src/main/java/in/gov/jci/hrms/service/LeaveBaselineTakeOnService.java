@@ -153,7 +153,7 @@ public class LeaveBaselineTakeOnService {
     }
 
     public List<BaselineTakeOnResponse> history() {
-        return baselineRepository.findTop100ByOrderByCreatedAtDesc().stream().map(BaselineTakeOnResponse::from).toList();
+        return baselineRepository.findAllByOrderByCreatedAtDesc().stream().map(BaselineTakeOnResponse::from).toList();
     }
 
     private void applyApprovedBaseline(LeaveBaselineInitialization baseline, BaselineTakeOnRequest request) {

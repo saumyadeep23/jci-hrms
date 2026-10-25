@@ -42,6 +42,17 @@ public class CpfWithdrawalMasterController {
         return masterService.listPurposes();
     }
 
+    /** Section 6 fix (merged Loans & Advances dashboard): the simulator/Apply-for-Loan modal are
+     * ALL_STAFF-reachable but previously called the CPF_VIEW-gated /purposes above, producing an
+     * access-denied for every ordinary employee. This narrower, active-only endpoint is deliberately
+     * not CPF_VIEW-gated - it carries no administrative/inactive data, only what any employee needs to
+     * pick a purpose to self-serve against. */
+    @GetMapping("/purposes/active")
+    @PreAuthorize("isAuthenticated()")
+    public List<CpfWithdrawalPurposeResponse> activePurposes() {
+        return masterService.listActivePurposes();
+    }
+
     @GetMapping("/heads")
     @PreAuthorize("@rbac.hasPermission(authentication, 'CPF_VIEW')")
     public List<CpfHeadMasterResponse> heads() {

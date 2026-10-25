@@ -40,7 +40,7 @@ public class PayrollReportService {
         SUMMARY_SHEET, CPF_SCHEDULE, INCOME_TAX_SCHEDULE, NPS_SCHEDULE, PTAX_SCHEDULE, COOPERATIVE_SCHEDULE, RECREATION_CLUB_SCHEDULE
     }
 
-    public enum ExportFormat { JSON, CSV }
+    public enum ExportFormat { JSON, CSV, XLSX }
 
     private static final int HEAD_CPF = 27;
     private static final int HEAD_VPF = 28;

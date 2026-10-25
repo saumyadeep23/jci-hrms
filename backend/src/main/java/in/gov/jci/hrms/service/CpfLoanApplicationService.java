@@ -3,6 +3,8 @@ package in.gov.jci.hrms.service;
 import in.gov.jci.hrms.dto.CpfLoanApplicationRequest;
 import in.gov.jci.hrms.dto.CpfLoanApplicationResponse;
 import in.gov.jci.hrms.dto.CpfLoanEligibilityResponse;
+import in.gov.jci.hrms.dto.CpfLoanProjectedScheduleResponse;
+import in.gov.jci.hrms.dto.CpfLoanProjectedScheduleResponse.CpfLoanProjectedInstallmentRow;
 import in.gov.jci.hrms.dto.CpfLoanRecoveryHistoryEntryResponse;
 import in.gov.jci.hrms.dto.CpfLoanSanctionRequest;
 import in.gov.jci.hrms.dto.CpfResolvedRateDto;
@@ -368,6 +370,68 @@ public class CpfLoanApplicationService {
 
     private CpfLoanApplication findOrThrow(Long id) {
         return loanRepository.findById(id).orElseThrow(() -> new MasterDataNotFoundException("CPF Loan Application", id));
+    }
+
+    /**
+     * Projects a DISBURSED loan's REMAINING installments from its own live state - never a recomputation
+     * from scratch, never a generic reducing-balance EMI formula. Each row applies the identical
+     * {@code standardInstallment.min(outstanding)} rule {@link in.gov.jci.hrms.service.CpfLedgerSyncService
+     * #applyTwoPhaseLoanRecovery} already uses when a real payroll recovery posts (principal phase fully
+     * recovers {@code outstandingBalance} via {@code monthlyRecoveryPrincipal}-sized installments, final
+     * one capped to whatever remains; interest phase then does the same against {@code outstandingInterest}
+     * via {@code monthlyRecoveryInterest}) - so a projection computed here can never silently diverge from
+     * what actually posts later. The one necessary assumption - every future payroll cycle deducts exactly
+     * the standard installment amount, with no missed cycle, no cash settlement, and no rate/policy change
+     * in between - is stated explicitly in the response rather than left implicit, per this projection's own
+     * accuracy limits; a missed cycle or interim settlement is not reflected here and only becomes visible
+     * in the actual posted recovery history afterwards.
+     */
+    public CpfLoanProjectedScheduleResponse projectRemainingSchedule(Long loanId) {
+        CpfLoanApplication loan = findOrThrow(loanId);
+
+        if (loan.getStatus() != CpfLoanApplicationStatus.DISBURSED) {
+            return CpfLoanProjectedScheduleResponse.unavailable(
+                    "This loan is " + loan.getStatus() + " - a recovery schedule only exists once a loan is DISBURSED");
+        }
+        if (loan.getRecoveryPhase() == CpfLoanRecoveryPhase.CLOSED) {
+            return new CpfLoanProjectedScheduleResponse(true, null,
+                    "This loan is fully recovered - no installments remain.", List.of());
+        }
+        boolean needsPrincipalData = loan.getRecoveryPhase() == CpfLoanRecoveryPhase.PRINCIPAL && loan.getOutstandingBalance().signum() > 0;
+        if (needsPrincipalData && (loan.getMonthlyRecoveryPrincipal() == null || loan.getMonthlyRecoveryPrincipal().signum() <= 0)) {
+            return CpfLoanProjectedScheduleResponse.unavailable(
+                    "No standard principal installment amount is recorded for this loan - its sanction/migration data is incomplete");
+        }
+        if (loan.getOutstandingInterest().signum() > 0 && (loan.getMonthlyRecoveryInterest() == null || loan.getMonthlyRecoveryInterest().signum() <= 0)) {
+            return CpfLoanProjectedScheduleResponse.unavailable(
+                    "No standard interest installment amount is recorded for this loan - its sanction/migration data is incomplete");
+        }
+
+        List<CpfLoanProjectedInstallmentRow> rows = new java.util.ArrayList<>();
+        BigDecimal remainingPrincipal = loan.getOutstandingBalance();
+        int principalInstallmentNo = loan.getRecoveredInstallments();
+        if (loan.getRecoveryPhase() == CpfLoanRecoveryPhase.PRINCIPAL) {
+            while (remainingPrincipal.signum() > 0) {
+                principalInstallmentNo++;
+                BigDecimal amount = loan.getMonthlyRecoveryPrincipal().min(remainingPrincipal);
+                remainingPrincipal = remainingPrincipal.subtract(amount);
+                rows.add(new CpfLoanProjectedInstallmentRow(principalInstallmentNo, "PRINCIPAL", amount, remainingPrincipal));
+            }
+        }
+
+        BigDecimal remainingInterest = loan.getOutstandingInterest();
+        int interestInstallmentNo = loan.getRecoveredInterestInstallments();
+        while (remainingInterest.signum() > 0) {
+            interestInstallmentNo++;
+            BigDecimal amount = loan.getMonthlyRecoveryInterest().min(remainingInterest);
+            remainingInterest = remainingInterest.subtract(amount);
+            rows.add(new CpfLoanProjectedInstallmentRow(interestInstallmentNo, "INTEREST", amount, remainingInterest));
+        }
+
+        return new CpfLoanProjectedScheduleResponse(true, null,
+                "Projected assuming every future payroll cycle recovers exactly the standard installment amount shown, with no missed cycle, "
+                        + "cash settlement, or policy change in between - the actual posted recovery history is authoritative once each cycle runs.",
+                rows);
     }
 
     /**

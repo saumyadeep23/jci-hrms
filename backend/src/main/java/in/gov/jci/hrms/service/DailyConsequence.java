@@ -53,7 +53,7 @@ public record DailyConsequence(BigDecimal payable, BigDecimal unpaid, BigDecimal
         return switch (status) {
             case IN_PROGRESS -> unresolved("DAY_NOT_CLOSED");
             case MISSED_PUNCH -> regularizationRejected ? of("0.00", "1.00", "0.00", "0.00") : unresolved("MISSED_PUNCH");
-            case PRESENT, GRACE_APPLIED, REQUIRES_REGULARIZATION, ON_TOUR, HOLIDAY, WEEKOFF -> of("1.00", "0.00", "0.00", "0.00");
+            case PRESENT, GRACE_APPLIED, REQUIRES_REGULARIZATION, ON_TOUR, HOLIDAY, WEEKOFF, WORKED_HOLIDAY, WORKED_WEEKOFF -> of("1.00", "0.00", "0.00", "0.00");
             case LATE_SHORT_HOURS, UNAUTHORIZED_LATE -> lwpPenaltyUnreversed ? of("0.50", "0.50", "0.00", "0.00") : of("1.00", "0.00", "0.00", "0.00");
             case ABSENT -> of("0.00", "1.00", "0.00", "0.00");
             case HALF_DAY_ABSENT -> of("0.50", "0.50", "0.00", "0.00");
