@@ -6,6 +6,7 @@ import in.gov.jci.hrms.security.SecurityUtils;
 import in.gov.jci.hrms.service.AttendanceAggregationService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -37,6 +38,15 @@ public class AttendanceAggregationController {
                                                                @RequestParam int year, @RequestParam int month,
                                                                Authentication authentication) {
         return attendanceAggregationService.evaluateMonth(resolveTarget(employeeId, authentication), year, month);
+    }
+
+    /** Saved decisions are readable independently from the explicit refresh action. */
+    @GetMapping("/history")
+    @PreAuthorize("isAuthenticated() and @attendanceAggSec.canEvaluateFor(authentication, #employeeId)")
+    public List<DailyAttendanceDetailResponse> history(@RequestParam(required = false) Long employeeId,
+                                                        @RequestParam int year, @RequestParam int month,
+                                                        Authentication authentication) {
+        return attendanceAggregationService.persistedMonth(resolveTarget(employeeId, authentication), year, month);
     }
 
     @PostMapping("/evaluate-day")

@@ -20,6 +20,8 @@ import in.gov.jci.hrms.repository.MedicalClaimDocumentRepository;
 import in.gov.jci.hrms.repository.MedicalClaimRepository;
 import in.gov.jci.hrms.repository.MedicalClaimSubmissionRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -60,11 +62,16 @@ public class MedicalClaimBillSectionService {
 
     @Transactional(readOnly = true)
     public List<MedicalClaimBillSectionWorkspaceItem> listWorkspace() {
-        List<MedicalClaim> visible = new java.util.ArrayList<>(
-                claimRepository.findByStatusOrderByCreatedAtAsc(ReimbursementClaimStatus.SUBMITTED));
-        // A claim Finance returned stays visible here (still VERIFIED_BY_HR) until Bill Section re-forwards it.
-        visible.addAll(claimRepository.findByStatusAndFinanceBillStatusOrderByCreatedAtAsc(
-                ReimbursementClaimStatus.VERIFIED_BY_HR, in.gov.jci.hrms.entity.MedicalFinanceBillStatus.RETURNED_TO_BILL_SECTION));
+        return listWorkspace((root, query, cb) -> cb.conjunction());
+    }
+
+    @Transactional(readOnly = true)
+    public List<MedicalClaimBillSectionWorkspaceItem> listWorkspace(Specification<MedicalClaim> scope) {
+        Specification<MedicalClaim> queue = (root, query, cb) -> cb.or(
+                cb.equal(root.get("status"), ReimbursementClaimStatus.SUBMITTED),
+                cb.and(cb.equal(root.get("status"), ReimbursementClaimStatus.VERIFIED_BY_HR),
+                        cb.equal(root.get("financeBillStatus"), in.gov.jci.hrms.entity.MedicalFinanceBillStatus.RETURNED_TO_BILL_SECTION)));
+        List<MedicalClaim> visible = claimRepository.findAll(scope.and(queue), Sort.by("createdAt").ascending());
         return visible.stream().map(MedicalClaimBillSectionWorkspaceItem::from).toList();
     }
 

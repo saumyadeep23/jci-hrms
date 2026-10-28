@@ -147,9 +147,16 @@ public class MedicalClaimDocumentService {
     }
 
     private void attemptExtraction(MedicalClaimDocument doc) {
+        byte[] fileBytes;
+        try {
+            fileBytes = storageService.read(doc.getEmployeeDocument().getFileS3Key());
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to read stored document for extraction", e);
+        }
         MedicalDocumentExtractionProvider.ExtractionResult result = extractionProvider.extract(
                 new MedicalDocumentExtractionProvider.ExtractionRequest(
-                        doc.getClaim().getId(), doc.getId(), doc.getDocumentType().name(), null, null));
+                        doc.getClaim().getId(), doc.getId(), doc.getDocumentType().name(), fileBytes,
+                        doc.getEmployeeDocument().getMimeType(), doc.getPageStart(), doc.getPageEnd()));
 
         MedicalDocumentExtractionStatus status = result.available()
                 ? (result.overallConfidence() != null && result.overallConfidence() < 0.6

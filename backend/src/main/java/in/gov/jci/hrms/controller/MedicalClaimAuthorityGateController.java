@@ -15,16 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/**
- * MED-7: Mandatory Director Finance Concurrence + Managing Director Approval. Deliberately gated
- * by {@code isAuthenticated()} only - NO RBAC permission is granted to any role for these two
- * actions. The real authorization is entirely inside
- * {@link MedicalClaimAuthorityGateService}: the caller's own employee id must match whoever
- * {@code PostAuthorityResolver} currently resolves as the post holder. This is deliberate, per
- * MEDICAL_WORKFLOW_REQUIREMENTS.md: "Do not equate a general Finance role with Director Finance
- * concurrence or Managing Director approval" - granting a permission to FIN_ADMIN or similar would
- * be exactly that mistake.
- */
+/** Medical DF/MD decisions require the effective post holder before claim lookup; service checks remain authoritative. History requires ownership, scoped reviewer access, or that post authority. */
 @RestController
 @RequestMapping("/api/v1/medical-claims/authority")
 public class MedicalClaimAuthorityGateController {
@@ -36,35 +27,35 @@ public class MedicalClaimAuthorityGateController {
     }
 
     @PostMapping("/claims/{id}/director-finance-concurrence")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@claimAuthorization.directorFinanceClaim(authentication, #id)")
     public MedicalClaimAuthorityDecisionResponse directorFinanceConcur(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return service.directorFinanceDecision(id, SecurityUtils.currentEmployeeId(auth), true, req.reason());
     }
 
     @PostMapping("/claims/{id}/director-finance-non-concurrence")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@claimAuthorization.directorFinanceClaim(authentication, #id)")
     public MedicalClaimAuthorityDecisionResponse directorFinanceNonConcur(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return service.directorFinanceDecision(id, SecurityUtils.currentEmployeeId(auth), false, req.reason());
     }
 
     @PostMapping("/claims/{id}/managing-director-approval")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@claimAuthorization.managingDirectorClaim(authentication, #id)")
     public MedicalClaimAuthorityDecisionResponse managingDirectorApprove(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return service.managingDirectorDecision(id, SecurityUtils.currentEmployeeId(auth), true, req.reason());
     }
 
     @PostMapping("/claims/{id}/managing-director-non-approval")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@claimAuthorization.managingDirectorClaim(authentication, #id)")
     public MedicalClaimAuthorityDecisionResponse managingDirectorNonApprove(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return service.managingDirectorDecision(id, SecurityUtils.currentEmployeeId(auth), false, req.reason());
     }
 
     @GetMapping("/claims/{id}/history")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@claimAuthorization.authorityHistory(authentication, #id)")
     public List<MedicalClaimAuthorityDecisionResponse> history(@PathVariable Long id) {
         return service.history(id);
     }

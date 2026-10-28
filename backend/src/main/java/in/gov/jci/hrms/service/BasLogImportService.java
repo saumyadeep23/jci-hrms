@@ -6,6 +6,8 @@ import in.gov.jci.hrms.dto.BasPendingResolutionRequest;
 import in.gov.jci.hrms.dto.BasRowCorrectionRequest;
 import in.gov.jci.hrms.dto.BasBothPunchCorrectionRequest;
 import in.gov.jci.hrms.dto.BasRowDispositionRequest;
+import in.gov.jci.hrms.dto.BasBulkCorrectionRequest;
+import in.gov.jci.hrms.dto.BasBulkDispositionRequest;
 import in.gov.jci.hrms.entity.DepartmentalPurchaseCentre;
 import in.gov.jci.hrms.entity.DailyAttendance;
 import in.gov.jci.hrms.entity.Employee;
@@ -14,6 +16,7 @@ import in.gov.jci.hrms.entity.Holiday;
 import in.gov.jci.hrms.entity.HolidayType;
 import in.gov.jci.hrms.entity.LeaveApplication;
 import in.gov.jci.hrms.entity.LeaveApplicationStatus;
+import in.gov.jci.hrms.entity.LeaveSession;
 import in.gov.jci.hrms.entity.MobilePunch;
 import in.gov.jci.hrms.entity.PunchType;
 import in.gov.jci.hrms.entity.RegionalOffice;
@@ -37,6 +40,8 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -68,6 +73,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -223,6 +229,10 @@ public class BasLogImportService {
         if (isNonWorkingDayByCalendar(day.employee(), day.date())) {
             insertStagedRow(batchId, source.rowNumber(), source.paycode(), employeeId, day.date(), org, null, null, null, null,
                     "SKIPPED_NON_WORKING", null, "Weekly off / gazetted holiday for " + day.employee().getEmployeeCode() + " - no BAS classification needed");
+        } else if (protectedDecisionReason(employeeId, day.date()) != null) {
+            insertStagedRow(batchId, source.rowNumber(), source.paycode(), employeeId, day.date(), org, null, null, null, null,
+                    "SKIPPED_PROTECTED", protectedDecisionReason(employeeId, day.date()),
+                    "Protected attendance record for " + day.employee().getEmployeeCode() + " on " + day.date() + " - BAS row excluded");
         } else {
             insertStagedRow(batchId, source.rowNumber(), source.paycode(), employeeId, day.date(), org, null, null, null, null,
                     "INCOMPLETE", null, "No IN/OUT punch supplied by BAS for " + day.employee().getEmployeeCode() + " on " + day.date());
@@ -289,11 +299,16 @@ public class BasLogImportService {
 
     @Transactional
     public void revalidate(Long batchId) {
+        lockWorkflowBatch(batchId);
         requireWorkflowStatus(batchId, PRE_SUBMIT_STATUSES, "revalidated");
-        revalidateInternal(batchId);
+        try {
+            revalidateInternal(batchId);
+        } catch (DataIntegrityViolationException ex) {
+            throw explainBasRevalidationIntegrityFailure(ex);
+        }
     }
 
-    /** Only VALID/CONFLICT/INCOMPLETE rows depend on live evidence; DUPLICATE/UNMATCHED/SKIPPED_NON_WORKING are terminal classifications. */
+    /** Only VALID/CONFLICT/INCOMPLETE rows depend on live evidence; DUPLICATE/UNMATCHED/SKIPPED_* are terminal classifications. */
     private void revalidateInternal(Long batchId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id, employee_id, attendance_date, proposed_in_time, proposed_out_time FROM bas_staged_rows "
@@ -306,8 +321,19 @@ public class BasLogImportService {
             Instant proposedOut = toInstant(row.get("proposed_out_time"));
             Instant[] current = currentEvidence(employeeId, date);
             RowClassification classification = classifyAgainstLiveEvidence(employeeId, date, proposedIn, proposedOut, current[0], current[1]);
-            jdbc.update("UPDATE bas_staged_rows SET current_in_time = ?, current_out_time = ?, validation_status = ?, diff_reason = ?, updated_at = now() WHERE id = ?",
-                    toTimestamp(current[0]), toTimestamp(current[1]), classification.status(), classification.diffReason(), row.get("id"));
+            // A row may have had a preparer's incomplete-row disposition before its
+            // current evidence changed (for example, an approved leave was sanctioned
+            // or another valid attendance source arrived). The database correctly allows
+            // a disposition only while the row remains INCOMPLETE. Preserve append-only
+            // correction/audit records, but clear this transient review disposition for
+            // every terminal/replacement status; otherwise one changed row aborts the
+            // complete batch revalidation with a check-constraint failure.
+            boolean noLongerIncomplete = !"INCOMPLETE".equals(classification.status());
+            jdbc.update("UPDATE bas_staged_rows SET current_in_time = ?, current_out_time = ?, validation_status = ?, diff_reason = ?, "
+                            + "disposition = CASE WHEN ? THEN NULL ELSE disposition END, "
+                            + "disposition_reason = CASE WHEN ? THEN NULL ELSE disposition_reason END, updated_at = now() WHERE id = ?",
+                    toTimestamp(current[0]), toTimestamp(current[1]), classification.status(), classification.diffReason(),
+                    noLongerIncomplete, noLongerIncomplete, row.get("id"));
             if ("CONFLICT".equals(classification.status())) anyConflict = true;
         }
         if (anyConflict) {
@@ -326,16 +352,17 @@ public class BasLogImportService {
     private record RowClassification(String status, String diffReason) { }
 
     private RowClassification classifyAgainstLiveEvidence(Long employeeId, LocalDate date, Instant proposedIn, Instant proposedOut, Instant currentIn, Instant currentOut) {
+        String protectedReason = protectedDecisionReason(employeeId, date);
+        if (protectedReason != null) {
+            // An approved leave (or other protected decision) is never a BAS replacement
+            // candidate.  It must be visibly excluded before submit/apply, even where the
+            // employee has no existing mobile punch for the date.
+            return new RowClassification("SKIPPED_PROTECTED", protectedReason);
+        }
         boolean hasExisting = currentIn != null || currentOut != null;
         boolean missing = proposedIn == null || proposedOut == null;
         if (!hasExisting) {
             return missing ? new RowClassification("INCOMPLETE", null) : new RowClassification("VALID", null);
-        }
-        DailyAttendance existingDecision = dailyAttendance.findByEmployeeIdAndAttendanceDate(employeeId, date).orElse(null);
-        boolean protectedDecision = existingDecision != null && (existingDecision.getFinalisedVersion() != null
-                || existingDecision.getLeaveApplication() != null || existingDecision.getTourRequest() != null || existingDecision.isRegularized());
-        if (protectedDecision) {
-            return new RowClassification("CONFLICT", "Protected by a finalised, leave, tour, or regularised decision for this employee-date - cannot be superseded by BAS import");
         }
         boolean inMatches = proposedIn == null || proposedIn.equals(currentIn);
         boolean outMatches = proposedOut == null || proposedOut.equals(currentOut);
@@ -345,6 +372,30 @@ public class BasLogImportService {
         return new RowClassification("CONFLICT", "Differs from existing active evidence for this employee-date - replacement candidate");
     }
 
+    /**
+     * Returns a human-readable reason where BAS must never append or replace attendance.
+     * The approved-leave lookup is deliberately independent of DailyAttendance: a newly
+     * sanctioned leave may not yet have been aggregated into a daily-attendance row.
+     */
+    private String protectedDecisionReason(Long employeeId, LocalDate date) {
+        if (hasApprovedFullDayLeave(employeeId, date)) {
+            return "Protected by approved full-day leave for this employee-date - BAS import is excluded";
+        }
+        DailyAttendance existingDecision = dailyAttendance.findByEmployeeIdAndAttendanceDate(employeeId, date).orElse(null);
+        if (existingDecision == null) return null;
+        if (existingDecision.getFinalisedVersion() != null) return "Protected by a finalised attendance decision - BAS import is excluded";
+        if (existingDecision.getTourRequest() != null) return "Protected by approved official duty/tour for this employee-date - BAS import is excluded";
+        if (existingDecision.isRegularized()) return "Protected by an approved regularisation for this employee-date - BAS import is excluded";
+        return null;
+    }
+
+    /** A partial-day sanctioned leave governs only its leave session; valid evidence for the working session remains admissible. */
+    private boolean hasApprovedFullDayLeave(Long employeeId, LocalDate date) {
+        return leaveApplications.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                        employeeId, LeaveApplicationStatus.APPROVED, date, date)
+                .stream().anyMatch(leave -> leave.getLeaveSession() == LeaveSession.FULL_DAY);
+    }
+
     // ------------------------------------------------------------------------------------------------------------------------------------------
     // manual correction / disposition on staged rows
     // ------------------------------------------------------------------------------------------------------------------------------------------
@@ -352,8 +403,8 @@ public class BasLogImportService {
     @Transactional
     public void addCorrection(Long stagedRowId, BasRowCorrectionRequest request, Long actorEmployeeId) {
         Map<String, Object> row = loadStagedRowForUpdate(stagedRowId);
-        if (Set.of("UNMATCHED", "SKIPPED_NON_WORKING").contains(String.valueOf(row.get("validation_status")))) {
-            throw new BusinessRuleViolationException("A manual correction cannot be added to an unmatched or non-working-day BAS row");
+        if (Set.of("UNMATCHED", "SKIPPED_NON_WORKING", "SKIPPED_PROTECTED").contains(String.valueOf(row.get("validation_status")))) {
+            throw new BusinessRuleViolationException("A manual correction cannot be added to an unmatched, protected, or non-working-day BAS row");
         }
         String type = request.correctionType() == null ? "" : request.correctionType().trim().toUpperCase(Locale.ROOT);
         if (!Set.of("ADD_MISSING_IN", "ADD_MISSING_OUT", "OVERRIDE_IN", "OVERRIDE_OUT").contains(type)) {
@@ -384,7 +435,10 @@ public class BasLogImportService {
         }
         jdbc.update("INSERT INTO bas_row_corrections(staged_row_id, correction_type, original_value, corrected_value, reason, created_by_employee_id) VALUES (?,?,?,?,?,?)",
                 stagedRowId, type, original, java.sql.Timestamp.valueOf(request.correctedValue()), request.reason().trim(), actorEmployeeId);
-        jdbc.update("UPDATE bas_staged_rows SET has_manual_correction = true, disposition = 'MANUAL_CORRECTION', disposition_reason = NULL, updated_at = now() WHERE id = ?", stagedRowId);
+        // A disposition belongs only to an INCOMPLETE row.  A correction can also
+        // override an otherwise VALID/CONFLICT BAS punch, where setting the
+        // INCOMPLETE-only MANUAL_CORRECTION disposition violates the DB guard.
+        jdbc.update("UPDATE bas_staged_rows SET has_manual_correction = true, disposition = CASE WHEN validation_status = 'INCOMPLETE' THEN 'MANUAL_CORRECTION' ELSE disposition END, disposition_reason = NULL, updated_at = now() WHERE id = ?", stagedRowId);
         jdbc.update("UPDATE bas_import_batches SET workflow_status = 'UNDER_REVIEW' WHERE id = ? AND workflow_status IN ('DRAFT','VALIDATED')", batchId);
         audit.record("BAS_ROW_MANUAL_CORRECTION", actorEmployeeId, (Long) row.get("employee_id"),
                 ((java.sql.Date) row.get("attendance_date")).toLocalDate(), "BAS_STAGED_ROW", String.valueOf(stagedRowId), type, request.reason());
@@ -433,6 +487,47 @@ public class BasLogImportService {
                 ((java.sql.Date) row.get("attendance_date")).toLocalDate(), "BAS_STAGED_ROW", String.valueOf(stagedRowId), disposition, reason);
     }
 
+    /** Bulk actions are deliberately limited to still-undecided incomplete rows. Each row keeps its own date and audit event. */
+    @Transactional
+    public Map<String, Object> bulkSetDisposition(BasBulkDispositionRequest request, Long actorEmployeeId) {
+        String disposition = request.disposition() == null ? "" : request.disposition().trim().toUpperCase(Locale.ROOT);
+        if (!"PENDING_CLASSIFICATION".equals(disposition)) throw new BusinessRuleViolationException("Bulk disposition supports PENDING_CLASSIFICATION only");
+        List<Long> ids = distinctIds(request.rowIds()); int updated = 0; List<Map<String,Object>> skipped = new ArrayList<>();
+        for (Long id : ids) {
+            try { setDisposition(id, new BasRowDispositionRequest(disposition, request.reason()), actorEmployeeId); updated++; }
+            catch (BusinessRuleViolationException ex) { skipped.add(Map.of("rowId", id, "reason", ex.getMessage())); }
+        }
+        audit.record("BAS_ROWS_BULK_PENDING_CLASSIFICATION", actorEmployeeId, null, null, "BAS_STAGED_ROWS", ids.toString(), disposition, "updated="+updated+", skipped="+skipped.size());
+        return bulkResult(ids.size(), updated, skipped);
+    }
+
+    @Transactional
+    public Map<String, Object> bulkAddMissingPunchCorrections(BasBulkCorrectionRequest request, Long actorEmployeeId) {
+        if (request.correctedInTime() == null && request.correctedOutTime() == null) throw new BusinessRuleViolationException("Provide an IN time, OUT time, or both for the bulk correction");
+        List<Long> ids = distinctIds(request.rowIds()); int updated = 0; List<Map<String,Object>> skipped = new ArrayList<>();
+        for (Long id : ids) {
+            try {
+                Map<String,Object> row = loadStagedRowForUpdate(id);
+                if (!"INCOMPLETE".equals(row.get("validation_status")) || row.get("disposition") != null) throw new BusinessRuleViolationException("Row is no longer an undecided incomplete BAS row");
+                LocalDate day = ((java.sql.Date) row.get("attendance_date")).toLocalDate(); boolean changed = false;
+                if (row.get("proposed_in_time") == null && request.correctedInTime() != null) { addCorrection(id, new BasRowCorrectionRequest("ADD_MISSING_IN", LocalDateTime.of(day, request.correctedInTime()), request.reason()), actorEmployeeId); changed = true; }
+                if (row.get("proposed_out_time") == null && request.correctedOutTime() != null) { addCorrection(id, new BasRowCorrectionRequest("ADD_MISSING_OUT", LocalDateTime.of(day, request.correctedOutTime()), request.reason()), actorEmployeeId); changed = true; }
+                if (!changed) throw new BusinessRuleViolationException("Selected correction does not fill a missing punch on this row");
+                updated++;
+            } catch (BusinessRuleViolationException ex) { skipped.add(Map.of("rowId", id, "reason", ex.getMessage())); }
+        }
+        audit.record("BAS_ROWS_BULK_MANUAL_CORRECTION", actorEmployeeId, null, null, "BAS_STAGED_ROWS", ids.toString(), "MANUAL_CORRECTION", "updated="+updated+", skipped="+skipped.size());
+        return bulkResult(ids.size(), updated, skipped);
+    }
+
+    private List<Long> distinctIds(List<Long> rowIds) {
+        if (rowIds == null || rowIds.isEmpty()) throw new BusinessRuleViolationException("Select at least one BAS row");
+        return rowIds.stream().filter(Objects::nonNull).distinct().toList();
+    }
+    private Map<String,Object> bulkResult(int selected, int updated, List<Map<String,Object>> skipped) {
+        return Map.of("selected", selected, "updated", updated, "skipped", skipped.size(), "skippedRows", skipped);
+    }
+
     private Map<String, Object> loadStagedRowForUpdate(Long stagedRowId) {
         try {
             return jdbc.queryForMap("SELECT * FROM bas_staged_rows WHERE id = ? FOR UPDATE", stagedRowId);
@@ -477,7 +572,9 @@ public class BasLogImportService {
         if (region != null && !region.isBlank()) { sql.append(" AND r.region = ?"); args.add(region.trim()); }
         if (location != null && !location.isBlank()) { sql.append(" AND r.location = ?"); args.add(location.trim()); }
         if (deviceId != null && !deviceId.isBlank()) { sql.append(" AND r.device_id = ?"); args.add(deviceId.trim()); }
-        sql.append(" ORDER BY r.attendance_date DESC NULLS LAST, r.id DESC LIMIT 1000");
+        // The reconciliation workbench supports a deliberate select-all action for incomplete rows.
+        // Keep a practical safety cap while allowing a normal monthly device upload (for example 1,148 rows) to be reviewed as one set.
+        sql.append(" ORDER BY r.attendance_date DESC NULLS LAST, r.id DESC LIMIT 5000");
         return jdbc.queryForList(sql.toString(), args.toArray());
     }
 
@@ -505,8 +602,15 @@ public class BasLogImportService {
 
     @Transactional
     public Map<String, Object> submit(Long batchId, boolean acknowledged, Long actorEmployeeId) {
+        // Serialise the review refresh and submit transition for this batch. A submit always
+        // performs its own final revalidation, so a concurrent browser refresh is unnecessary.
+        lockWorkflowBatch(batchId);
         requireWorkflowStatus(batchId, PRE_SUBMIT_STATUSES, "submitted");
-        revalidateInternal(batchId);
+        try {
+            revalidateInternal(batchId);
+        } catch (DataIntegrityViolationException ex) {
+            throw explainBasRevalidationIntegrityFailure(ex);
+        }
         Map<String, Object> summary = reviewSummary(batchId);
         long undecided = ((Number) summary.get("incomplete_undecided")).longValue();
         if (undecided > 0) {
@@ -524,6 +628,20 @@ public class BasLogImportService {
                 actorEmployeeId, batchId);
         audit.record("BAS_BATCH_SUBMITTED", actorEmployeeId, null, null, "BAS_IMPORT_BATCH", String.valueOf(batchId), "SUBMITTED", summarize(summary));
         return summary;
+    }
+
+    /**
+     * A new terminal review status must exist in the database before the code which
+     * produces it is deployed.  Without this translation PostgreSQL's check constraint
+     * is exposed to HR as the unrelated generic "record conflict" response.
+     */
+    private BusinessRuleViolationException explainBasRevalidationIntegrityFailure(DataIntegrityViolationException ex) {
+        String cause = String.valueOf(NestedExceptionUtils.getMostSpecificCause(ex).getMessage());
+        if (cause.contains("ck_bas_staged_row_validation_status")) {
+            return new BusinessRuleViolationException("BAS_SCHEMA_MIGRATION_REQUIRED: the protected-attendance review update is not installed. Apply database migration V278 and restart the backend, then refresh this batch. No punches or leave records were changed.");
+        }
+        return new BusinessRuleViolationException("BAS_REVIEW_SAVE_FAILED: review could not be saved. No punches or leave records were changed. "
+                + "Please contact HRMS support with batch reference and time of this attempt.");
     }
 
     /** Self-approval by the same HR_ADMIN who prepared the batch is explicitly permitted - this is an ordinary HR_ADMIN action, not a maker-checker workflow. */
@@ -568,6 +686,10 @@ public class BasLogImportService {
     public void apply(Long batchId, Long actorEmployeeId) {
         try {
             applyInternal(batchId, actorEmployeeId);
+        } catch (BusinessRuleViolationException e) {
+            // A lifecycle refusal (such as a stale browser apply) is not a processing failure.
+            // Preserve the real workflow status instead of incorrectly marking the batch FAILED.
+            throw e;
         } catch (RuntimeException e) {
             jdbc.update("UPDATE bas_import_batches SET workflow_status = 'FAILED', error_message = ? WHERE id = ?",
                     e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage().substring(0, Math.min(1000, e.getMessage().length())), batchId);
@@ -674,10 +796,10 @@ public class BasLogImportService {
     private int applyPunchRow(Long batchId, Map<String, Object> row, Employee employee, LocalDate date, Long actorEmployeeId) {
         DailyAttendance existingDecision = dailyAttendance.findByEmployeeIdAndAttendanceDate(employee.getId(), date).orElse(null);
         boolean protectedDecision = existingDecision != null && (existingDecision.getFinalisedVersion() != null
-                || existingDecision.getLeaveApplication() != null || existingDecision.getTourRequest() != null || existingDecision.isRegularized());
+                || hasApprovedFullDayLeave(employee.getId(), date) || existingDecision.getTourRequest() != null || existingDecision.isRegularized());
         if (protectedDecision) {
             throw new BusinessRuleViolationException("BAS_APPLY_BLOCKED_PROTECTED_DECISION: " + employee.getEmployeeCode() + " on " + date
-                    + " is protected by a finalised, leave, tour, or regularised decision - exclude this row and retry");
+                    + " is protected by a finalised, full-day leave, tour, or regularised decision - exclude this row and retry");
         }
         Instant proposedIn = toInstant(row.get("proposed_in_time"));
         Instant proposedOut = toInstant(row.get("proposed_out_time"));
@@ -917,8 +1039,11 @@ public class BasLogImportService {
         punch.setDeviceId("BAS-MANUAL");
         punch.setVerificationResult("NOT_PERFORMED");
         MobilePunch saved = punches.saveAndFlush(punch);
-        audit.record("BAS_MANUAL_PUNCH", actorEmployeeId, employee.getId(), date, "MOBILE_PUNCH", String.valueOf(saved.getId()), "RECORDED",
-                remarks == null ? "Manual BAS entry" : remarks);
+        // Audit only after the enclosing punch transaction commits.  AttendanceAuditService deliberately
+        // uses REQUIRES_NEW, so recording here would otherwise leave a misleading "recorded" audit row
+        // if a later database constraint rolls the punch back.
+        recordAfterCommit(() -> audit.record("BAS_MANUAL_PUNCH", actorEmployeeId, employee.getId(), date, "MOBILE_PUNCH", String.valueOf(saved.getId()), "RECORDED",
+                remarks == null ? "Manual BAS entry" : remarks));
         return saved.getId();
     }
 
@@ -976,6 +1101,16 @@ public class BasLogImportService {
         });
     }
 
+    private void recordAfterCommit(Runnable auditWrite) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            auditWrite.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { auditWrite.run(); }
+        });
+    }
+
     // ------------------------------------------------------------------------------------------------------------------------------------------
     // shared lifecycle/validation helpers
     // ------------------------------------------------------------------------------------------------------------------------------------------
@@ -990,6 +1125,14 @@ public class BasLogImportService {
         String status = (String) batch.get("workflow_status");
         if (!allowed.contains(status)) {
             throw new BusinessRuleViolationException("BAS batch " + batchId + " cannot be " + actionPastTense + " from status " + status);
+        }
+    }
+
+    private void lockWorkflowBatch(Long batchId) {
+        try {
+            jdbc.queryForObject("SELECT id FROM bas_import_batches WHERE id = ? FOR UPDATE", Long.class, batchId);
+        } catch (EmptyResultDataAccessException e) {
+            throw new BusinessRuleViolationException("No such BAS import batch: " + batchId);
         }
     }
 

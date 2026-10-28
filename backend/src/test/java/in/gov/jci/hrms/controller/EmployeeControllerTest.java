@@ -103,7 +103,9 @@ class EmployeeControllerTest {
      */
     @BeforeEach
     void stubRbacDefaults() {
-        org.mockito.Mockito.lenient().when(rbac.hasHrDirectoryRole(org.mockito.ArgumentMatchers.any()))
+        org.mockito.Mockito.lenient().when(rbac.hasHrDirectoryRoleInScope(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> hasAuthority(invocation.getArgument(0), "ROLE_HR_ADMIN"));
+        org.mockito.Mockito.lenient().when(rbac.hasPermission(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("EMPLOYEE_DIRECTORY_VIEW")))
                 .thenAnswer(invocation -> hasAuthority(invocation.getArgument(0), "ROLE_HR_ADMIN"));
         org.mockito.Mockito.lenient().when(rbac.mayEditAnotherEmployeeRecord(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(invocation -> hasAuthority(invocation.getArgument(0), "ROLE_HR_ADMIN"));
@@ -213,7 +215,7 @@ class EmployeeControllerTest {
         EmployeeRequest request = validRequest();
         Pageable pageable = PageRequest.of(0, 20);
         Page<EmployeeResponse> page = new PageImpl<>(List.of(responseFor(1L, request)), pageable, 1);
-        when(employeeService.list(any(), any(), any(), any(), any(), any(), any(Pageable.class))).thenReturn(page);
+        when(employeeService.list(any(), any(), any(), any(), any(), any(), any(Pageable.class), any())).thenReturn(page);
 
         mockMvc.perform(get("/api/employees"))
                 .andExpect(status().isOk())

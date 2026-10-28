@@ -21,6 +21,9 @@ import in.gov.jci.hrms.repository.MedicalClaimRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -63,6 +66,7 @@ public class MedicalClaimService {
     }
 
     @Transactional
+    @PreAuthorize("@claimAuthorization.self(authentication, #request.employeeId(), 'MEDICAL_CLAIM_SUBMIT') and (!#request.contractOverride() or @rbac.hasPermissionInScope(authentication, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE', #request.employeeId()))")
     public MedicalClaimResponse create(MedicalClaimRequest request) {
         Employee employee = employeeRepository.findById(request.employeeId())
                 .orElseThrow(() -> new EmployeeNotFoundException(request.employeeId()));
@@ -74,6 +78,9 @@ public class MedicalClaimService {
                     .orElseThrow(() -> new MasterDataNotFoundException("Employee Dependent", request.dependentId()));
         }
 
+        if (dependent != null && !dependent.getEmployee().getId().equals(employee.getId())) {
+            throw new MasterDataNotFoundException("Employee Dependent", request.dependentId());
+        }
         MedicalClaim claim = new MedicalClaim(request.claimNumber(), employee, dependent);
         BigDecimal totalClaimed = BigDecimal.ZERO;
         for (MedicalClaimItemRequest itemRequest : request.items()) {
@@ -92,15 +99,21 @@ public class MedicalClaimService {
         return toResponse(saved);
     }
 
+    @PreAuthorize("@claimAuthorization.medicalRead(authentication, #id)")
     public MedicalClaimResponse getById(Long id) {
         return toResponse(findOrThrow(id));
     }
 
     public Page<MedicalClaimResponse> list(Pageable pageable) {
-        return medicalClaimRepository.findAll(pageable).map(this::toResponse);
+        return list(pageable, (root, query, cb) -> cb.disjunction());
+    }
+
+    public Page<MedicalClaimResponse> list(Pageable pageable, Specification<MedicalClaim> scope) {
+        return medicalClaimRepository.findAll(scope, pageable).map(this::toResponse);
     }
 
     @Transactional
+    @PreAuthorize("@claimAuthorization.legacyOwned(authentication, #id)")
     public MedicalClaimResponse submit(Long id) {
         MedicalClaim claim = findOrThrow(id);
         requireStatus(claim, ReimbursementClaimStatus.DRAFT);
@@ -111,6 +124,7 @@ public class MedicalClaimService {
     }
 
     @Transactional
+    @PreAuthorize("@claimAuthorization.legacyAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE')")
     public MedicalClaimResponse verifyByHr(Long id, MedicalClaimVerifyRequest request) {
         MedicalClaim claim = findOrThrow(id);
         requireStatus(claim, ReimbursementClaimStatus.SUBMITTED);
@@ -146,6 +160,7 @@ public class MedicalClaimService {
     }
 
     @Transactional
+    @PreAuthorize("@claimAuthorization.legacyAction(authentication, #id, 'MEDICAL_CLAIM_FINANCE_DECIDE')")
     public MedicalClaimResponse approveByFinance(Long id, String approvedBy) {
         MedicalClaim claim = findOrThrow(id);
         requireStatus(claim, ReimbursementClaimStatus.VERIFIED_BY_HR);
@@ -156,6 +171,7 @@ public class MedicalClaimService {
     }
 
     @Transactional
+    @PreAuthorize("@claimAuthorization.legacyReject(authentication, #id)")
     public MedicalClaimResponse reject(Long id) {
         MedicalClaim claim = findOrThrow(id);
         if (claim.getStatus() != ReimbursementClaimStatus.SUBMITTED

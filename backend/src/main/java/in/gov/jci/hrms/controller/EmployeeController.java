@@ -109,7 +109,7 @@ public class EmployeeController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #id)")
+    @PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #id) or @employeeSecurity.isSelf(authentication, #id)")
     public EmployeeResponse getById(@PathVariable Long id, Authentication authentication) {
         return maskPiiIfNeeded(employeeService.getById(id), authentication);
     }
@@ -123,7 +123,7 @@ public class EmployeeController {
     /** CPF Trust users may search the directory solely when their CPF_VIEW grant is organisation-wide;
      * the picker is required to open another member's passbook, loan or transfer record. */
     @GetMapping
-    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @rbac.hasPermissionAllJci(authentication, 'CPF_VIEW')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'EMPLOYEE_DIRECTORY_VIEW') or @rbac.hasPermissionAllJci(authentication, 'CPF_VIEW')")
     public Page<EmployeeResponse> list(@RequestParam(required = false) String search,
                                         @RequestParam(required = false) Long roId,
                                         @RequestParam(required = false) Long designationId,
@@ -132,7 +132,7 @@ public class EmployeeController {
                                         @RequestParam(required = false) String status,
                                         @PageableDefault(size = 15, sort = "employeeCode", direction = Sort.Direction.ASC) Pageable pageable,
                                         Authentication authentication) {
-        return employeeService.list(search, roId, designationId, departmentId, employmentType, status, pageable)
+        return employeeService.list(search, roId, designationId, departmentId, employmentType, status, pageable, authentication)
                 .map(response -> maskPiiIfNeeded(response, authentication));
     }
 
@@ -147,7 +147,7 @@ public class EmployeeController {
 
     /** PIMS_SPEC.md reporting-hub drill-through: the Employee 360 profile drawer. */
     @GetMapping("/{id}/360")
-    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #id)")
+    @PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #id) or @employeeSecurity.isSelf(authentication, #id)")
     public Employee360Response get360(@PathVariable Long id) {
         return employee360Service.getById(id);
     }
@@ -174,7 +174,7 @@ public class EmployeeController {
     }
 
     @GetMapping("/{id}/superannuation/calculation-preview")
-    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #id)")
+    @PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #id) or @employeeSecurity.isSelf(authentication, #id)")
     public SuperannuationCalculationPreviewResponse calculationPreview(@PathVariable Long id) {
         return superannuationExtensionService.calculationPreview(id);
     }

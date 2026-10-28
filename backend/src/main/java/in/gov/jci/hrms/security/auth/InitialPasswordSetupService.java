@@ -74,8 +74,9 @@ public class InitialPasswordSetupService {
         if (user.getStatus() != UserAccountStatus.ACTIVE) {
             return Outcome.NOT_ACTIVE;
         }
-        String officialEmail = user.getEmployee().getOfficialEmail();
-        if (OfficialEmailValidator.validate(officialEmail) != OfficialEmailValidator.Result.VALID) {
+        String officialEmail = user.getUsername();
+        if (OfficialEmailValidator.validate(officialEmail) != OfficialEmailValidator.Result.VALID
+                && !in.gov.jci.hrms.security.onboarding.OnboardingEmailPolicy.validPersonal(officialEmail)) {
             return Outcome.NO_VALID_OFFICIAL_EMAIL;
         }
         if (credentialService.hasCredential(user.getId())) {

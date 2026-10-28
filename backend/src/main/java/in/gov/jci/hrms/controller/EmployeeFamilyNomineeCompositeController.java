@@ -28,7 +28,7 @@ public class EmployeeFamilyNomineeCompositeController {
     }
 
     @GetMapping
-    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #employeeId) or @employeeSecurity.isSelf(authentication, #employeeId)")
     public EmployeeFamilyNomineeCompositeResponse get(@PathVariable Long employeeId) {
         return compositeService.get(employeeId);
     }

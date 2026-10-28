@@ -97,6 +97,36 @@ public class AttendancePeriodService {
         return a;
     }
 
+    /**
+     * Resolution-desk action. This does not write an attendance decision itself: it only asks the
+     * normal daily-attendance pipeline to derive the one employee-date again from its source
+     * records (calendar, leave, duty, regularisation and punches).
+     */
+    public Assessment reEvaluateException(int cycleYear, int cycleMonth, String employeeCode, LocalDate attendanceDate, Long actorEmployeeId) {
+        PayrollAttendancePeriod period = period(cycleYear, cycleMonth);
+        if (attendanceDate.isBefore(period.start()) || attendanceDate.isAfter(period.end())) {
+            throw new BusinessRuleViolationException("PERIOD_EXCEPTION_DATE_OUTSIDE_CYCLE: the selected date is outside " + period.label());
+        }
+        Long employeeId = jdbc.query("SELECT id FROM employees WHERE employee_code = ? AND deleted_at IS NULL", rs -> rs.next() ? rs.getLong(1) : null, employeeCode);
+        if (employeeId == null) {
+            throw new BusinessRuleViolationException("PERIOD_EXCEPTION_EMPLOYEE_NOT_FOUND: employee " + employeeCode + " is not available");
+        }
+        try {
+            aggregationService.evaluateDay(employeeId, attendanceDate, "PERIOD_EXCEPTION_RESOLUTION");
+        } catch (RuntimeException e) {
+            throw new BusinessRuleViolationException("PERIOD_EXCEPTION_REEVALUATE_FAILED: " + employeeCode + " on " + attendanceDate + " could not be evaluated: " + safeMessage(e));
+        }
+        Assessment assessment = assess(period, false).assessment;
+        auditService.record("PERIOD_EXCEPTION_REEVALUATED", actorEmployeeId, employeeId, null, "PERIOD", period.label(),
+                employeeCode + " / " + attendanceDate, assessment.ready() ? "READY" : "EXCEPTIONS=" + assessment.exceptions().size());
+        return assessment;
+    }
+
+    private static String safeMessage(RuntimeException e) {
+        String message = e.getMessage();
+        return message == null || message.isBlank() ? "the daily attendance rules rejected the source data" : message;
+    }
+
     private static final class Assessed {
         final Assessment assessment;
         final List<Day> days;

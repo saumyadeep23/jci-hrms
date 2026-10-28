@@ -27,7 +27,6 @@ async function openSaved(user: ReturnType<typeof userEvent.setup>, savedStatus: 
     'GET /v1/settlements/4': settlement({ status: savedStatus }),
     'POST /v1/settlements/4/leave-verification': {},
     'POST /v1/settlements/4/approve': {},
-    'POST /v1/settlements/4/disburse': {},
   })
   renderWithProviders(<TerminalSettlementModal employeeId={1} employeeName="Asha Rao" separationType="SUPERANNUATION" separationDate="2027-06-30" onClose={() => {}} />)
   await user.click(await screen.findByRole('button', { name: 'Generate Settlement' }))
@@ -71,21 +70,21 @@ describe('Terminal settlement modal - Leave Account verification gate', () => {
     expect(screen.getByRole('button', { name: 'Verify Leave Account' })).toBeInTheDocument()
   })
 
-  it('after approval the leave amount is shown as a Supplementary Disbursement matter; disburse needs the authorize permission', async () => {
+  it('after approval the leave amount is shown as a Supplementary Disbursement matter, and links to the Payments & Remittance Workspace for a user who may view it', async () => {
     const user = userEvent.setup()
-    permissions = ['DISBURSEMENT_AUTHORIZE']
+    permissions = ['REMITTANCE_VIEW']
     await openSaved(user, 'APPROVED', [cert('CONSUMED')])
     expect(await screen.findByText(/paid through/)).toHaveTextContent(/Supplementary Disbursement/)
-    await user.type(screen.getByPlaceholderText('Payment reference'), 'NEFT-1')
-    await user.click(screen.getByRole('button', { name: 'Disburse' }))
-    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/v1/settlements/4/disburse', { paymentReference: 'NEFT-1' }))
+    expect(screen.getByRole('link', { name: /Payments & Remittance Workspace/ })).toHaveAttribute('href', '/remittance-workspace?tab=ready')
+    // Disburse/Reverse are retired from this modal - payment now happens per-beneficiary in Remittance.
+    expect(screen.queryByRole('button', { name: 'Disburse' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reverse' })).toBeNull()
   })
 
-  it('hides Disburse/Reverse from a user without the authorize permission', async () => {
+  it('hides the Payments & Remittance Workspace link from a user without REMITTANCE_VIEW', async () => {
     const user = userEvent.setup()
     await openSaved(user, 'APPROVED', [cert('CONSUMED')])
     await screen.findByText(/paid through/)
-    expect(screen.queryByRole('button', { name: 'Disburse' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Reverse' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Payments & Remittance Workspace/ })).toBeNull()
   })
 })

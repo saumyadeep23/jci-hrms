@@ -36,6 +36,7 @@ const EmployeeDirectoryPage = lazy(() => import('./pages/hr/EmployeeDirectoryPag
 const LeaveSanctionQueuePage = lazy(() => import('./pages/hr/LeaveSanctionQueuePage').then(m => ({ default: m.LeaveSanctionQueuePage })))
 const AttendancePeriodPage = lazy(() => import('./pages/hr/AttendancePeriodPage').then(m => ({ default: m.AttendancePeriodPage })))
 const BasLogImportPage = lazy(() => import('./pages/hr/BasLogImportPage').then(m => ({ default: m.BasLogImportPage })))
+const OfficeAttendanceConcessionPage = lazy(() => import('./pages/hr/OfficeAttendanceConcessionPage').then(m => ({ default: m.OfficeAttendanceConcessionPage })))
 const LeaveFinancialProcessingPage = lazy(() => import('./pages/hr/LeaveFinancialProcessingPage').then(m => ({ default: m.LeaveFinancialProcessingPage })))
 const LeaveAdministrationPage = lazy(() => import('./pages/hr/LeaveAdministrationPage').then(m => ({ default: m.LeaveAdministrationPage })))
 const LateCondonationAuthorityPage = lazy(() => import('./pages/hr/LateCondonationAuthorityPage').then(m => ({ default: m.LateCondonationAuthorityPage })))
@@ -141,6 +142,7 @@ const PayrollWorkspacePage = lazy(() => import('./pages/claims-bill-workspace/pa
 const NpsDeclarationPage = lazy(() => import('./pages/ess/NpsDeclarationPage').then(m => ({ default: m.NpsDeclarationPage })))
 const TaxRegimeDeclarationPage = lazy(() => import('./pages/ess/TaxRegimeDeclarationPage').then(m => ({ default: m.TaxRegimeDeclarationPage })))
 const TdsWorkspacePage = lazy(() => import('./pages/tds-workspace/TdsWorkspacePage').then(m => ({ default: m.TdsWorkspacePage })))
+const RemittanceWorkspacePage = lazy(() => import('./pages/remittance-workspace/RemittanceWorkspacePage').then(m => ({ default: m.RemittanceWorkspacePage })))
 const TadaEntitlementPage = lazy(() => import('./pages/ess/TadaEntitlementPage').then(m => ({ default: m.TadaEntitlementPage })))
 const TravelClaimCalculationPage = lazy(() => import('./pages/ess/TravelClaimCalculationPage').then(m => ({ default: m.TravelClaimCalculationPage })))
 const TravelClaimPortalPage = lazy(() => import('./pages/ess/TravelClaimPortalPage').then(m => ({ default: m.TravelClaimPortalPage })))
@@ -252,6 +254,7 @@ function App() {
       <Route path="/leave/financial-processing" element={<Protected roles={['FINANCE_ADMIN']} permissions={['DISBURSEMENT_PREPARE', 'DISBURSEMENT_AUTHORIZE', 'DISBURSEMENT_REVERSE']} anyOf><LeaveFinancialProcessingPage /></Protected>} />
       <Route path="/attendance/periods" element={<Protected roles={[]} permissions={['ATTENDANCE_PERIOD_VIEW']}><AttendancePeriodPage /></Protected>} />
       <Route path="/attendance/bas-log-import" element={<Protected permissions={['BAS_IMPORT_VIEW']}><BasLogImportPage /></Protected>} />
+      <Route path="/attendance/office-concessions" element={<Protected permissions={['ATTENDANCE_OFFICE_CONCESSION_MANAGE']}><OfficeAttendanceConcessionPage /></Protected>} />
       {/* The API returns only the signed-in employee's own designated-approver queue and
           approves only when that employee matches the request's approver.  HoDs therefore do
           not need an HR-admin role merely to reach their queue. */}
@@ -316,6 +319,7 @@ function App() {
       <Route path="/self-service/nps-declaration" element={<Protected><NpsDeclarationPage /></Protected>} />
       <Route path="/self-service/tax-regime-declaration" element={<Protected><TaxRegimeDeclarationPage /></Protected>} />
       <Route path="/tds-workspace" element={<Protected><TdsWorkspacePage /></Protected>} />
+      <Route path="/remittance-workspace" element={<Protected permissions={['REMITTANCE_VIEW']}><RemittanceWorkspacePage /></Protected>} />
       <Route path="/self-service/tada-entitlement" element={<Protected><TadaEntitlementPage /></Protected>} />
       <Route path="/self-service/travel-claims" element={<Protected><TravelClaimPortalPage /></Protected>} />
       <Route path="/self-service/travel-claims/:claimId/calculation" element={<Protected><TravelClaimCalculationPage /></Protected>} />

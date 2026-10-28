@@ -178,8 +178,6 @@ export function TerminalSettlementModal({
     queryFn: async () => (await apiClient.get<TerminalLeaveCertificateView[]>(`/v1/settlements/${settlementId}/leave-verification`)).data,
   })
   const liveCertificate = (certificates.data ?? []).find((c) => c.status === 'VERIFIED' || c.status === 'CONSUMED')
-  const [paymentReference, setPaymentReference] = useState('')
-  const [reversalReason, setReversalReason] = useState('')
   const refreshSettlement = () => {
     queryClient.invalidateQueries({ queryKey: ['settlement', settlementId] })
     queryClient.invalidateQueries({ queryKey: ['settlement-leave-verification', settlementId] })
@@ -189,16 +187,10 @@ export function TerminalSettlementModal({
     onSuccess: () => { show({ tone: 'success', message: 'Leave Account verified.' }); refreshSettlement() },
     onError: (error) => show({ tone: 'error', message: describeApiErrorList(error, 'Could not verify the Leave Account.').join('; ') }),
   })
-  const disburseMutation = useMutation({
-    mutationFn: async () => (await apiClient.post<TerminalSettlementResponse>(`/v1/settlements/${settlementId}/disburse`, { paymentReference: paymentReference.trim() })).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Settlement disbursed.' }); refreshSettlement() },
-    onError: (error) => show({ tone: 'error', message: describeApiErrorList(error, 'Could not disburse the settlement.').join('; ') }),
-  })
-  const reverseMutation = useMutation({
-    mutationFn: async () => (await apiClient.post<TerminalSettlementResponse>(`/v1/settlements/${settlementId}/reverse`, { reason: reversalReason.trim() })).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Settlement reversed; leave restored by a linked reversal.' }); refreshSettlement() },
-    onError: (error) => show({ tone: 'error', message: describeApiErrorList(error, 'Could not reverse the settlement.').join('; ') }),
-  })
+  // Disbursement moved to the Payments & Remittance Workspace (/remittance-workspace, source type
+  // TERMINAL_SETTLEMENT_BENEFICIARY) - each beneficiary is paid and reconciled independently there;
+  // this settlement moves to DISBURSED automatically once every beneficiary on it is confirmed PAID.
+  // The pre-payment /reverse action was retired with it and has no replacement here yet.
 
   const shareSum = useMemo(() => beneficiaries.reduce((sum, b) => sum + (Number(b.sharePercentage) || 0), 0), [beneficiaries])
   const amountSum = useMemo(() => beneficiaries.reduce((sum, b) => sum + (Number(b.allocatedAmount) || 0), 0), [beneficiaries])
@@ -401,14 +393,9 @@ export function TerminalSettlementModal({
               )}
               {data.status === 'APPROVED' && (
                 <div className="space-y-2 text-xs">
-                  <p className="text-slate-600">The leave-encashment amount is paid through <b>Supplementary Disbursement</b> (Leave Management → Financial Processing). Once that payment is recorded you can disburse the settlement here.</p>
-                  {hasPermission('DISBURSEMENT_AUTHORIZE') && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} placeholder="Payment reference" className="rounded border border-slate-300 px-2 py-1.5" />
-                      <PrimaryButton onClick={() => disburseMutation.mutate()} disabled={!paymentReference.trim() || disburseMutation.isPending}>Disburse</PrimaryButton>
-                      <input value={reversalReason} onChange={(e) => setReversalReason(e.target.value)} placeholder="Reason (to reverse before payment)" className="rounded border border-slate-300 px-2 py-1.5" />
-                      <SecondaryButton onClick={() => reverseMutation.mutate()} disabled={!reversalReason.trim() || reverseMutation.isPending}>Reverse</SecondaryButton>
-                    </div>
+                  <p className="text-slate-600">The leave-encashment amount is paid through <b>Supplementary Disbursement</b> (Leave Management → Financial Processing). Each beneficiary above is paid and reconciled individually in the <b>Payments &amp; Remittance Workspace</b> - this settlement moves to Disbursed automatically once every beneficiary is confirmed paid there.</p>
+                  {hasPermission('REMITTANCE_VIEW') && (
+                    <a href="/remittance-workspace?tab=ready" className="font-medium text-brand-forest underline">Open Payments &amp; Remittance Workspace</a>
                   )}
                 </div>
               )}

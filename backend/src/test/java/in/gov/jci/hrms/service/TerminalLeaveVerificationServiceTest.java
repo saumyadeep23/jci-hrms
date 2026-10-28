@@ -91,14 +91,19 @@ class TerminalLeaveVerificationServiceTest {
     }
 
     // ---- authorization annotations: financial actions are DB-permission gated, verification is HR, SYSTEM_ADMIN is named nowhere ----
+    // disburse/reverse are retired from this controller (Payments & Remittance Workspace, V272-V275) -
+    // disbursement now happens per-beneficiary through RemittancePostingService, and there is no
+    // Remittance equivalent for reverse (a deliberate, flagged scope decision, not an oversight).
     @Test void terminalEndpointsAreGatedAndNeverImplyAuthorityForSystemAdmin() {
         for (Method m : TerminalSettlementController.class.getDeclaredMethods()) {
             PreAuthorize p = m.getAnnotation(PreAuthorize.class);
             if (p == null) continue;
             assertThat(p.value()).as(m.getName()).doesNotContain("SYSTEM_ADMIN").doesNotContain("SUPER_ADMIN");
-            if (m.getName().equals("approve") || m.getName().equals("disburse") || m.getName().equals("reverse")) assertThat(p.value()).contains("DISBURSEMENT_AUTHORIZE");
+            if (m.getName().equals("approve")) assertThat(p.value()).contains("DISBURSEMENT_AUTHORIZE");
             if (m.getName().equals("verifyLeaveAccount")) assertThat(p.value()).isEqualTo("hasRole('HR_ADMIN')");
         }
-        assertThat(TerminalSettlementController.class.getDeclaredMethods()).extracting(Method::getName).contains("verifyLeaveAccount", "disburse", "reverse");
+        assertThat(TerminalSettlementController.class.getDeclaredMethods()).extracting(Method::getName)
+                .contains("verifyLeaveAccount")
+                .doesNotContain("disburse", "reverse");
     }
 }

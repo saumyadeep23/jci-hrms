@@ -4,6 +4,7 @@ import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.EmployeeEmploymentCategory;
 import in.gov.jci.hrms.entity.EmployeeFunctionalRoleAssignment;
 import in.gov.jci.hrms.entity.EmploymentCategory;
+import in.gov.jci.hrms.security.ScopedAccess;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.jpa.domain.Specification;
@@ -108,6 +109,24 @@ public final class EmployeeSpecification {
                         cb.asc(root.get("employeeCode")));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
+        };
+    }
+
+    /**
+     * Office-access scope enforcement (VAPT VRA-H1): AllJci is a no-op (everyone's resolved office
+     * is a subset of "everything"), Offices restricts to regionalOffice.id IN (...), and None
+     * resolves to an always-false predicate - a caller with no office-scoped grant at all sees zero
+     * rows rather than every row, failing closed rather than silently falling back to unrestricted.
+     */
+    public static Specification<Employee> officeScope(ScopedAccess access) {
+        return (root, query, cb) -> {
+            if (access instanceof ScopedAccess.AllJci) {
+                return cb.conjunction();
+            }
+            if (access instanceof ScopedAccess.Offices offices) {
+                return root.get("regionalOffice").get("id").in(offices.officeIds());
+            }
+            return cb.disjunction();
         };
     }
 

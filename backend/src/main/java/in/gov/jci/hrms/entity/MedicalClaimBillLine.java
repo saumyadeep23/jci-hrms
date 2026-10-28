@@ -71,6 +71,16 @@ public class MedicalClaimBillLine implements Auditable {
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
 
+    /** MED-12A: which generation line (if any) this was materialized from - null for employee-added lines. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_generation_line_id")
+    private MedicalClaimDraftGenerationLine sourceGenerationLine;
+
+    /** MED-12A: copied from the source generation line at materialization time; null for employee-added lines.
+     * Unique per (claim, key) at the DB level - see V277's ux_medical_claim_bill_lines_identity. */
+    @Column(name = "expense_identity_key", length = 80)
+    private String expenseIdentityKey;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -177,6 +187,20 @@ public class MedicalClaimBillLine implements Auditable {
         return updatedAt;
     }
 
+    public MedicalClaimDraftGenerationLine getSourceGenerationLine() {
+        return sourceGenerationLine;
+    }
+
+    public String getExpenseIdentityKey() {
+        return expenseIdentityKey;
+    }
+
+    /** Called only by MedicalClaimDraftGenerationService.apply() when materializing a generation line. */
+    public void applyGenerationProvenance(MedicalClaimDraftGenerationLine sourceGenerationLine, String expenseIdentityKey) {
+        this.sourceGenerationLine = sourceGenerationLine;
+        this.expenseIdentityKey = expenseIdentityKey;
+    }
+
     @Override
     public String auditEntityName() {
         return "MedicalClaimBillLine";
@@ -200,6 +224,7 @@ public class MedicalClaimBillLine implements Auditable {
         snapshot.put("quantity", quantity);
         snapshot.put("unit", unit);
         snapshot.put("remarks", remarks);
+        snapshot.put("sourceGenerationLineId", sourceGenerationLine != null ? sourceGenerationLine.getId() : null);
         return snapshot;
     }
 }

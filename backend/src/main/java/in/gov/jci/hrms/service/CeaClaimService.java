@@ -30,6 +30,8 @@ import in.gov.jci.hrms.repository.EmployeeDependentRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.PayrollStatutoryParameterRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -312,21 +314,35 @@ public class CeaClaimService {
 
     /** HR's review queue - claims awaiting verifyClaim(). Documents are embedded (not the light from(claim) form) since the review panel shows them inline. */
     public List<CeaClaimResponse> pendingVerification() {
-        return claimRepository.findByClaimStatusOrderByCreatedAtAsc(CeaClaimStatus.SUBMITTED).stream()
+        return pendingVerification((root, query, cb) -> cb.conjunction());
+    }
+
+    public List<CeaClaimResponse> pendingVerification(Specification<EmployeeCeaClaim> scope) {
+        Specification<EmployeeCeaClaim> status = (root, query, cb) -> cb.equal(root.get("claimStatus"), CeaClaimStatus.SUBMITTED);
+        return claimRepository.findAll(scope.and(status), Sort.by("createdAt").ascending()).stream()
                 .map(c -> CeaClaimResponse.from(c, documentService.list(c.getId())))
                 .toList();
     }
 
     /** Finance's review queue - claims awaiting passBill(). Documents are embedded for the same reason as pendingVerification(). */
     public List<CeaClaimResponse> pendingBillPassing() {
-        return claimRepository.findByClaimStatusOrderByCreatedAtAsc(CeaClaimStatus.VERIFIED).stream()
+        return pendingBillPassing((root, query, cb) -> cb.conjunction());
+    }
+
+    public List<CeaClaimResponse> pendingBillPassing(Specification<EmployeeCeaClaim> scope) {
+        Specification<EmployeeCeaClaim> status = (root, query, cb) -> cb.equal(root.get("claimStatus"), CeaClaimStatus.VERIFIED);
+        return claimRepository.findAll(scope.and(status), Sort.by("createdAt").ascending()).stream()
                 .map(c -> CeaClaimResponse.from(c, documentService.list(c.getId())))
                 .toList();
     }
 
     /** Officers' History / Log view - every claim across every employee, regardless of status, most recent first. */
     public List<CeaClaimResponse> listAll() {
-        return claimRepository.findAllByOrderByCreatedAtDesc().stream()
+        return listAll((root, query, cb) -> cb.conjunction());
+    }
+
+    public List<CeaClaimResponse> listAll(Specification<EmployeeCeaClaim> scope) {
+        return claimRepository.findAll(scope, Sort.by("createdAt").descending()).stream()
                 .map(CeaClaimResponse::from)
                 .toList();
     }
@@ -347,7 +363,11 @@ public class CeaClaimService {
 
     /** Dashboard tab: organisation-wide counts/totals (HR/Finance view). */
     public CeaClaimDashboardResponse dashboard() {
-        return buildDashboard(claimRepository.findAllByOrderByCreatedAtDesc());
+        return dashboard((root, query, cb) -> cb.conjunction());
+    }
+
+    public CeaClaimDashboardResponse dashboard(Specification<EmployeeCeaClaim> scope) {
+        return buildDashboard(claimRepository.findAll(scope));
     }
 
     /** Dashboard tab: the caller's own claims only (employee self-service view). */
@@ -384,7 +404,31 @@ public class CeaClaimService {
 
     /** Claim Register tab: filtered claim list plus totals for the footer row. */
     public CeaClaimRegisterResponse register(String academicYear, Long regionalOfficeId, CeaClaimStatus status, String search) {
-        List<EmployeeCeaClaim> claims = claimRepository.searchForRegister(academicYear, regionalOfficeId, status, search);
+        return register(academicYear, regionalOfficeId, status, search, (root, query, cb) -> cb.conjunction());
+    }
+
+    public CeaClaimRegisterResponse register(String academicYear, Long regionalOfficeId, CeaClaimStatus status, String search,
+                                             Specification<EmployeeCeaClaim> scope) {
+        Specification<EmployeeCeaClaim> filters = (root, query, cb) -> {
+            var predicates = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
+            if (academicYear != null) predicates.add(cb.equal(root.get("academicYear"), academicYear));
+            if (regionalOfficeId != null) {
+                var employee = root.join("employee", jakarta.persistence.criteria.JoinType.INNER);
+                var directOffice = employee.join("regionalOffice", jakarta.persistence.criteria.JoinType.LEFT);
+                var dpcOffice = employee.join("departmentalPurchaseCentre", jakarta.persistence.criteria.JoinType.LEFT)
+                        .join("regionalOffice", jakarta.persistence.criteria.JoinType.LEFT);
+                predicates.add(cb.equal(cb.coalesce(directOffice.<Long>get("id"), dpcOffice.<Long>get("id")), regionalOfficeId));
+            }
+            if (status != null) predicates.add(cb.equal(root.get("claimStatus"), status));
+            if (search != null && !search.isBlank()) {
+                String pattern = "%" + search.toLowerCase(java.util.Locale.ROOT) + "%";
+                predicates.add(cb.or(cb.like(cb.lower(root.get("claimNo")), pattern),
+                        cb.like(cb.lower(root.get("employee").get("employeeCode")), pattern),
+                        cb.like(cb.lower(root.get("employee").get("fullName")), pattern), cb.like(cb.lower(root.get("dependent").get("name")), pattern)));
+            }
+            return cb.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        };
+        List<EmployeeCeaClaim> claims = claimRepository.findAll(scope.and(filters), Sort.by("createdAt").descending());
         BigDecimal totalClaimed = claims.stream().map(EmployeeCeaClaim::getClaimedAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalAdmissible = claims.stream()
                 .filter(c -> c.getClaimStatus() != CeaClaimStatus.SUBMITTED && c.getClaimStatus() != CeaClaimStatus.REJECTED)

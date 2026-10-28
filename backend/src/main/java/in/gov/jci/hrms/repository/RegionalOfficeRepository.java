@@ -15,4 +15,7 @@ public interface RegionalOfficeRepository extends JpaRepository<RegionalOffice, 
 
     /** RbacSecurity.resolveScopedAccess: resolves an HO-scoped grant to the actual set of head-office ids, consistent with RbacSecurity.targetIsHeadOffice's per-employee check. */
     List<RegionalOffice> findByOfficeType(OfficeType officeType);
+
+    /** OfficeHierarchyResolver: every SUBORDINATE_OFFICE row belonging to the region rooted at this REGIONAL_OFFICE id. */
+    List<RegionalOffice> findByParentRoId(Long parentRoId);
 }

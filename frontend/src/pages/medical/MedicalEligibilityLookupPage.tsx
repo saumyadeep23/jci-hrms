@@ -47,7 +47,8 @@ export function MedicalEligibilityLookupPage() {
           </label>
           <label className="text-xs font-medium text-slate-600 sm:col-span-2">Search term (test / procedure / package name)
             <input className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={term}
-              onChange={(e) => setTerm(e.target.value)} placeholder="e.g. MRI, cataract, consultation" />
+              onChange={(e) => setTerm(e.target.value)} placeholder="Leave blank for all applicable rates" />
+            <span className="mt-1 block text-xs text-slate-500">Blank search shows every applicable rate in this category. Your grade is resolved from your HRMS record.</span>
           </label>
           <div className="sm:col-span-3">
             <button type="submit" className="rounded-md bg-brand-forest px-4 py-2 text-sm font-medium text-white hover:bg-brand-forest-dark">Search</button>

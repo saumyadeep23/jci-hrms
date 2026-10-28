@@ -2,6 +2,7 @@ package in.gov.jci.hrms.dto;
 
 import in.gov.jci.hrms.entity.EmployeeDependent;
 import in.gov.jci.hrms.entity.MedicalClaim;
+import in.gov.jci.hrms.entity.MedicalDraftPreparationStatus;
 import in.gov.jci.hrms.entity.ReimbursementClaimStatus;
 
 import java.math.BigDecimal;
@@ -28,6 +29,7 @@ public record MedicalClaimResponse(
         LocalDate treatmentCompletionDate,
         boolean continuingTreatment,
         int currentVersion,
+        MedicalDraftPreparationStatus draftPreparationStatus,
         Instant createdAt,
         Instant updatedAt,
         List<MedicalClaimItemResponse> items,
@@ -59,6 +61,7 @@ public record MedicalClaimResponse(
                 claim.getTreatmentCompletionDate(),
                 claim.isContinuingTreatment(),
                 claim.getCurrentVersion(),
+                claim.getDraftPreparationStatus(),
                 claim.getCreatedAt(),
                 claim.getUpdatedAt(),
                 items,
@@ -71,6 +74,6 @@ public record MedicalClaimResponse(
         return new MedicalClaimResponse(id, claimNumber, employeeId, employeeCode, dependentId, dependentName,
                 totalClaimedAmount, totalAllowedAmount, status, submissionDate, verifiedBy, approvedByFinance,
                 treatmentDescription, illnessLocation, treatmentStartDate, treatmentCompletionDate,
-                continuingTreatment, currentVersion, createdAt, updatedAt, items, billLines);
+                continuingTreatment, currentVersion, draftPreparationStatus, createdAt, updatedAt, items, billLines);
     }
 }

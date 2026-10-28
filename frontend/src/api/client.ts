@@ -22,7 +22,8 @@ export function shouldAttachLegacyBearer(requestUrl: string | undefined): boolea
   if (!requestUrl) return true
   const path = requestUrl.startsWith('/') ? requestUrl : new URL(requestUrl, window.location.origin).pathname
   return !(
-    path === '/auth/login'
+    path === '/public/feedback'
+    || path === '/auth/login'
     || path === '/auth/logout'
     || path.startsWith('/public/password/')
   )

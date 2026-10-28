@@ -28,7 +28,7 @@ public class EmployeeSocialProfileController {
     }
 
     @GetMapping
-    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #employeeId) or @employeeSecurity.isSelf(authentication, #employeeId)")
     public ResponseEntity<SocialProfileResponse> get(@PathVariable Long employeeId) {
         SocialProfileResponse response = socialProfileService.getByEmployee(employeeId);
         return response != null ? ResponseEntity.ok(response) : ResponseEntity.noContent().build();

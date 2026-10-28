@@ -93,6 +93,7 @@ function NavTree({ entries, collapsed, onNavigate }: { entries: NavEntry[]; coll
             {!collapsed && expanded && (
               entry.label === 'PIMS Workspace' ? <div className="ml-3 space-y-1 border-l border-slate-100 pl-2 pt-1">
                 {PIMS_GROUPS.map((section) => { const children = entry.children.filter((child) => child.label.startsWith(`${section.label}: `)); if (!children.length) return null; const sectionActive = children.some((child) => location.pathname === child.to || (child.to !== '/' && location.pathname.startsWith(child.to + '/'))); return <details key={section.id} open={sectionActive || section.id === 'overview'} className="group"><summary className="cursor-pointer rounded px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100">{section.label}</summary><div className="space-y-1 pb-1">{children.map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="min-w-0 whitespace-normal break-words">{child.label.replace(`${section.label}: `, '')}</span></NavLink>)}</div></details> })}
+                {entry.children.filter((child) => !PIMS_GROUPS.some((section) => child.label.startsWith(section.label + ': '))).map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="min-w-0 whitespace-normal break-words">{child.label}</span></NavLink>)}
               </div> : <div className="ml-4 space-y-1 border-l border-slate-100 pl-2 pt-1">
                 {entry.children.map((child) => <NavLink key={child.to} to={child.to} onClick={onNavigate} className={itemLinkClass}><child.icon size={16} className="shrink-0" /><span className="min-w-0 whitespace-normal break-words">{child.label}</span></NavLink>)}
               </div>
@@ -191,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Mobile header banner */}
-        <header className="no-print flex items-center justify-between border-b border-slate-200 bg-white px-3 py-2 md:hidden">
+        <header className="no-print relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 md:hidden">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -200,8 +201,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <Menu size={22} />
           </button>
-          <BrandMark size={30} />
-          <span className="w-9" />
+          <BrandMark size={30} className="min-w-0 flex-1" />
+          <div className="shrink-0"><UserProfileMenu me={me} subject={subject} onSignOut={logout} /></div>
         </header>
 
         {/* Desktop top bar */}

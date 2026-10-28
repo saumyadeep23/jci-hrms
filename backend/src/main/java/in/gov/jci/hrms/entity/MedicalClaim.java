@@ -159,6 +159,19 @@ public class MedicalClaim implements Auditable {
     @Column(name = "cutoff_cycle_month")
     private Integer cutoffCycleMonth;
 
+    // ---- MED-12A: document-to-draft generation preparation checkpoint ----
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "draft_preparation_status", nullable = false, length = 30)
+    private MedicalDraftPreparationStatus draftPreparationStatus = MedicalDraftPreparationStatus.DOCUMENT_INTAKE;
+
+    @Column(name = "manual_prep_acknowledged_at")
+    private Instant manualPrepAcknowledgedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "manual_prep_acknowledged_by_employee_id")
+    private Employee manualPrepAcknowledgedByEmployee;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -427,6 +440,30 @@ public class MedicalClaim implements Auditable {
         this.cutoffCycleMonth = cutoffCycleMonth;
     }
 
+    public MedicalDraftPreparationStatus getDraftPreparationStatus() {
+        return draftPreparationStatus;
+    }
+
+    public void setDraftPreparationStatus(MedicalDraftPreparationStatus draftPreparationStatus) {
+        this.draftPreparationStatus = draftPreparationStatus;
+    }
+
+    public Instant getManualPrepAcknowledgedAt() {
+        return manualPrepAcknowledgedAt;
+    }
+
+    public void setManualPrepAcknowledgedAt(Instant manualPrepAcknowledgedAt) {
+        this.manualPrepAcknowledgedAt = manualPrepAcknowledgedAt;
+    }
+
+    public Employee getManualPrepAcknowledgedByEmployee() {
+        return manualPrepAcknowledgedByEmployee;
+    }
+
+    public void setManualPrepAcknowledgedByEmployee(Employee manualPrepAcknowledgedByEmployee) {
+        this.manualPrepAcknowledgedByEmployee = manualPrepAcknowledgedByEmployee;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -472,6 +509,7 @@ public class MedicalClaim implements Auditable {
         snapshot.put("continuingTreatment", continuingTreatment);
         snapshot.put("currentVersion", currentVersion);
         snapshot.put("paymentReadyFromAuthorityGate", paymentReadyFromAuthorityGate);
+        snapshot.put("draftPreparationStatus", draftPreparationStatus);
         snapshot.put("deletedAt", deletedAt);
         return snapshot;
     }

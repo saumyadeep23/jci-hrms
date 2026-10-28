@@ -34,7 +34,7 @@ public class EmployeeQualificationController {
     }
 
     @GetMapping
-    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #employeeId) or @employeeSecurity.isSelf(authentication, #employeeId)")
     public List<QualificationResponse> list(@PathVariable Long employeeId) {
         return qualificationService.listByEmployee(employeeId);
     }

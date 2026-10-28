@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import in.gov.jci.hrms.security.ClaimAuthorization;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 
@@ -26,14 +28,15 @@ import java.util.List;
 @RequestMapping("/api/v1/medical-claims/finance")
 public class MedicalClaimFinanceController {
 
+    private final ClaimAuthorization claimAuthorization;
+
     private static final String VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_CLAIM_FINANCE_VIEW + "')";
-    private static final String EXAMINE = "@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_CLAIM_FINANCE_EXAMINE + "')";
-    private static final String DECIDE = "@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_CLAIM_FINANCE_DECIDE + "')";
 
     private final MedicalClaimFinanceService financeService;
     private final MedicalClaimBillSectionService billSectionService;
 
-    public MedicalClaimFinanceController(MedicalClaimFinanceService financeService, MedicalClaimBillSectionService billSectionService) {
+    public MedicalClaimFinanceController(MedicalClaimFinanceService financeService, MedicalClaimBillSectionService billSectionService, ClaimAuthorization claimAuthorization) {
+        this.claimAuthorization = claimAuthorization;
         this.financeService = financeService;
         this.billSectionService = billSectionService;
     }
@@ -41,37 +44,37 @@ public class MedicalClaimFinanceController {
     @GetMapping("/claims")
     @PreAuthorize(VIEW)
     public List<MedicalClaimBillSectionWorkspaceItem> listWorkspace() {
-        return financeService.listWorkspace();
+        return financeService.listWorkspace(claimAuthorization.medicalScope(SecurityContextHolder.getContext().getAuthentication(), "MEDICAL_CLAIM_FINANCE_VIEW"));
     }
 
     @GetMapping("/claims/{id}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("@claimAuthorization.medical(authentication, #id, 'MEDICAL_CLAIM_FINANCE_VIEW')")
     public MedicalClaimFinanceDetailResponse getDetail(@PathVariable Long id) {
         return financeService.getDetail(id);
     }
 
     @GetMapping("/claims/{id}/history")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("@claimAuthorization.medical(authentication, #id, 'MEDICAL_CLAIM_FINANCE_VIEW')")
     public List<MedicalClaimActionResponse> history(@PathVariable Long id) {
         return billSectionService.history(id);
     }
 
     @PostMapping("/claims/{id}/examination")
-    @PreAuthorize(EXAMINE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_FINANCE_EXAMINE')")
     public MedicalClaimFinanceDetailResponse examine(@PathVariable Long id,
             @RequestBody(required = false) MedicalClaimReasonRequest req, Authentication auth) {
         return financeService.examine(id, SecurityUtils.currentEmployeeId(auth), req == null ? null : req.reason());
     }
 
     @PostMapping("/claims/{id}/return-to-bill-section")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_FINANCE_DECIDE')")
     public MedicalClaimFinanceDetailResponse returnToBillSection(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return financeService.returnToBillSection(id, SecurityUtils.currentEmployeeId(auth), req.reason());
     }
 
     @PostMapping("/claims/{id}/sanction")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_FINANCE_DECIDE')")
     public MedicalClaimFinanceDetailResponse sanction(@PathVariable Long id,
             @Valid @RequestBody MedicalClaimSanctionRequest req, Authentication auth) {
         return financeService.sanction(id, SecurityUtils.currentEmployeeId(auth), req.grossSanctionedAmount(),
@@ -79,7 +82,7 @@ public class MedicalClaimFinanceController {
     }
 
     @PostMapping("/claims/{id}/reject")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_FINANCE_DECIDE')")
     public MedicalClaimFinanceDetailResponse reject(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return financeService.reject(id, SecurityUtils.currentEmployeeId(auth), req.reason());

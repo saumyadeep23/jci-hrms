@@ -80,7 +80,7 @@ class InitialPasswordSetupServiceTest {
 
     @Test
     void invalidOfficialEmail_skips() {
-        user.getEmployee().setOfficialEmail("someone@gmail.com");
+        org.springframework.test.util.ReflectionTestUtils.setField(user, "username", "someone@jci.gov.in");
 
         assertThat(service.issueIfEligible(user, null)).isEqualTo(InitialPasswordSetupService.Outcome.NO_VALID_OFFICIAL_EMAIL);
         verify(tokenService, never()).issue(any(), any(), any(), any());

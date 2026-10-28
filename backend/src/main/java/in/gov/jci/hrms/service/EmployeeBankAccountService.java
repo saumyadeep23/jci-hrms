@@ -62,10 +62,12 @@ public class EmployeeBankAccountService {
 
     private final EmployeeBankAccountRepository bankAccountRepository;
     private final EmployeeRepository employeeRepository;
+    private final IfscLookupService ifscLookupService;
 
-    public EmployeeBankAccountService(EmployeeBankAccountRepository bankAccountRepository, EmployeeRepository employeeRepository) {
+    public EmployeeBankAccountService(EmployeeBankAccountRepository bankAccountRepository, EmployeeRepository employeeRepository, IfscLookupService ifscLookupService) {
         this.bankAccountRepository = bankAccountRepository;
         this.employeeRepository = employeeRepository;
+        this.ifscLookupService = ifscLookupService;
     }
 
     public List<EmployeeBankAccountResponse> listByEmployee(Long employeeId) {
@@ -96,8 +98,13 @@ public class EmployeeBankAccountService {
             throw new DuplicatePendingChangeRequestException(
                     "A pending bank account change request already exists for this employee - it must be resolved before another can be submitted.");
         }
+        var bank = ifscLookupService.lookup(submission.bankIfsc());
+        if (!bank.found() || bank.bankName() == null || bank.bankName().isBlank()
+                || bank.branch() == null || bank.branch().isBlank()) {
+            throw new BusinessRuleViolationException("IFSC could not be verified. Check the code or retry when the lookup service is available.");
+        }
         EmployeeBankAccount account = new EmployeeBankAccount(
-                employee, submission.bankName(), submission.bankBranch(), submission.bankAccountNumber(), submission.bankIfsc());
+                employee, bank.bankName(), bank.branch(), submission.bankAccountNumber(), submission.bankIfsc());
         account.setCancelledChequeS3Key(submission.cancelledChequeS3Key());
         account.setReason(submission.reason());
         account.setRequestedBy(employee);

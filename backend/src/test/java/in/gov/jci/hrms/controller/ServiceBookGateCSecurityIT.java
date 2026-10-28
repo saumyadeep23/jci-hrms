@@ -30,8 +30,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Gate C authorization of the Service Book timeline (both read paths: GET /api/service-book/{id}/timeline and GET /api/v1/employees/{id}/service-book) over HTTP with the REAL SecurityConfig and
- * DB-backed RBAC + scope. The caller's own Service Book, or another employee's only through SERVICE_BOOK_VIEW in a scope that covers the target (ALL_JCI / OFFICE / HO; SELF covers only oneself;
- * REGION fails closed). No JWT role name grants anything: SYSTEM_ADMIN, SUPER_ADMIN and even a legacy HR_ADMIN token claim without a DB grant are denied. All employees / offices are synthetic.
+ * DB-backed RBAC + scope (ALL_JCI / OFFICE / REGION / HO, resolved live from the grantee's own
+ * current posting - V270; SELF covers only oneself). No JWT role name grants anything: SYSTEM_ADMIN,
+ * SUPER_ADMIN and even a legacy HR_ADMIN token claim without a DB grant are denied. All employees / offices are synthetic.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -51,12 +52,16 @@ class ServiceBookGateCSecurityIT extends LeavePolicyFixture {
         RegionalOffice ho = new RegionalOffice(officeCode(), "SB HO " + seq, "State", CityClass.X, true); ho.setOfficeType(OfficeType.HEAD_OFFICE); ho = offices.save(ho);
 
         plainUser = regular("SBU", Gender.MALE); sysAdmin = regular("SBS", Gender.FEMALE); hrBillMaker = regular("SBB", Gender.MALE); hrLegacy = regular("SBL", Gender.FEMALE);
-        hrAll = regular("SBA", Gender.MALE); makerAll = regular("SBM", Gender.FEMALE); hrOffice1 = regular("SBO", Gender.MALE); hrHo = regular("SBH", Gender.FEMALE);
-        hrRegion = regular("SBR", Gender.MALE); hrSelf = regular("SBF", Gender.FEMALE);
+        hrAll = regular("SBA", Gender.MALE); makerAll = regular("SBM", Gender.FEMALE);
+        // Office-access scope enforcement (V270): OFFICE/REGION/HO are resolved from the grantee's
+        // OWN current posting, not a scope_value - so hrOffice1/hrHo/hrRegion must actually be posted
+        // at the office their scope is meant to reach.
+        hrOffice1 = at(regular("SBO", Gender.MALE), ro1); hrHo = at(regular("SBH", Gender.FEMALE), ho); hrRegion = at(regular("SBR", Gender.MALE), ro1);
+        hrSelf = regular("SBF", Gender.FEMALE);
         grant(plainUser, "USER", ScopeType.ALL_JCI, null); grant(sysAdmin, "SYSTEM_ADMIN", ScopeType.ALL_JCI, null); grant(hrBillMaker, "HR_MAKER_BILL", ScopeType.ALL_JCI, null);
         grant(hrLegacy, "HR_ADMIN", ScopeType.ALL_JCI, null); grant(hrAll, "HR_ADMIN_PERS", ScopeType.ALL_JCI, null); grant(makerAll, "HR_MAKER_PERS", ScopeType.ALL_JCI, null);
-        grant(hrOffice1, "HR_ADMIN_PERS", ScopeType.OFFICE, ro1.getId()); grant(hrHo, "HR_ADMIN_PERS", ScopeType.HO, null);
-        grant(hrRegion, "HR_ADMIN_PERS", ScopeType.REGION, ro1.getId()); grant(hrSelf, "HR_ADMIN_PERS", ScopeType.SELF, null);
+        grant(hrOffice1, "HR_ADMIN_PERS", ScopeType.OFFICE, null); grant(hrHo, "HR_ADMIN_PERS", ScopeType.HO, null);
+        grant(hrRegion, "HR_ADMIN_PERS", ScopeType.REGION, null); grant(hrSelf, "HR_ADMIN_PERS", ScopeType.SELF, null);
 
         subject1 = at(regular("SBX", Gender.MALE), ro1); subject2 = at(regular("SBY", Gender.FEMALE), ro2); subjectHo = at(regular("SBZ", Gender.MALE), ho);
         for (Employee e : List.of(subject1, subject2, subjectHo, hrSelf)) {
@@ -127,8 +132,9 @@ class ServiceBookGateCSecurityIT extends LeavePolicyFixture {
         expect(hrHo, subjectHo, 200); expect(hrHo, subject1, 403); expect(hrHo, subject2, 403);
         // SELF scope covers only the caller's own record
         expect(hrSelf, hrSelf, 200); for (Employee target : List.of(subject1, subject2, subjectHo)) expect(hrSelf, target, 403);
-        // REGION has no backing organisational entity: it grants nothing (fails closed)
-        for (Employee target : List.of(subject1, subject2, subjectHo)) expect(hrRegion, target, 403);
+        // REGION (V270): hrRegion is posted at ro1 itself, so its region group is just {ro1} here (no
+        // subordinate offices in this fixture) - same reach as OFFICE for this particular setup.
+        expect(hrRegion, subject1, 200); expect(hrRegion, subject2, 403); expect(hrRegion, subjectHo, 403);
         // a non-existent employee: an unauthorised caller learns nothing (403, not 404); an authorised one gets 404
         expect(plainUser, missing(), 403); expect(hrAll, missing(), 404);
     }

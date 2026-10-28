@@ -14,6 +14,9 @@ import in.gov.jci.hrms.repository.PayrollMonthlyHeadItemRepository;
 import in.gov.jci.hrms.repository.PayrollMonthlyRecordRepository;
 import in.gov.jci.hrms.repository.PayrollMonthlyStatutoryItemRepository;
 import in.gov.jci.hrms.repository.RegionalOfficeRepository;
+import in.gov.jci.hrms.security.RbacPermission;
+import in.gov.jci.hrms.security.RbacSecurity;
+import in.gov.jci.hrms.security.ScopedAccess;
 import net.sf.jasperreports.engine.JasperCompileManager;
 import net.sf.jasperreports.engine.JasperExportManager;
 import net.sf.jasperreports.engine.JasperFillManager;
@@ -24,6 +27,8 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,17 +58,19 @@ public class PayrollRegionalSummaryReportService {
     private final PayrollMonthlyStatutoryItemRepository statutoryItems;
     private final RegionalOfficeRepository offices;
     private final DepartmentalPurchaseCentreRepository dpcs;
+    private final RbacSecurity rbac;
     private final JasperReport report;
 
     public PayrollRegionalSummaryReportService(PayrollBatchRepository batches, PayrollMonthlyRecordRepository records,
                                                PayrollMonthlyHeadItemRepository headItems, PayrollMonthlyStatutoryItemRepository statutoryItems, RegionalOfficeRepository offices,
-                                               DepartmentalPurchaseCentreRepository dpcs) {
+                                               DepartmentalPurchaseCentreRepository dpcs, RbacSecurity rbac) {
         this.batches = batches;
         this.records = records;
         this.headItems = headItems;
         this.statutoryItems = statutoryItems;
         this.offices = offices;
         this.dpcs = dpcs;
+        this.rbac = rbac;
         try {
             report = JasperCompileManager.compileReport(new ClassPathResource("reports/payroll-summary/RO_WISE_SUMMARY.jrxml").getInputStream());
         } catch (Exception ex) {
@@ -71,15 +78,15 @@ public class PayrollRegionalSummaryReportService {
         }
     }
 
-    public Page<Map<String, Object>> view(int year, int month, Long regionalOfficeId, Pageable pageable) {
-        List<Map<String, Object>> rows = rows(year, month, regionalOfficeId);
+    public Page<Map<String, Object>> view(int year, int month, Long regionalOfficeId, Pageable pageable, Authentication authentication) {
+        List<Map<String, Object>> rows = rows(year, month, regionalOfficeId, authentication);
         int start = Math.min((int) pageable.getOffset(), rows.size());
         int end = Math.min(start + pageable.getPageSize(), rows.size());
         return new PageImpl<>(rows.subList(start, end), pageable, rows.size());
     }
 
-    public byte[] pdf(int year, int month, Long regionalOfficeId, String downloadedBy) {
-        List<Map<String, Object>> rows = rows(year, month, regionalOfficeId);
+    public byte[] pdf(int year, int month, Long regionalOfficeId, String downloadedBy, Authentication authentication) {
+        List<Map<String, Object>> rows = rows(year, month, regionalOfficeId, authentication);
         // Jasper allows a null parameter, whereas Map.of does not.  A legacy user record can
         // legitimately lack a display name/designation, so keep report generation resilient.
         Map<String, Object> parameters = new HashMap<>();
@@ -102,12 +109,29 @@ public class PayrollRegionalSummaryReportService {
         }
     }
 
-    public TabularReportResponse tabular(int year, int month, Long regionalOfficeId) {
-        List<Map<String, Object>> rows = rows(year, month, regionalOfficeId);
+    public TabularReportResponse tabular(int year, int month, Long regionalOfficeId, Authentication authentication) {
+        List<Map<String, Object>> rows = rows(year, month, regionalOfficeId, authentication);
         return new TabularReportResponse(COLUMNS, rows, rows.size());
     }
 
-    private List<Map<String, Object>> rows(int year, int month, Long regionalOfficeId) {
+    /**
+     * Office-access scope enforcement (VAPT VRA-H1): resolves the caller's authorised office set
+     * once per call and filters BEFORE rows enter {@code grouped} - i.e. before pagination (view())
+     * and before the Grand-Total aggregation (pdf()), not after. A caller with no office-scoped
+     * PAYROLL_VIEW grant at all is denied outright; an explicit regionalOfficeId outside the
+     * resolved set is denied rather than silently narrowed or silently widened (consistent with
+     * "explicit requests for inaccessible offices must be denied", unlike the Employee Directory
+     * list below, which returns an empty page instead - documented divergence, not an oversight).
+     */
+    private List<Map<String, Object>> rows(int year, int month, Long regionalOfficeId, Authentication authentication) {
+        ScopedAccess access = rbac.resolveScopedAccess(authentication, RbacPermission.PAYROLL_VIEW);
+        if (access instanceof ScopedAccess.None) {
+            throw new AccessDeniedException("No office-scoped PAYROLL_VIEW grant covers any Regional Office");
+        }
+        if (regionalOfficeId != null && access instanceof ScopedAccess.Offices scoped
+                && !scoped.officeIds().contains(regionalOfficeId)) {
+            throw new AccessDeniedException("Regional Office " + regionalOfficeId + " is outside the caller's authorised scope");
+        }
         PayrollBatch batch = batches.findBySalMonthAndSalYear(month, year)
                 .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch for " + month + "/" + year, 0L));
         RegionalOffice selected = regionalOfficeId == null ? null : offices.findById(regionalOfficeId)
@@ -116,6 +140,7 @@ public class PayrollRegionalSummaryReportService {
         for (PayrollMonthlyRecord record : records.findByBatch_Id(batch.getId())) {
             RegionalOffice office = officeFor(record);
             if (selected != null && (office == null || !selected.getCode().equalsIgnoreCase(office.getCode()))) continue;
+            if (!authorised(access, office)) continue;
             String name = office == null ? "Unassigned / legacy location" : office.getName();
             Map<String, Object> row = grouped.computeIfAbsent(name, ignored -> emptyRow(name, office == null ? null : office.getCode()));
             add(row, "Employees", BigDecimal.ONE);
@@ -174,6 +199,18 @@ public class PayrollRegionalSummaryReportService {
             }
         }
         return total;
+    }
+
+    /** Unassigned/legacy-location rows (office == null) are excluded for an Offices-scoped caller - an
+     * unresolvable office can't be proven to be in scope, so it fails closed, same as everywhere else. */
+    private boolean authorised(ScopedAccess access, RegionalOffice office) {
+        if (access instanceof ScopedAccess.AllJci) {
+            return true;
+        }
+        if (access instanceof ScopedAccess.Offices scoped) {
+            return office != null && scoped.officeIds().contains(office.getId());
+        }
+        return false;
     }
 
     private RegionalOffice officeFor(PayrollMonthlyRecord record) {

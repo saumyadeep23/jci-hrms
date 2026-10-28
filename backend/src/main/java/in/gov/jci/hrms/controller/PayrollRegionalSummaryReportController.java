@@ -25,11 +25,18 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 
-/** Paginated screen view and PDF delivery for the Regional Office-wise payroll summary sheet. */
+/**
+ * Paginated screen view and PDF delivery for the Regional Office-wise payroll summary sheet.
+ *
+ * <p>Office-access scope enforcement (VAPT VRA-H1): admission to this controller requires only the
+ * PAYROLL_VIEW permission - the old flat hasAnyRole(...) list (including the dead, never-seeded
+ * FINANCE_ADMIN role name) is gone. Which offices' rows a caller actually sees is resolved and
+ * filtered inside {@link PayrollRegionalSummaryReportService}, not here.
+ */
 @RestController
 @RequestMapping("/api/v1/payroll/reports/regional-summary")
 public class PayrollRegionalSummaryReportController {
-    private static final String VIEW = "hasAnyRole('HR_ADMIN', 'HR_ADMIN_BILL', 'HR_MAKER_BILL', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB') or @rbac.hasPermission(authentication, 'PAYROLL_VIEW')";
+    private static final String VIEW = "@rbac.hasPermission(authentication, 'PAYROLL_VIEW')";
     private final PayrollRegionalSummaryReportService reports;
     private final EmployeeRepository employees;
 
@@ -44,8 +51,9 @@ public class PayrollRegionalSummaryReportController {
                                            @RequestParam @Min(1) @Max(12) int month,
                                            @RequestParam(required = false) Long regionalOfficeId,
                                            @RequestParam(defaultValue = "0") @Min(0) int page,
-                                           @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return reports.view(year, month, regionalOfficeId, PageRequest.of(page, size));
+                                           @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+                                           Authentication authentication) {
+        return reports.view(year, month, regionalOfficeId, PageRequest.of(page, size), authentication);
     }
 
     @GetMapping("/pdf")
@@ -56,13 +64,14 @@ public class PayrollRegionalSummaryReportController {
         String filename = "regional-payroll-summary-" + year + String.format("-%02d", month) + ".pdf";
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString())
-                .body(reports.pdf(year, month, regionalOfficeId, downloadedBy(authentication)));
+                .body(reports.pdf(year, month, regionalOfficeId, downloadedBy(authentication), authentication));
     }
 
     @GetMapping("/data")
     @PreAuthorize(VIEW)
-    public TabularReportResponse data(@RequestParam int year, @RequestParam int month, @RequestParam(required = false) Long regionalOfficeId) {
-        return reports.tabular(year, month, regionalOfficeId);
+    public TabularReportResponse data(@RequestParam int year, @RequestParam int month,
+                                       @RequestParam(required = false) Long regionalOfficeId, Authentication authentication) {
+        return reports.tabular(year, month, regionalOfficeId, authentication);
     }
 
     private String downloadedBy(Authentication authentication) {

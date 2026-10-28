@@ -63,15 +63,6 @@ export function PayrollRunsPage() {
     },
   })
 
-  const disburseMutation = useMutation({
-    mutationFn: async (id: number) =>
-      (await apiClient.post(`/v1/payroll/batches/${id}/disburse`, null, { params: { disbursedByEmployeeId: employeeId } })).data,
-    onSuccess: () => {
-      show({ tone: 'success', message: 'Batch disbursed - CPF Trust ledger synced and ESS pay slips are now visible.' })
-      queryClient.invalidateQueries({ queryKey: ['payroll-batches'] })
-    },
-  })
-
   const selectedBatch = data?.content.find((b) => b.id === selectedBatchId) ?? null
   const editable = selectedBatch?.status === 'DRAFT' || selectedBatch?.status === 'CALCULATED'
 
@@ -144,14 +135,12 @@ export function PayrollRunsPage() {
               }}
               onCompute={() => computeMutation.mutate(batch.id)}
               onFinalize={() => finalizeMutation.mutate(batch.id)}
-              onDisburse={() => disburseMutation.mutate(batch.id)}
               onOpenReports={() => {
                 setSelectedBatchId(batch.id)
                 setTab('reports')
               }}
               computing={computeMutation.isPending && computeMutation.variables === batch.id}
               finalizing={finalizeMutation.isPending && finalizeMutation.variables === batch.id}
-              disbursing={disburseMutation.isPending && disburseMutation.variables === batch.id}
             />
           ))}
         </div>

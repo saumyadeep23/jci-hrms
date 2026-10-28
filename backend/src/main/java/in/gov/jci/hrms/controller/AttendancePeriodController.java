@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import java.time.LocalDate;
 
 /**
  * Payroll attendance period (26th..25th) finalisation. Authority is DB-backed RBAC permissions only - SYSTEM_ADMIN / SUPER_ADMIN hold none, an employee cannot reopen, and the
@@ -29,6 +30,10 @@ public class AttendancePeriodController {
     }
 
     public record DecisionRequest(boolean approve, @Size(max = 500) String remarks) {
+    }
+
+    /** Re-runs the authoritative daily-attendance projection for one listed exception. */
+    public record ExceptionReevaluateRequest(@NotBlank String employeeCode, @jakarta.validation.constraints.NotNull LocalDate attendanceDate) {
     }
 
     private final AttendancePeriodService periodService;
@@ -49,6 +54,15 @@ public class AttendancePeriodController {
     @PreAuthorize("@rbac.hasPermission(authentication, 'ATTENDANCE_PERIOD_PREPARE')")
     public AttendancePeriodService.Assessment prepare(@PathVariable int year, @PathVariable int month, Authentication authentication) {
         return periodService.prepare(year, month, SecurityUtils.currentEmployeeId(authentication));
+    }
+
+    @PostMapping("/{year}/{month}/exceptions/re-evaluate")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'ATTENDANCE_PERIOD_PREPARE')")
+    public AttendancePeriodService.Assessment reEvaluateException(@PathVariable int year, @PathVariable int month,
+                                                                   @Valid @RequestBody ExceptionReevaluateRequest request,
+                                                                   Authentication authentication) {
+        return periodService.reEvaluateException(year, month, request.employeeCode(), request.attendanceDate(),
+                SecurityUtils.currentEmployeeId(authentication));
     }
 
     @PostMapping("/{year}/{month}/prepare-jobs")

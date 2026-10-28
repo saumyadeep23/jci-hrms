@@ -48,6 +48,13 @@ public class RegionalOffice {
     @Column(name = "office_type", nullable = false, length = 20)
     private OfficeType officeType = OfficeType.REGIONAL_OFFICE;
 
+    /** Required (and must reference a REGIONAL_OFFICE row) iff officeType = SUBORDINATE_OFFICE,
+     * forbidden otherwise - enforced by the V270 trg_ro_master_hierarchy_guard trigger. Null for
+     * every other office type, including the REGIONAL_OFFICE rows that are themselves "the region"
+     * for grouping purposes (see OfficeHierarchyResolver). */
+    @Column(name = "parent_ro_id")
+    private Long parentRoId;
+
     @Column(name = "address_line", length = 255)
     private String addressLine;
 
@@ -179,6 +186,14 @@ public class RegionalOffice {
 
     public void setOfficeType(OfficeType officeType) {
         this.officeType = officeType;
+    }
+
+    public Long getParentRoId() {
+        return parentRoId;
+    }
+
+    public void setParentRoId(Long parentRoId) {
+        this.parentRoId = parentRoId;
     }
 
     public String getAddressLine() {

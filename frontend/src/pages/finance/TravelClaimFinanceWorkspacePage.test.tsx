@@ -155,7 +155,7 @@ describe('TA5 Finance Bill Examination, Approval, and Payment Recording workspac
     expect(screen.queryByRole('button', { name: /HR: Resolve & re-forward/ })).toBeNull()
   })
 
-  it('detail drawer shows the linked payment record and reconciliation, gated by disbursement permissions', async () => {
+  it('detail drawer shows the linked payment record, and links to the Payments & Remittance Workspace for the actual authorize/pay/correct actions (retired from this page)', async () => {
     const user = userEvent.setup()
     setPermissions([...ADMIN_PERMISSIONS, 'DISBURSEMENT_AUTHORIZE'])
     mockApi({
@@ -175,6 +175,6 @@ describe('TA5 Finance Bill Examination, Approval, and Payment Recording workspac
 
     await user.click(await screen.findByRole('button', { name: 'View detail' }))
     expect(await screen.findByText('PENDING AUTHORIZATION', { selector: 'span' })).toBeInTheDocument()
-    expect(screen.getByText(/Approve \/ release payment/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Authorize \/ pay \/ correct in Payments & Remittance Workspace/ })).toHaveAttribute('href', '/remittance-workspace?tab=ready')
   })
 })

@@ -1,0 +1,48 @@
+{
+  "candidate": "paddleocr_pp_structurev3",
+  "load_seconds": 396.779,
+  "paddleocr_version": "3.7.0",
+  "synthetic_results": [
+    {
+      "image": "diagnostic_invoice_01.png",
+      "latency_seconds": 123.836,
+      "result_files_written": true,
+      "result_preview": [
+        {
+          "markdown": "{'markdown_texts': '## SYNTHETIC DIAGNOSTIC LAB \\n\\nInvoice No: DL-88123\\n\\nDate:2026-03-05\\n\\nPatient: SYNTHETIC PATIENT B \\n\\n\\n\\n\\n<div style=\"text-align: center;\"><html><body><table border=\"1\"><tr><td>Item</td><td>Qty</td><td>Unit Amt</td><td>Discount</td><td>Net Amt</td></tr><tr><td>CBCCOMPLETEBLOODCOUNT</td><td>1</td><td>400.00</td><td>0.00</td><td>400.00</td></tr><tr><td>LIPIDPROFILE</td><td>1</td><td>650.00</td><td>50.00</td><td>600.00</td></tr></table></body></html></div>\\n\\n\\nTotal: 1000.00', 'markdown_images': {'imgs/img_in_table_box_0_178_995_320.jpg': <PIL.Image.Image image mode=RGB size=995x142 at 0x7B89CCB99210>}, 'page_continuation_flags': (False, True), 'page_index': None, 'input_path': '/fixtures/diagnostic_invoice_01.png'}"
+        }
+      ]
+    },
+    {
+      "image": "hospital_bill_01.png",
+      "latency_seconds": 32.178,
+      "result_files_written": true,
+      "result_preview": [
+        {
+          "markdown": "{'markdown_texts': '## SYNTHETIC GENERAL HOSPITAL \\n\\nInvoiceNo:HB-55019\\n\\nDate:2026-03-10\\n\\nPatient:SYNTHETICPATIENTC \\n\\n\\n\\n\\n<div style=\"text-align: center;\"><html><body><table border=\"1\"><tr><td>Item Qty</td><td>Unit Amt</td><td>Discount</td><td>Net Amt</td></tr><tr><td>ROOMRENTGENERALWARD\uff082DAYS\uff092</td><td>1200.00</td><td>0.00</td><td>2400.00</td></tr><tr><td>NURSINGCHARGES 2</td><td>300.00</td><td>0.00</td><td>600.00</td></tr><tr><td>ADVANCEDEPOSIT 1</td><td>5000.00</td><td>0.00</td><td>5000.00</td></tr></table></body></html></div>\\n\\n\\nTotal:8000.00', 'markdown_images': {'imgs/img_in_table_box_0_183_993_357.jpg': <PIL.Image.Image image mode=RGB size=993x174 at 0x7B89CE6F8890>}, 'page_continuation_flags': (False, True), 'page_index': None, 'input_path': '/fixtures/hospital_bill_01.png'}"
+        }
+      ]
+    },
+    {
+      "image": "pharmacy_invoice_01.png",
+      "latency_seconds": 26.618,
+      "result_files_written": true,
+      "result_preview": [
+        {
+          "markdown": "{'markdown_texts': '## CITY PHARMACY \\n\\nInvoice No: PH-10245\\n\\nDate: 2026-03-04\\n\\nPatient: SYNTHETIC PATIENT A \\n\\n\\n\\n\\n<div style=\"text-align: center;\"><html><body><table border=\"1\"><tr><td>Item</td><td>Qty</td><td>Unit Amt</td><td>Discount</td><td>Net Amt</td></tr><tr><td>PARACETAMOL500MG</td><td>2</td><td>30.00</td><td>0.00</td><td>60.00</td></tr><tr><td>AMOXICILLIN250MG</td><td>1</td><td>85.00</td><td>5.00</td><td>80.00</td></tr><tr><td>ORSSACHET</td><td>3</td><td>15.00</td><td>0.00</td><td>45.00</td></tr></table></body></html></div>\\n\\n\\nTotal: 185.00', 'markdown_images': {'imgs/img_in_table_box_0_185_990_359.jpg': <PIL.Image.Image image mode=RGB size=990x174 at 0x7B89CCB7F450>}, 'page_continuation_flags': (False, True), 'page_index': None, 'input_path': '/fixtures/pharmacy_invoice_01.png'}"
+        }
+      ]
+    },
+    {
+      "image": "pharmacy_invoice_mismatch_01.png",
+      "latency_seconds": 40.656,
+      "result_files_written": true,
+      "result_preview": [
+        {
+          "markdown": "{'markdown_texts': '## CITY PHARMACY \\n\\nInvoice No: PH-10399\\n\\nDate: 2026-03-12\\n\\nPatient: SYNTHETIC PATIENT A \\n\\n\\n\\n\\n<div style=\"text-align: center;\"><html><body><table border=\"1\"><tr><td>Item</td><td>Qty</td><td>Unit Amt</td><td>Discount</td><td>Net Amt</td></tr><tr><td>COUGHSYRUP100ML</td><td>1</td><td>120.00</td><td>0.00</td><td>120.00</td></tr><tr><td>VITAMIND3TABS</td><td>1</td><td>90.00</td><td>0.00</td><td>90.00</td></tr></table></body></html></div>\\n\\n\\nTotal: 230.00', 'markdown_images': {'imgs/img_in_table_box_0_183_993_323.jpg': <PIL.Image.Image image mode=RGB size=993x140 at 0x7B89CCB84B90>}, 'page_continuation_flags': (False, True), 'page_index': None, 'input_path': '/fixtures/pharmacy_invoice_mismatch_01.png'}"
+        }
+      ]
+    }
+  ],
+  "peak_rss_mb": 3752.7
+}

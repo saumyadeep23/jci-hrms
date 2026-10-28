@@ -26,14 +26,23 @@ import in.gov.jci.hrms.repository.DisabilityTypeMasterRepository;
 import in.gov.jci.hrms.repository.EmployeePastServiceRecordRepository;
 import in.gov.jci.hrms.repository.EmployeeQualificationRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
+import in.gov.jci.hrms.entity.ApplicationUser;
+import in.gov.jci.hrms.entity.ScopeType;
+import in.gov.jci.hrms.entity.UserRoleAssignment;
+import in.gov.jci.hrms.repository.ApplicationUserRepository;
+import in.gov.jci.hrms.repository.UserRoleAssignmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -61,6 +70,8 @@ class EmployeeV146IT {
     @Autowired private EmployeeQualificationRepository qualificationRepository;
     @Autowired private EmployeePastServiceRecordRepository pastServiceRecordRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ApplicationUserRepository applicationUserRepository;
+    @Autowired private UserRoleAssignmentRepository userRoleAssignmentRepository;
 
     private Department dept;
     private Designation designation;
@@ -82,6 +93,20 @@ class EmployeeV146IT {
                 "9" + String.format("%09d", System.nanoTime() % 1_000_000_000L), null,
                 LocalDate.of(2024, 1, 1), dept.getId(), designation.getId(),
                 null, null, null, EmployeeStatus.ACTIVE, false, null, null, null, null, null, null, null, null, null, null, null));
+    }
+
+    /** Office-access scope enforcement: EmployeeService.list() now resolves scope from a real
+     * authenticated principal - grants HR_ADMIN at ALL_JCI scope (same as SalaryRegisterSecurityIT's
+     * grantRole pattern) so this directory-search test keeps exercising the search behaviour it
+     * actually tests, unaffected by scope. */
+    private JwtAuthenticationToken allJciAuthenticationFor(Long employeeId) {
+        Employee employee = employeeRepository.findById(employeeId).orElseThrow();
+        ApplicationUser user = applicationUserRepository.save(new ApplicationUser(employee, "v146-admin-" + employeeId + "@example.com"));
+        userRoleAssignmentRepository.save(new UserRoleAssignment(user, "HR_ADMIN", ScopeType.ALL_JCI, null, null));
+        Jwt jwt = Jwt.withTokenValue("token").header("alg", "none").subject("v146-admin-" + employeeId)
+                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(3600))
+                .claim("employee_id", String.valueOf(employeeId)).build();
+        return new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_HR_ADMIN")));
     }
 
     private String fullNameInDb(Long employeeId) {
@@ -160,7 +185,8 @@ class EmployeeV146IT {
         EmployeeResponse created = employee("Searchable" + letters(SEQ.incrementAndGet()), "Middle", null, Gender.MALE, MaritalStatus.SINGLE);
         String name = fullNameInDb(created.id());
 
-        assertThat(employeeService.list(name, null, null, null, null, "ALL", org.springframework.data.domain.PageRequest.of(0, 10)).getContent())
+        assertThat(employeeService.list(name, null, null, null, null, "ALL", org.springframework.data.domain.PageRequest.of(0, 10),
+                        allJciAuthenticationFor(created.id())).getContent())
                 .extracting(EmployeeResponse::id).contains(created.id());
     }
 

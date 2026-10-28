@@ -12,7 +12,7 @@ import { useAuth } from '../../auth/AuthContext'
 
 type Row = Record<string, unknown>
 
-const REVIEW_STATUS_OPTIONS = ['VALID', 'CONFLICT', 'DUPLICATE', 'UNMATCHED', 'INCOMPLETE', 'SKIPPED_NON_WORKING', 'MANUAL_CORRECTION'] as const
+const REVIEW_STATUS_OPTIONS = ['VALID', 'CONFLICT', 'DUPLICATE', 'UNMATCHED', 'INCOMPLETE', 'SKIPPED_NON_WORKING', 'SKIPPED_PROTECTED', 'MANUAL_CORRECTION'] as const
 const REVIEW_STATUS_LABELS: Record<string, string> = {
   VALID: 'New punch',
   CONFLICT: 'Replacement candidate',
@@ -20,6 +20,7 @@ const REVIEW_STATUS_LABELS: Record<string, string> = {
   UNMATCHED: 'Unmatched paycode',
   INCOMPLETE: 'Incomplete (needs a decision)',
   SKIPPED_NON_WORKING: 'Weekly off / holiday',
+  SKIPPED_PROTECTED: 'Protected record — skipped',
   MANUAL_CORRECTION: 'Has a manual correction',
 }
 
@@ -115,6 +116,23 @@ function ExcludeModal({ row, onClose, onSubmit, isPending }: { row: Row; onClose
       </form>
     </Modal>
   )
+}
+
+/** A common time is applied against every selected row's own date; it never moves attendance between dates. */
+function BulkIncompleteModal({ count, mode, onClose, onSubmit, isPending }: { count: number; mode: 'PENDING' | 'CORRECTION'; onClose: () => void; onSubmit: (payload: { reason: string; correctedInTime?: string; correctedOutTime?: string }) => void; isPending: boolean }) {
+  const [reason, setReason] = useState('')
+  const [inTime, setInTime] = useState('')
+  const [outTime, setOutTime] = useState('')
+  const valid = reason.trim().length > 0 && (mode === 'PENDING' || inTime || outTime) && !isPending
+  const action = mode === 'PENDING' ? 'Send to pending classification' : 'Apply bulk correction'
+  return <Modal title={`${action} — ${count} selected row(s)`} onClose={onClose}>
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (valid) onSubmit({ reason: reason.trim(), correctedInTime: inTime || undefined, correctedOutTime: outTime || undefined }) }}>
+      <p className="text-sm text-slate-600">{mode === 'PENDING' ? 'No attendance outcome will be inferred. Every selected employee-date will remain in the HR pending-classification queue.' : 'The selected time applies separately to each row’s own attendance date. Existing BAS values are never overwritten.'}</p>
+      {mode === 'CORRECTION' && <div className="grid grid-cols-2 gap-3"><label className="block text-xs font-medium text-slate-600">Punch IN time<input type="time" value={inTime} onChange={(e) => setInTime(e.target.value)} className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" /></label><label className="block text-xs font-medium text-slate-600">Punch OUT time<input type="time" value={outTime} onChange={(e) => setOutTime(e.target.value)} className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" /></label></div>}
+      <label className="block text-xs font-medium text-slate-600">Reason <span className="text-red-500">*</span><textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" /></label>
+      <div className="flex gap-2"><SecondaryButton type="button" onClick={onClose} className="flex-1 justify-center">Cancel</SecondaryButton><PrimaryButton type="submit" disabled={!valid} className="flex-1 justify-center">{isPending ? 'Saving...' : action}</PrimaryButton></div>
+    </form>
+  </Modal>
 }
 
 /** Typed-confirmation rollback modal - same pattern the old prepare-reimport action used. */
@@ -354,6 +372,8 @@ export function BasLogImportPage() {
   const [acknowledged, setAcknowledged] = useState(false)
   const [correctingRow, setCorrectingRow] = useState<Row | null>(null)
   const [excludingRow, setExcludingRow] = useState<Row | null>(null)
+  const [selectedIncompleteRows, setSelectedIncompleteRows] = useState<number[]>([])
+  const [bulkMode, setBulkMode] = useState<'PENDING' | 'CORRECTION' | null>(null)
   const [rollbackBatchId, setRollbackBatchId] = useState<number | null>(null)
 
   const reviewBatch = useQuery({
@@ -430,6 +450,19 @@ export function BasLogImportPage() {
     onError: (error) => show({ tone: 'error', message: describeApiError(error, 'This row could not be updated.') }),
   })
 
+  const bulkIncomplete = useMutation({
+    mutationFn: async (payload: { mode: 'PENDING' | 'CORRECTION'; reason: string; correctedInTime?: string; correctedOutTime?: string }) => {
+      if (payload.mode === 'PENDING') return apiClient.post('/attendance/bas-log-import/staged-rows/bulk-disposition', { rowIds: selectedIncompleteRows, disposition: 'PENDING_CLASSIFICATION', reason: payload.reason })
+      return apiClient.post('/attendance/bas-log-import/staged-rows/bulk-correction', { rowIds: selectedIncompleteRows, correctedInTime: payload.correctedInTime ?? null, correctedOutTime: payload.correctedOutTime ?? null, reason: payload.reason })
+    },
+    onSuccess: async (response) => {
+      const data = response.data as Row
+      setBulkMode(null); setSelectedIncompleteRows([]); invalidateReview()
+      show({ tone: Number(data.skipped ?? 0) > 0 ? 'warning' : 'success', message: `${str(data.updated)} row(s) updated; ${str(data.skipped)} skipped. Review skipped rows before submission.` })
+    },
+    onError: (error) => show({ tone: 'error', message: describeApiError(error, 'The bulk action could not be completed.') }),
+  })
+
   const submitBatch = useMutation({
     mutationFn: async (id: number) => (await apiClient.post<Row>(`/attendance/bas-log-import/batches/${id}/submit`, { acknowledged })).data,
     onSuccess: () => {
@@ -437,7 +470,12 @@ export function BasLogImportPage() {
       invalidateReview()
       show({ tone: 'success', message: 'Batch submitted for approval.' })
     },
-    onError: (error) => show({ tone: 'error', message: describeApiError(error, 'This batch could not be submitted.') }),
+    onError: (error) => {
+      // A submit failure can be a database/deployment problem as well as a row-level
+      // conflict.  Do not switch the reviewer to an empty replacement-candidate list
+      // unless the server has actually returned individual candidate rows.
+      show({ tone: 'error', message: describeApiError(error, 'This batch could not be submitted.') })
+    },
   })
 
   const approveBatch = useMutation({
@@ -557,6 +595,8 @@ export function BasLogImportPage() {
 
   const progressData = progress.data
   const percent = progressData ? Number(progressData.percentComplete ?? 0) : 0
+  const selectableIncompleteRows = (reviewRows.data ?? []).filter((row) => row.validation_status === 'INCOMPLETE' && !row.disposition && !row.has_approved_leave).map((row) => Number(row.id))
+  const allDisplayedIncompleteSelected = selectableIncompleteRows.length > 0 && selectableIncompleteRows.every((id) => selectedIncompleteRows.includes(id))
 
   return (
     <div>
@@ -699,17 +739,24 @@ export function BasLogImportPage() {
             {reviewRows.isLoading && <p className="mt-3 text-xs text-slate-500">Loading...</p>}
             {reviewRows.isError && <ErrorState message="Could not load the staged rows for this batch." />}
             {reviewRows.data && reviewRows.data.length === 0 && <EmptyState message="No staged rows match these filters." />}
+            {canPrepare && selectableIncompleteRows.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs">
+                <label className="flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" checked={allDisplayedIncompleteSelected} onChange={(e) => setSelectedIncompleteRows(e.target.checked ? selectableIncompleteRows : [])} /> Select all {selectableIncompleteRows.length} displayed undecided incomplete row(s)</label>
+                {selectedIncompleteRows.length > 0 && <><span className="text-slate-600">{selectedIncompleteRows.length} selected</span><SecondaryButton onClick={() => setBulkMode('PENDING')}>Pending classification</SecondaryButton><SecondaryButton onClick={() => setBulkMode('CORRECTION')}>Add common IN / OUT correction</SecondaryButton></>}
+              </div>
+            )}
             {reviewRows.data && reviewRows.data.length > 0 && (
               <table className="mt-3 min-w-full text-left text-xs">
                 <thead className="text-slate-400">
                   <tr>
-                    <th>Employee</th><th>Date</th><th>Location</th><th>Device</th>
+                    <th>Select</th><th>Employee</th><th>Date</th><th>Location</th><th>Device</th>
                     <th>Current IN</th><th>Current OUT</th><th>Proposed IN</th><th>Proposed OUT</th><th>Leave</th><th>Status</th><th>Decision</th><th>Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {reviewRows.data.map((r) => (
-                    <tr key={String(r.id)}>
+                    <tr key={String(r.id)} className={r.validation_status === 'CONFLICT' ? 'bg-red-50' : (r.has_approved_leave || r.validation_status === 'SKIPPED_PROTECTED') ? 'bg-amber-50' : ''}>
+                      <td>{canPrepare && r.validation_status === 'INCOMPLETE' && !r.disposition && !r.has_approved_leave && <input aria-label={`Select BAS row ${r.id}`} type="checkbox" checked={selectedIncompleteRows.includes(Number(r.id))} onChange={(e) => setSelectedIncompleteRows((ids) => e.target.checked ? [...ids, Number(r.id)] : ids.filter((id) => id !== Number(r.id)))} />}</td>
                       <td className="py-2">{str(r.employee_code)}<div className="text-slate-400">{str(r.full_name)}</div></td>
                       <td>{formatDate(str(r.attendance_date))}</td>
                       <td>{str(r.location)}</td>
@@ -722,12 +769,12 @@ export function BasLogImportPage() {
                         {r.has_approved_leave ? <span className="font-medium text-amber-700">{str(r.leave_type_code)} — {str(r.leave_type_name)} ({str(r.leave_session)})</span> : '--'}
                       </td>
                       <td>
-                        {REVIEW_STATUS_LABELS[String(r.validation_status)] ?? str(r.validation_status)}
+                        <span className={r.validation_status === 'CONFLICT' ? 'font-semibold text-red-700' : ''}>{REVIEW_STATUS_LABELS[String(r.validation_status)] ?? str(r.validation_status)}</span>
                         {r.diff_reason ? <div className="text-slate-400">{str(r.diff_reason)}</div> : null}
                       </td>
                       <td>{r.disposition ? str(r.disposition) : r.validation_status === 'INCOMPLETE' ? <span className="text-amber-600">Undecided</span> : '--'}</td>
                       <td>
-                        {r.has_approved_leave ? <span className="text-amber-700">Override blocked: approved leave</span> : canPrepare && !r.disposition && !['UNMATCHED', 'SKIPPED_NON_WORKING'].includes(String(r.validation_status)) && (
+                        {r.has_approved_leave ? <span className="text-amber-700">Protected by approved leave — automatically skipped</span> : r.validation_status === 'SKIPPED_PROTECTED' ? <span className="text-amber-700">Protected record — automatically skipped</span> : canPrepare && !r.disposition && !['UNMATCHED', 'SKIPPED_NON_WORKING'].includes(String(r.validation_status)) && (
                           <div className="flex flex-col gap-1">
                             <button type="button" className="text-left font-medium text-brand-forest hover:underline" onClick={() => setCorrectingRow(r)}>
                               {r.validation_status === 'INCOMPLETE' ? 'Add correction' : 'Override BAS punch'}
@@ -779,10 +826,10 @@ export function BasLogImportPage() {
                     </label>
                     <PrimaryButton
                       className="mt-2"
-                      disabled={!acknowledged || Number(reviewSummaryQuery.data.incomplete_undecided ?? 0) > 0 || submitBatch.isPending}
+                      disabled={!acknowledged || Number(reviewSummaryQuery.data.incomplete_undecided ?? 0) > 0 || submitBatch.isPending || revalidate.isPending}
                       onClick={() => submitBatch.mutate(reviewBatchId)}
                     >
-                      {submitBatch.isPending ? 'Submitting...' : 'Submit for approval'}
+                      {submitBatch.isPending ? 'Submitting...' : revalidate.isPending ? 'Refreshing review...' : 'Submit for approval'}
                     </PrimaryButton>
                   </div>
                 )}
@@ -800,7 +847,7 @@ export function BasLogImportPage() {
                 </>
               )}
               {canApprove && selectedBatch.workflow_status === 'APPROVED' && (
-                <PrimaryButton onClick={() => applyBatch.mutate(reviewBatchId)} disabled={applyBatch.isPending}>
+                <PrimaryButton onClick={() => applyBatch.mutate(Number(selectedBatch.id))} disabled={applyBatch.isPending}>
                   {applyBatch.isPending ? 'Applying...' : 'Apply'}
                 </PrimaryButton>
               )}
@@ -820,6 +867,10 @@ export function BasLogImportPage() {
       {excludingRow && (
         <ExcludeModal row={excludingRow} onClose={() => setExcludingRow(null)} isPending={setDisposition.isPending}
           onSubmit={(reason) => setDisposition.mutate({ rowId: Number(excludingRow.id), disposition: 'EXCLUDED', reason })} />
+      )}
+      {bulkMode && (
+        <BulkIncompleteModal count={selectedIncompleteRows.length} mode={bulkMode} onClose={() => setBulkMode(null)} isPending={bulkIncomplete.isPending}
+          onSubmit={(payload) => bulkIncomplete.mutate({ mode: bulkMode, ...payload })} />
       )}
       {rollbackBatchId !== null && (
         <RollbackModal onClose={() => setRollbackBatchId(null)} isPending={rollbackBatch.isPending}

@@ -53,3 +53,23 @@ describe('MED-1: Employee eligibility lookup', () => {
     expect(await screen.findByText(/No active, effective-dated rate matches your search/)).toBeInTheDocument()
   })
 })
+
+
+it('loads all category results without a term and restores them when search is cleared', async () => {
+  mockApi({ 'GET /lookup': [lookupRow(), lookupRow({ itemCode: 'CONS-SPEC', itemName: 'Specialist Consultation' })] })
+  const user = userEvent.setup()
+  renderWithProviders(<MedicalEligibilityLookupPage />)
+  expect(await screen.findByText(/Specialist Consultation/)).toBeInTheDocument()
+  expect(apiClient.get).toHaveBeenCalledWith('/v1/medical/rate-masters/lookup', {
+    params: { category: 'CONSULTATION', term: undefined },
+  })
+  await user.type(screen.getByLabelText(/Search term/), 'MRI')
+  await user.click(screen.getByRole('button', { name: 'Search' }))
+  await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith('/v1/medical/rate-masters/lookup', {
+    params: { category: 'CONSULTATION', term: 'MRI' },
+  }))
+  await user.clear(screen.getByLabelText(/Search term/))
+  await user.click(screen.getByRole('button', { name: 'Search' }))
+  expect(screen.getByText(/General Consultation/)).toBeInTheDocument()
+  expect(screen.getByText(/Specialist Consultation/)).toBeInTheDocument()
+})

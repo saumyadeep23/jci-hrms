@@ -9,6 +9,7 @@ import in.gov.jci.hrms.repository.LeaveEncashmentApplicationRepository;
 import in.gov.jci.hrms.repository.MedicalClaimRepository;
 import in.gov.jci.hrms.repository.TadaClaimRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -47,8 +48,18 @@ public class ClaimsBillWorkspaceService {
     }
 
     public List<PaymentReadyItemResponse> listPaymentReady() {
+        return listPaymentReady(null, null);
+    }
+
+    public List<PaymentReadyItemResponse> listPaymentReady(Specification<MedicalClaim> medicalScope,
+                                                          Specification<EmployeeCeaClaim> ceaScope) {
         List<PaymentReadyItemResponse> items = new ArrayList<>();
-        for (EmployeeCeaClaim c : ceaClaimRepository.findByClaimStatusAndPayrollProcessedFalse(CeaClaimStatus.BILL_PASSED)) {
+        Specification<EmployeeCeaClaim> ceaReady = (root, query, cb) -> cb.and(
+                cb.equal(root.get("claimStatus"), CeaClaimStatus.BILL_PASSED), cb.isFalse(root.get("payrollProcessed")));
+        List<EmployeeCeaClaim> ceaClaims = ceaScope == null
+                ? ceaClaimRepository.findByClaimStatusAndPayrollProcessedFalse(CeaClaimStatus.BILL_PASSED)
+                : ceaClaimRepository.findAll(ceaScope.and(ceaReady));
+        for (EmployeeCeaClaim c : ceaClaims) {
             items.add(new PaymentReadyItemResponse("CEA_REIMBURSEMENT", c.getId(), c.getEmployee().getId(),
                     c.getEmployee().getEmployeeCode(), c.getEmployee().getFullName(),
                     c.getPassedAmount() != null ? c.getPassedAmount() : c.getAdmissibleAmount(), c.getBillNo(), c.getClaimStatus().name(),
@@ -67,7 +78,12 @@ public class ClaimsBillWorkspaceService {
                     c.getClaimNumber(), c.getStatus().name(),
                     ArrearBillService.isSalaryBatchEligible(c.getEmployee()), c.getPaymentChannel() == null ? null : c.getPaymentChannel().name()));
         }
-        for (MedicalClaim c : medicalClaimRepository.findByStatusAndPickedUpForPaymentFalse(ReimbursementClaimStatus.APPROVED_BY_FINANCE)) {
+        Specification<MedicalClaim> medicalReady = (root, query, cb) -> cb.and(
+                cb.equal(root.get("status"), ReimbursementClaimStatus.APPROVED_BY_FINANCE), cb.isFalse(root.get("pickedUpForPayment")));
+        List<MedicalClaim> medicalClaims = medicalScope == null
+                ? medicalClaimRepository.findByStatusAndPickedUpForPaymentFalse(ReimbursementClaimStatus.APPROVED_BY_FINANCE)
+                : medicalClaimRepository.findAll(medicalScope.and(medicalReady));
+        for (MedicalClaim c : medicalClaims) {
             items.add(new PaymentReadyItemResponse("MEDICAL_REIMBURSEMENT", c.getId(), c.getEmployee().getId(),
                     c.getEmployee().getEmployeeCode(), c.getEmployee().getFullName(),
                     c.getTotalAllowedAmount() != null ? c.getTotalAllowedAmount() : c.getTotalClaimedAmount(),
@@ -141,6 +157,40 @@ public class ClaimsBillWorkspaceService {
             claim.setPickedUpForPayment(true);
         }
         claim.setPaymentChannel(channel);
+        return claim;
+    }
+
+    /**
+     * Closes the CEA inactive-employee payment gap: {@code findPendingPayrollDisbursement} (and the
+     * sweep that calls it) only ever runs for {@code EmployeeStatus.ACTIVE} employees, so a
+     * BILL_PASSED claim for someone who has since separated was never picked up by anything - it sat
+     * with {@code payrollProcessed=false} indefinitely. Mirrors {@link #decideTadaClaimChannel}/
+     * {@link #decideMedicalClaimChannel} exactly: an active employee stays on the salary-batch sweep
+     * (nothing to do here but reject a SUPPLEMENTARY_BILL request), an inactive one gets a
+     * {@link ClaimSupplementaryBill} created now (idempotent on sourceType:sourceId) and is marked
+     * {@code payrollProcessed=true} so the (still-inactive-employee-only) sweep path can never pick it
+     * up a second time - the same "picked up for payment" semantics {@code pickedUpForPayment} carries
+     * for TA/DA and Medical, there being no separate boolean on this entity. {@code claimStatus} is
+     * deliberately left at BILL_PASSED here (not advanced to DISBURSED) since routing to a
+     * supplementary bill is not itself confirmed payment - matching how TA/DA and Medical pickup also
+     * leave their own {@code status} untouched at this step.
+     */
+    @Transactional
+    public EmployeeCeaClaim decideCeaClaimChannel(Long claimId, PaymentChannel requestedChannel, Long actorEmployeeId) {
+        EmployeeCeaClaim claim = ceaClaimRepository.findByIdForUpdate(claimId).orElseThrow(() -> rule("CEA_CLAIM_NOT_FOUND"));
+        if (claim.getClaimStatus() != CeaClaimStatus.BILL_PASSED) {
+            throw rule("CEA_CLAIM_NOT_PAYMENT_READY");
+        }
+        if (claim.isPayrollProcessed()) {
+            throw rule("CEA_CLAIM_ALREADY_PICKED_UP");
+        }
+        PaymentChannel channel = resolveChannel(claim.getEmployee(), requestedChannel);
+        if (channel == PaymentChannel.SUPPLEMENTARY_BILL) {
+            BigDecimal amount = claim.getPassedAmount() != null ? claim.getPassedAmount() : claim.getAdmissibleAmount();
+            claimSupplementaryBillService.createFor(ClaimSupplementaryBill.CEA_REIMBURSEMENT,
+                    claim.getId(), claim.getBillNo(), claim.getEmployee(), amount, actor(actorEmployeeId));
+            claim.setPayrollProcessed(true);
+        }
         return claim;
     }
 

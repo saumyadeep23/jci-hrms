@@ -19,6 +19,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import in.gov.jci.hrms.dto.IfscLookupResponse;
+import static org.mockito.Mockito.when;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class EmployeeBankAccountServiceTest {
 
     @Autowired private EmployeeBankAccountService bankAccountService;
+    @MockBean private IfscLookupService ifscLookupService;
     @Autowired private EmployeeBankAccountRepository bankAccountRepository;
     @Autowired private EmployeeRepository employeeRepository;
     @Autowired private DepartmentRepository departmentRepository;
@@ -48,6 +52,8 @@ class EmployeeBankAccountServiceTest {
 
     @BeforeEach
     void setUp() {
+        when(ifscLookupService.lookup("SBIN0001234"))
+                .thenReturn(new IfscLookupResponse("SBIN0001234", true, "SBI", "MG Road", null));
         Department department = departmentRepository.save(new Department("BANKTEST", "Bank Test Dept"));
         Designation designation = designationRepository.save(new Designation("Bank Test Officer"));
         employeeA = employeeRepository.save(new Employee("EMP-BANK-A", "Bank", "OwnerA", "bankA@example.com",

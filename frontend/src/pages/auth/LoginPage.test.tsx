@@ -28,6 +28,12 @@ function renderLoginPage() {
 }
 
 describe('LoginPage', () => {
+  it('offers feedback and removes developer sign-in', () => {
+    renderLoginPage()
+    expect(screen.queryByText(/Developer sign-in/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /User feedback/ }))
+    expect(screen.getByRole('dialog', { name: 'User feedback' })).toBeInTheDocument()
+  })
   it('does not run inactivity/session-timeout tracking on the public login route', () => {
     renderLoginPage()
 

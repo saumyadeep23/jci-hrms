@@ -97,8 +97,19 @@ public class MedicalClaimSubmissionService {
                         claim.getTreatmentCompletionDate(), claim.isContinuingTreatment(),
                         dependent, beneficiaryName, beneficiaryRelationship, beneficiaryDateOfBirth, gradeScaleCode));
         List<MedicalClaimSubmissionLine> submissionLines = new java.util.ArrayList<>();
+        java.util.Set<Long> generationIds = new java.util.LinkedHashSet<>();
         for (MedicalClaimBillLine line : lines) {
-            submissionLines.add(submissionLineRepository.save(new MedicalClaimSubmissionLine(submission, line)));
+            MedicalClaimSubmissionLine submissionLine = submissionLineRepository.save(new MedicalClaimSubmissionLine(submission, line));
+            submissionLines.add(submissionLine);
+            // MED-12A: per-line provenance is authoritative (live lines can originate from several
+            // generation runs plus manual additions); this is a derived, non-authoritative convenience view.
+            if (submissionLine.getSourceGenerationLine() != null) {
+                generationIds.add(submissionLine.getSourceGenerationLine().getGeneration().getId());
+            }
+        }
+        if (!generationIds.isEmpty()) {
+            submission.setSourceGenerationIds(generationIds.stream().map(String::valueOf)
+                    .collect(java.util.stream.Collectors.joining(",")));
         }
         // MED-4: admissibility is computed once, now, against the frozen lines - never recomputed
         // later against a possibly-newer rate master version.

@@ -102,6 +102,7 @@ class UserOnboardingServiceTest {
     @Test
     void previewCandidate_missingOfficialEmail_isMissing() {
         employee.setOfficialEmail(null);
+        employee.setPersonalEmail(null);
         when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
 
         assertThat(service.previewCandidate(EMPLOYEE_ID)).isEqualTo(CandidateStatus.OFFICIAL_EMAIL_MISSING);
@@ -110,6 +111,7 @@ class UserOnboardingServiceTest {
     @Test
     void previewCandidate_wrongDomain_isInvalidDomain() {
         employee.setOfficialEmail("asha.rao@gmail.com");
+        employee.setPersonalEmail(null);
         when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
 
         assertThat(service.previewCandidate(EMPLOYEE_ID)).isEqualTo(CandidateStatus.INVALID_OFFICIAL_EMAIL_DOMAIN);
@@ -142,6 +144,7 @@ class UserOnboardingServiceTest {
     @Test
     void invite_ineligibleEmployee_throws() {
         employee.setOfficialEmail("asha.rao@gmail.com");
+        employee.setPersonalEmail(null);
         when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
 
         assertThatThrownBy(() -> service.invite(EMPLOYEE_ID, INITIATOR_USER_ID))
@@ -167,6 +170,34 @@ class UserOnboardingServiceTest {
                 .allSatisfy(a -> assertThat(a.getScopeType()).isEqualTo(ScopeType.SELF));
     }
 
+    @Test
+    void personalEmail_invitesWithUserSelfOnly() {
+        employee.setOfficialEmail(null);
+        employee.setPersonalEmail(" Asha@GMAIL.COM ");
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        assertThat(service.previewCandidate(EMPLOYEE_ID)).isEqualTo(CandidateStatus.ELIGIBLE);
+        service.invite(EMPLOYEE_ID, INITIATOR_USER_ID);
+        verify(emailService).send(eq("asha@gmail.com"), anyString(), anyString());
+        verify(assignmentRepository).save(any(UserRoleAssignment.class));
+    }
+    @Test
+    void personalEmail_rejectsAdditionalRoles() {
+        employee.setOfficialEmail(null);
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        assertThatThrownBy(() -> service.invite(EMPLOYEE_ID, INITIATOR_USER_ID,
+                List.of(new UserOnboardingService.InitialRoleAssignment("HR_ADMIN", ScopeType.ALL_JCI))))
+                .isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("Personal email");
+        verify(userRepository, org.mockito.Mockito.never()).save(any());
+    }
+    @Test
+    void personalEmail_rejectsJciDomainAndMalformedAddresses() {
+        employee.setOfficialEmail(null);
+        when(employeeRepository.findById(EMPLOYEE_ID)).thenReturn(Optional.of(employee));
+        for (String email : List.of("employee@jci.gov.in", " Employee@JCI.GOV.IN ", "invalid", "employee@jcimail.in")) {
+            employee.setPersonalEmail(email);
+            assertThat(service.previewCandidate(EMPLOYEE_ID)).isNotEqualTo(CandidateStatus.ELIGIBLE);
+        }
+    }
     // ---- resend ----
 
     @Test

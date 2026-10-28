@@ -9,12 +9,14 @@ import { Badge, Card, EmptyState, PrimaryButton } from '../../../../components/c
 import { usePayrollWorkspace } from '../PayrollWorkspaceContext'
 
 /**
- * Payroll Workspace Finance Disbursal tab - Finance-only review/approval, bank/voucher reference,
- * payment-status recording, and disbursement, wired to the new /finance-approve and extended
- * /disburse endpoints (PayrollBatchController). HR_ADMIN_BILL may view this tab's status but the
- * Approve/Disburse actions are hidden for it client-side, matching the backend's own @PreAuthorize
- * (FINANCE_APPROVE/DISBURSE both now exclude HR_ADMIN_BILL) - this is defense in depth, not the only
- * control; the server enforces it regardless of what the UI shows.
+ * Payroll Workspace Finance Disbursal tab - Finance-only review/approval and bank/voucher reference
+ * status, wired to /finance-approve (PayrollBatchController). Disbursement itself moved to the
+ * Payments & Remittance Workspace (/remittance-workspace, source type PAYROLL_NET): each employee's
+ * net pay is paid and reconciled independently there, and CpfLedgerSyncService.disburse() now fires
+ * exactly once, only after every payable record in the batch confirms PAID through Remittance - see
+ * RemittancePostingService.postPayrollNet's own javadoc. The old /disburse endpoint here is retired.
+ * HR_ADMIN_BILL may view this tab's status but Approve is hidden for it client-side, matching the
+ * backend's own @PreAuthorize - this is defense in depth, not the only control.
  */
 export function FinanceDisbursalTab() {
   const { selectedBatch } = usePayrollWorkspace()
@@ -22,8 +24,6 @@ export function FinanceDisbursalTab() {
   const { show } = useToast()
   const queryClient = useQueryClient()
   const [approveRemarks, setApproveRemarks] = useState('')
-  const [voucherRefNo, setVoucherRefNo] = useState('')
-  const [disburseRemarks, setDisburseRemarks] = useState('')
 
   const canActOnFinance = hasRole('HR_ADMIN', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB')
 
@@ -35,18 +35,6 @@ export function FinanceDisbursalTab() {
       queryClient.invalidateQueries({ queryKey: ['payroll-workspace-batches'] })
     },
     onError: (error) => show({ tone: 'error', message: describeApiError(error, 'Could not record Finance approval.') }),
-  })
-
-  const disburseMutation = useMutation({
-    mutationFn: async () =>
-      (await apiClient.post(`/v1/payroll/batches/${selectedBatch!.id}/disburse`, null, {
-        params: { voucherRefNo: voucherRefNo || undefined, remarks: disburseRemarks || undefined },
-      })).data,
-    onSuccess: () => {
-      show({ tone: 'success', message: 'Batch disbursed.' })
-      queryClient.invalidateQueries({ queryKey: ['payroll-workspace-batches'] })
-    },
-    onError: (error) => show({ tone: 'error', message: describeApiError(error, 'Could not disburse the batch.') }),
   })
 
   if (!selectedBatch) return <EmptyState message="Select a payroll batch using the context selector above." />
@@ -104,30 +92,13 @@ export function FinanceDisbursalTab() {
         </Card>
       )}
 
-      {canActOnFinance && (selectedBatch.status === 'HR_FINALIZED' || selectedBatch.status === 'FINANCE_APPROVED') && (
+      {canActOnFinance && selectedBatch.status === 'FINANCE_APPROVED' && (
         <Card>
-          <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700"><Banknote size={16} /> Disbursement</h2>
-          <div className="mb-3 grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Bank / Voucher Reference No.</label>
-              <input
-                type="text"
-                value={voucherRefNo}
-                onChange={(e) => setVoucherRefNo(e.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Remarks</label>
-              <input
-                type="text"
-                value={disburseRemarks}
-                onChange={(e) => setDisburseRemarks(e.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-          <PrimaryButton onClick={() => disburseMutation.mutate()} disabled={disburseMutation.isPending}>Record Payment & Disburse</PrimaryButton>
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700"><Banknote size={16} /> Disbursement</h2>
+          <p className="mb-3 text-xs text-slate-600">
+            Disbursement now happens per employee in the Payments &amp; Remittance Workspace. This batch is automatically marked Disbursed once every employee's net pay is confirmed paid there.
+          </p>
+          <a href={`/remittance-workspace?tab=ready`} className="text-xs font-medium text-brand-forest underline">Open Payments &amp; Remittance Workspace</a>
         </Card>
       )}
 

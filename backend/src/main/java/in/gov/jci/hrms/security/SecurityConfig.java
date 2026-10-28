@@ -115,7 +115,7 @@ public class SecurityConfig {
                         // authenticated principal yet at this point in the onboarding flow by
                         // design. Token validity/expiry/single-use is enforced entirely inside
                         // UserOnboardingService.activate(), not by authentication.
-                        .requestMatchers(HttpMethod.POST, "/api/public/activation").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/public/activation", "/api/public/feedback").permitAll()
                         // Password login/logout and the setup/reset flow are all pre-auth by design -
                         // see AuthController and PublicPasswordController's own class javadoc.
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/logout").permitAll()

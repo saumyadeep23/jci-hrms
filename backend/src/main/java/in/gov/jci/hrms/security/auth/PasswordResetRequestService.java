@@ -75,9 +75,10 @@ public class PasswordResetRequestService {
     }
 
     private void issueResetForEligibleUser(ApplicationUser user, Long initiatedByUserId, String event) {
-        String officialEmail = user.getEmployee().getOfficialEmail();
-        if (OfficialEmailValidator.validate(officialEmail) != OfficialEmailValidator.Result.VALID) {
-            throw new in.gov.jci.hrms.exception.BusinessRuleViolationException("This account has no valid official JCI email address");
+        String officialEmail = user.getUsername();
+        if (OfficialEmailValidator.validate(officialEmail) != OfficialEmailValidator.Result.VALID
+                && !in.gov.jci.hrms.security.onboarding.OnboardingEmailPolicy.validPersonal(officialEmail)) {
+            throw new in.gov.jci.hrms.exception.BusinessRuleViolationException("This account has no valid account email address");
         }
 
         PasswordCredentialTokenService.IssuedToken issued = tokenService.issue(user, TokenPurpose.PASSWORD_RESET, initiatedByUserId, TOKEN_VALIDITY);

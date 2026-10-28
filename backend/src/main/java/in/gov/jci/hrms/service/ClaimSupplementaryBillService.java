@@ -145,6 +145,14 @@ public class ClaimSupplementaryBillService {
                 ? EnumSet.allOf(ClaimSupplementaryBill.Status.class) : statuses);
     }
 
+    public List<ClaimSupplementaryBill> list(Collection<ClaimSupplementaryBill.Status> statuses,
+            org.springframework.data.jpa.domain.Specification<ClaimSupplementaryBill> scope) {
+        Collection<ClaimSupplementaryBill.Status> selected = statuses == null || statuses.isEmpty()
+                ? EnumSet.allOf(ClaimSupplementaryBill.Status.class) : statuses;
+        return repository.findAll(scope.and((root, query, cb) -> root.get("status").in(selected)),
+                org.springframework.data.domain.Sort.by("id").descending());
+    }
+
     private ClaimSupplementaryBill lock(Long id) {
         return repository.findForUpdate(id).orElseThrow(() -> rule("CLAIM_SUPPLEMENTARY_NOT_FOUND"));
     }

@@ -31,8 +31,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Gate B over HTTP with the real SecurityConfig and DB-backed RBAC: permission per action, maker-checker at the API, SYSTEM_ADMIN denial, ALL_JCI scope (OFFICE / HO / SELF / REGION grants
- * never authorise organisation-wide policy governance - REGION fails closed exactly as in the central scope service), BOLA on proposal references, and the read APIs.
- * Every employee, office and leave type is synthetic.
+ * never authorise organisation-wide policy governance - hasPermissionAllJci only ever matches an
+ * ALL_JCI-scoped grant, regardless of how broad an OFFICE/HO/REGION grant's own resolved office set
+ * is - V270), BOLA on proposal references, and the read APIs. Every employee, office and leave type is synthetic.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -50,15 +51,23 @@ class LeavePolicyGovernanceSecurityIT extends LeavePolicyFixture {
         jdbc.update("INSERT INTO leave_category_rules (leave_type_id, employment_category, strict_category, version, effective_from, status, min_spell_days, max_spell_days, annual_limit_days, career_limit_days, holiday_treatment, "
                 + "accounting_mode, pay_consequence, source_clause) VALUES (?, 'REGULAR', false, 1, DATE '2000-01-01', 'ACTIVE', 1, 5, 30, 300, 'COUNT_ALL', 'NON_DEBIT', 'PAID', 'Gate B synthetic rule')", typeId);
         RegionalOffice ro = offices.save(new RegionalOffice(String.format("%02d", 80 + seq % 19), "Policy RO " + seq, "State", CityClass.X, true));
+        RegionalOffice ho = new RegionalOffice(String.format("%02d", 99 - seq % 19), "Policy HO " + seq, "State", CityClass.X, true);
+        ho.setOfficeType(OfficeType.HEAD_OFFICE); ho = offices.save(ho);
 
         user = regular("PU", Gender.MALE); sysAdmin = regular("PS", Gender.FEMALE); sysAdminWithRole = regular("PW", Gender.MALE); makerAll = regular("PM", Gender.MALE); adminAll = regular("PA", Gender.FEMALE);
-        dual = regular("PD", Gender.MALE); makerOffice = regular("PO", Gender.FEMALE); adminOffice = regular("PP", Gender.MALE); adminHo = regular("PH", Gender.FEMALE); adminRegion = regular("PR", Gender.MALE); adminSelf = regular("PF", Gender.FEMALE);
+        dual = regular("PD", Gender.MALE);
+        // Office-access scope enforcement (V270): HO/REGION require the grantee's OWN posting to fit
+        // (HEAD_OFFICE / a Regional Office respectively) - the exact office doesn't matter for this
+        // test's assertions (organisation-wide governance requires ALL_JCI regardless of where any of
+        // these are posted), only that the grant can be created at all.
+        makerOffice = regular("PO", Gender.FEMALE); adminOffice = regular("PP", Gender.MALE);
+        adminHo = at(regular("PH", Gender.FEMALE), ho); adminRegion = at(regular("PR", Gender.MALE), ro); adminSelf = regular("PF", Gender.FEMALE);
         grant(user, "USER", ScopeType.ALL_JCI, null); grant(sysAdmin, "SYSTEM_ADMIN", ScopeType.ALL_JCI, null);
         grant(sysAdminWithRole, "SYSTEM_ADMIN", ScopeType.ALL_JCI, null); grant(sysAdminWithRole, "HR_ADMIN_PERS", ScopeType.ALL_JCI, null);   // technical admin who ALSO holds the explicit HR business role
         grant(makerAll, "HR_MAKER_PERS", ScopeType.ALL_JCI, null); grant(adminAll, "HR_ADMIN_PERS", ScopeType.ALL_JCI, null);
         grant(dual, "HR_MAKER_PERS", ScopeType.ALL_JCI, null); grant(dual, "HR_ADMIN_PERS", ScopeType.ALL_JCI, null);
-        grant(makerOffice, "HR_MAKER_PERS", ScopeType.OFFICE, ro.getId()); grant(adminOffice, "HR_ADMIN_PERS", ScopeType.OFFICE, ro.getId());
-        grant(adminHo, "HR_ADMIN_PERS", ScopeType.HO, null); grant(adminRegion, "HR_ADMIN_PERS", ScopeType.REGION, ro.getId()); grant(adminSelf, "HR_ADMIN_PERS", ScopeType.SELF, null);
+        grant(makerOffice, "HR_MAKER_PERS", ScopeType.OFFICE, null); grant(adminOffice, "HR_ADMIN_PERS", ScopeType.OFFICE, null);
+        grant(adminHo, "HR_ADMIN_PERS", ScopeType.HO, null); grant(adminRegion, "HR_ADMIN_PERS", ScopeType.REGION, null); grant(adminSelf, "HR_ADMIN_PERS", ScopeType.SELF, null);
     }
 
     @AfterEach void cleanUp() {
@@ -66,6 +75,8 @@ class LeavePolicyGovernanceSecurityIT extends LeavePolicyFixture {
         jdbc.update("UPDATE leave_category_rules SET status = 'RETIRED' WHERE leave_type_id = ?", typeId);
         jdbc.update("UPDATE leave_types SET is_active = false WHERE id = ?", typeId);
     }
+
+    private Employee at(Employee e, RegionalOffice office) { e.setRegionalOffice(office); return employees.save(e); }
 
     private void grant(Employee e, String role, ScopeType scope, Long scopeValue) {
         ApplicationUser u = users.findByEmployee_Id(e.getId()).orElseGet(() -> users.save(new ApplicationUser(e, "lp-" + seq + "-" + e.getId())));

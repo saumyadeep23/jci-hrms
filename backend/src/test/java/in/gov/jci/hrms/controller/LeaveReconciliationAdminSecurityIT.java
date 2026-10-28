@@ -53,12 +53,16 @@ class LeaveReconciliationAdminSecurityIT extends LeavePolicyFixture {
         RegionalOffice ho = new RegionalOffice(officeCode(), "Recon HO " + seq, "State", CityClass.X, true); ho.setOfficeType(OfficeType.HEAD_OFFICE); ho = offices.save(ho);
 
         user = regular("QU", Gender.MALE); sysAdmin = regular("QS", Gender.FEMALE); makerAll = regular("QM", Gender.MALE); adminAll = regular("QA", Gender.FEMALE); dual = regular("QD", Gender.MALE);
-        adminOffice1 = regular("QO", Gender.MALE); makerOffice1 = regular("QP", Gender.FEMALE); adminHo = regular("QH", Gender.MALE); adminRegion = regular("QR", Gender.FEMALE); adminSelf = regular("QF", Gender.MALE);
+        // Office-access scope enforcement (V270): OFFICE/REGION/HO are resolved from the grantee's
+        // OWN current posting, not a scope_value - so these four must actually be posted at the
+        // office their scope is meant to reach.
+        adminOffice1 = at(regular("QO", Gender.MALE), ro1); makerOffice1 = at(regular("QP", Gender.FEMALE), ro1);
+        adminHo = at(regular("QH", Gender.MALE), ho); adminRegion = at(regular("QR", Gender.FEMALE), ro1); adminSelf = regular("QF", Gender.MALE);
         grant(user, "USER", ScopeType.ALL_JCI, null); grant(sysAdmin, "SYSTEM_ADMIN", ScopeType.ALL_JCI, null);
         grant(makerAll, "HR_MAKER_PERS", ScopeType.ALL_JCI, null); grant(adminAll, "HR_ADMIN_PERS", ScopeType.ALL_JCI, null);
         grant(dual, "HR_MAKER_PERS", ScopeType.ALL_JCI, null); grant(dual, "HR_ADMIN_PERS", ScopeType.ALL_JCI, null);
-        grant(adminOffice1, "HR_ADMIN_PERS", ScopeType.OFFICE, ro1.getId()); grant(makerOffice1, "HR_MAKER_PERS", ScopeType.OFFICE, ro1.getId());
-        grant(adminHo, "HR_ADMIN_PERS", ScopeType.HO, null); grant(adminRegion, "HR_ADMIN_PERS", ScopeType.REGION, ro1.getId()); grant(adminSelf, "HR_ADMIN_PERS", ScopeType.SELF, null);
+        grant(adminOffice1, "HR_ADMIN_PERS", ScopeType.OFFICE, null); grant(makerOffice1, "HR_MAKER_PERS", ScopeType.OFFICE, null);
+        grant(adminHo, "HR_ADMIN_PERS", ScopeType.HO, null); grant(adminRegion, "HR_ADMIN_PERS", ScopeType.REGION, null); grant(adminSelf, "HR_ADMIN_PERS", ScopeType.SELF, null);
 
         subject1 = at(regular("QX", Gender.MALE), ro1); subject2 = at(regular("QY", Gender.FEMALE), ro2); subjectHo = at(regular("QZ", Gender.MALE), ho);
         rec1 = prepared(subject1); rec2 = prepared(subject2); recHo = prepared(subjectHo);
@@ -194,9 +198,14 @@ class LeaveReconciliationAdminSecurityIT extends LeavePolicyFixture {
         for (Long rec : List.of(rec1, rec2, recHo)) mvc.perform(get("/api/leave-reconciliation/" + rec).with(as(adminSelf))).andExpect(status().isForbidden());
         assertThat(ids("/api/leave-reconciliation/awaiting-verification", adminSelf)).doesNotContain(rec1, rec2, recHo);
 
-        // REGION is not resolvable by the central scope service (RbacSecurity.scopeCovers returns false): it fails CLOSED, granting nothing
-        for (Long rec : List.of(rec1, rec2, recHo)) mvc.perform(get("/api/leave-reconciliation/" + rec).with(as(adminRegion))).andExpect(status().isForbidden());
-        assertThat(ids("/api/leave-reconciliation/awaiting-verification", adminRegion)).doesNotContain(rec1, rec2, recHo);
+        // REGION (V270): adminRegion is posted at ro1 itself, so its region group is {ro1} here (no
+        // subordinate offices in this fixture) - same reach as OFFICE, never HO or the other RO.
+        // rec1 was already verified above, so it no longer appears in "awaiting-verification" - the
+        // direct read is the meaningful assertion here; the list check only needs the negative cases.
+        mvc.perform(get("/api/leave-reconciliation/" + rec1).with(as(adminRegion))).andExpect(status().isOk());
+        mvc.perform(get("/api/leave-reconciliation/" + rec2).with(as(adminRegion))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/leave-reconciliation/" + recHo).with(as(adminRegion))).andExpect(status().isForbidden());
+        assertThat(ids("/api/leave-reconciliation/awaiting-verification", adminRegion)).doesNotContain(rec2, recHo);
     }
 
     @Test void t25_bulkRowsOutsideTheMakersScopeAreRejectedPerRow_previewAndImport() throws Exception {

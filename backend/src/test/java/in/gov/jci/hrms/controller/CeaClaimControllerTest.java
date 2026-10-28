@@ -10,6 +10,7 @@ import in.gov.jci.hrms.entity.CeaClaimStatus;
 import in.gov.jci.hrms.entity.CeaClaimType;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.security.RbacSecurity;
+import in.gov.jci.hrms.security.ClaimAuthorization;
 import in.gov.jci.hrms.service.CeaClaimService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,9 @@ class CeaClaimControllerTest {
 
     @MockBean(name = "rbac")
     private RbacSecurity rbac;
+
+    @MockBean(name = "claimAuthorization")
+    private ClaimAuthorization claimAuthorization;
 
     private CeaClaimSubmitRequest validSubmitRequest() {
         return new CeaClaimSubmitRequest("CEA/2026/001", 10L, "2026-2027", CeaClaimType.CEA,
@@ -153,7 +157,7 @@ class CeaClaimControllerTest {
     @Test
     void pendingVerification_withHrViewPermission_returns200() throws Exception {
         when(rbac.hasPermission(any(), eq("CEA_HR_VIEW"))).thenReturn(true);
-        when(ceaClaimService.pendingVerification()).thenReturn(List.of(responseWithStatus(CeaClaimStatus.SUBMITTED)));
+        when(ceaClaimService.pendingVerification(any())).thenReturn(List.of(responseWithStatus(CeaClaimStatus.SUBMITTED)));
 
         mockMvc.perform(get("/api/v1/admin/cea-claims/pending-verification")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
@@ -172,7 +176,7 @@ class CeaClaimControllerTest {
 
     @Test
     void verify_withHrVerifyPermission_returns200WithVerifiedStatus() throws Exception {
-        when(rbac.hasPermission(any(), eq("CEA_HR_VERIFY"))).thenReturn(true);
+        when(claimAuthorization.ceaAction(any(), eq(1L), eq("CEA_HR_VERIFY"))).thenReturn(true);
         when(ceaClaimService.verifyClaim(eq(1L), eq(2L), any(CeaClaimVerifyRequest.class)))
                 .thenReturn(responseWithStatus(CeaClaimStatus.VERIFIED));
 
@@ -187,7 +191,7 @@ class CeaClaimControllerTest {
 
     @Test
     void verify_withoutHrVerifyPermission_returns403() throws Exception {
-        when(rbac.hasPermission(any(), eq("CEA_HR_VERIFY"))).thenReturn(false);
+        when(claimAuthorization.ceaAction(any(), eq(1L), eq("CEA_HR_VERIFY"))).thenReturn(false);
 
         mockMvc.perform(put("/api/v1/admin/cea-claims/1/verify")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER")))
@@ -201,7 +205,7 @@ class CeaClaimControllerTest {
     @Test
     void pendingBillPassing_withFinanceViewPermission_returns200() throws Exception {
         when(rbac.hasPermission(any(), eq("CEA_FINANCE_VIEW"))).thenReturn(true);
-        when(ceaClaimService.pendingBillPassing()).thenReturn(List.of(responseWithStatus(CeaClaimStatus.VERIFIED)));
+        when(ceaClaimService.pendingBillPassing(any())).thenReturn(List.of(responseWithStatus(CeaClaimStatus.VERIFIED)));
 
         mockMvc.perform(get("/api/v1/admin/cea-claims/pending-bill-passing")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
@@ -211,7 +215,7 @@ class CeaClaimControllerTest {
 
     @Test
     void passBill_withFinanceSanctionPermission_returns200WithBillPassedStatus() throws Exception {
-        when(rbac.hasPermission(any(), eq("CEA_FINANCE_SANCTION"))).thenReturn(true);
+        when(claimAuthorization.ceaAction(any(), eq(1L), eq("CEA_FINANCE_SANCTION"))).thenReturn(true);
         CeaClaimBillPassRequest request = new CeaClaimBillPassRequest(
                 new BigDecimal("27000.00"), "BILL/2027/001", LocalDate.of(2027, 4, 5), "SANCTION/2027/001", LocalDate.of(2027, 4, 5), "Sanctioned");
         when(ceaClaimService.passBill(eq(1L), eq(3L), any(CeaClaimBillPassRequest.class)))
@@ -228,7 +232,7 @@ class CeaClaimControllerTest {
 
     @Test
     void passBill_withoutFinanceSanctionPermission_returns403() throws Exception {
-        when(rbac.hasPermission(any(), eq("CEA_FINANCE_SANCTION"))).thenReturn(false);
+        when(claimAuthorization.ceaAction(any(), eq(1L), eq("CEA_FINANCE_SANCTION"))).thenReturn(false);
         CeaClaimBillPassRequest request = new CeaClaimBillPassRequest(
                 new BigDecimal("27000.00"), "BILL/2027/001", LocalDate.of(2027, 4, 5), "SANCTION/2027/001", LocalDate.of(2027, 4, 5), null);
 
@@ -242,7 +246,7 @@ class CeaClaimControllerTest {
     /** V265 fix: FINANCE_ADMIN was never a real seeded role - a plain USER-authority token with no CEA_FINANCE_SANCTION grant must stay forbidden (this is the exact gap V265 closes). */
     @Test
     void passBill_withOnlyLegacyFinanceAdminAuthority_stillReturns403() throws Exception {
-        when(rbac.hasPermission(any(), eq("CEA_FINANCE_SANCTION"))).thenReturn(false);
+        when(claimAuthorization.ceaAction(any(), eq(1L), eq("CEA_FINANCE_SANCTION"))).thenReturn(false);
         CeaClaimBillPassRequest request = new CeaClaimBillPassRequest(
                 new BigDecimal("27000.00"), "BILL/2027/001", LocalDate.of(2027, 4, 5), "SANCTION/2027/001", LocalDate.of(2027, 4, 5), null);
 
@@ -258,7 +262,7 @@ class CeaClaimControllerTest {
     @Test
     void listAll_withAnyAdminViewPermission_returns200() throws Exception {
         when(rbac.hasPermission(any(), eq("CEA_HR_VIEW"))).thenReturn(true);
-        when(ceaClaimService.listAll()).thenReturn(List.of(responseWithStatus(CeaClaimStatus.DISBURSED)));
+        when(ceaClaimService.listAll(any())).thenReturn(List.of(responseWithStatus(CeaClaimStatus.DISBURSED)));
 
         mockMvc.perform(get("/api/v1/admin/cea-claims").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isOk())
@@ -278,7 +282,7 @@ class CeaClaimControllerTest {
     @Test
     void register_withRegisterViewPermission_returns200() throws Exception {
         when(rbac.hasPermission(any(), eq("CEA_REGISTER_VIEW"))).thenReturn(true);
-        when(ceaClaimService.register(any(), any(), any(), any()))
+        when(ceaClaimService.register(any(), any(), any(), any(), any()))
                 .thenReturn(new in.gov.jci.hrms.dto.CeaClaimRegisterResponse(
                         List.of(responseWithStatus(CeaClaimStatus.BILL_PASSED)), 1, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN));
 
@@ -299,7 +303,7 @@ class CeaClaimControllerTest {
 
     @Test
     void reject_withHrVerifyPermission_returns200WithRejectedStatus() throws Exception {
-        when(rbac.hasPermission(any(), eq("CEA_HR_VERIFY"))).thenReturn(true);
+        when(claimAuthorization.ceaReject(any(), eq(1L))).thenReturn(true);
         when(ceaClaimService.rejectClaim(eq(1L), eq(2L), eq("Ineligible school")))
                 .thenReturn(responseWithStatus(CeaClaimStatus.REJECTED));
 
@@ -314,7 +318,7 @@ class CeaClaimControllerTest {
 
     @Test
     void reject_withFinanceSanctionPermission_returns200WithRejectedStatus() throws Exception {
-        when(rbac.hasPermission(any(), eq("CEA_FINANCE_SANCTION"))).thenReturn(true);
+        when(claimAuthorization.ceaReject(any(), eq(1L))).thenReturn(true);
         when(ceaClaimService.rejectClaim(eq(1L), eq(3L), eq("Amount overclaimed")))
                 .thenReturn(responseWithStatus(CeaClaimStatus.REJECTED));
 
@@ -329,7 +333,7 @@ class CeaClaimControllerTest {
 
     @Test
     void verify_serviceThrowsBusinessRuleViolation_returns400() throws Exception {
-        when(rbac.hasPermission(any(), eq("CEA_HR_VERIFY"))).thenReturn(true);
+        when(claimAuthorization.ceaAction(any(), eq(1L), eq("CEA_HR_VERIFY"))).thenReturn(true);
         when(ceaClaimService.verifyClaim(eq(1L), eq(2L), any(CeaClaimVerifyRequest.class)))
                 .thenThrow(new BusinessRuleViolationException("CEA claim 1 must be SUBMITTED to verify but is VERIFIED"));
 

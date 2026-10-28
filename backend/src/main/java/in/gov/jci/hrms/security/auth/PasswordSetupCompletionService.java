@@ -83,8 +83,9 @@ public class PasswordSetupCompletionService {
         if (wasLocked) {
             auditLogRecorder.recordAs(user.getUsername(), "ApplicationUser", user.getId(), AuditAction.UPDATE, null,
                     Map.of("event", "ACCOUNT_UNLOCKED", "method", "PASSWORD_RESET"));
-            String officialEmail = user.getEmployee().getOfficialEmail();
-            if (OfficialEmailValidator.validate(officialEmail) == OfficialEmailValidator.Result.VALID) {
+            String officialEmail = user.getUsername();
+            if ((OfficialEmailValidator.validate(officialEmail) == OfficialEmailValidator.Result.VALID
+                    || in.gov.jci.hrms.security.onboarding.OnboardingEmailPolicy.validPersonal(officialEmail))) {
                 LoginSecurityEmails.Content email = LoginSecurityEmails.accountUnlocked(Instant.now(), "password reset");
                 emailService.send(officialEmail, email.subject(), email.html());
             }

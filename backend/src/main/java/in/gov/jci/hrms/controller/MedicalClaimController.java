@@ -17,38 +17,35 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import in.gov.jci.hrms.security.ClaimAuthorization;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.net.URI;
 
-/**
- * VAPT readiness audit (VAPT_READINESS_REPORT.md RVAPT-C1): Medical Claim is not a released,
- * security-tested module - MedicalClaimService has no ownership/scope check on getById/list/create
- * (any authenticated EMPLOYEE could read or create another employee's medical reimbursement
- * claims). Rather than retrofit that fix into a module nobody has signed off as in scope, this
- * controller is gated off behind hrms.features.medical-claims.enabled, which defaults to false in
- * every environment (application.yml) - so these routes do not exist (404, not even reachable to
- * be denied) in any real deployment until the module is formally built out and the ownership
- * scoping defect above is fixed and verified. MedicalClaimControllerTest explicitly turns the flag
- * on via @TestPropertySource to keep exercising this controller in isolation; nothing else should.
- */
+/** Legacy routes remain disabled pending release review; ownership and scoped permissions are enforced even when enabled. */
 @RestController
 @RequestMapping("/api/reimbursements/medical")
-@PreAuthorize("hasAnyRole('EMPLOYEE', 'HR_ADMIN', 'FINANCE_ADMIN')")
+@PreAuthorize("isAuthenticated()")
 @ConditionalOnProperty(name = "hrms.features.medical-claims.enabled", havingValue = "true")
 public class MedicalClaimController {
 
+    private final ClaimAuthorization claimAuthorization;
+
     private final MedicalClaimService medicalClaimService;
 
-    public MedicalClaimController(MedicalClaimService medicalClaimService) {
+    public MedicalClaimController(MedicalClaimService medicalClaimService, ClaimAuthorization claimAuthorization) {
+        this.claimAuthorization = claimAuthorization;
         this.medicalClaimService = medicalClaimService;
     }
 
     @PostMapping
+    @PreAuthorize("@claimAuthorization.self(authentication, #request.employeeId(), 'MEDICAL_CLAIM_SUBMIT')")
     public ResponseEntity<MedicalClaimResponse> create(@Valid @RequestBody MedicalClaimRequest request) {
         MedicalClaimResponse created = medicalClaimService.create(request);
         return ResponseEntity.created(URI.create("/api/reimbursements/medical/" + created.id())).body(created);
     }
 
+    @PreAuthorize("@claimAuthorization.medicalRead(authentication, #id)")
     @GetMapping("/{id}")
     public MedicalClaimResponse getById(@PathVariable Long id) {
         return medicalClaimService.getById(id);
@@ -56,28 +53,29 @@ public class MedicalClaimController {
 
     @GetMapping
     public Page<MedicalClaimResponse> list(Pageable pageable) {
-        return medicalClaimService.list(pageable);
+        return medicalClaimService.list(pageable, claimAuthorization.legacyScope(SecurityContextHolder.getContext().getAuthentication()));
     }
 
+    @PreAuthorize("@claimAuthorization.legacyOwned(authentication, #id)")
     @PostMapping("/{id}/submit")
     public MedicalClaimResponse submit(@PathVariable Long id) {
         return medicalClaimService.submit(id);
     }
 
     @PostMapping("/{id}/verify")
-    @PreAuthorize("hasRole('HR_ADMIN')")
+    @PreAuthorize("@claimAuthorization.legacyAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE')")
     public MedicalClaimResponse verifyByHr(@PathVariable Long id, @Valid @RequestBody MedicalClaimVerifyRequest request) {
-        return medicalClaimService.verifyByHr(id, request);
+        return medicalClaimService.verifyByHr(id, new MedicalClaimVerifyRequest(SecurityContextHolder.getContext().getAuthentication().getName(), request.items()));
     }
 
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasRole('FINANCE_ADMIN')")
+    @PreAuthorize("@claimAuthorization.legacyAction(authentication, #id, 'MEDICAL_CLAIM_FINANCE_DECIDE')")
     public MedicalClaimResponse approveByFinance(@PathVariable Long id, @RequestParam String approvedBy) {
-        return medicalClaimService.approveByFinance(id, approvedBy);
+        return medicalClaimService.approveByFinance(id, SecurityContextHolder.getContext().getAuthentication().getName());
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN')")
+    @PreAuthorize("@claimAuthorization.legacyReject(authentication, #id)")
     public MedicalClaimResponse reject(@PathVariable Long id) {
         return medicalClaimService.reject(id);
     }

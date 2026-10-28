@@ -4,9 +4,10 @@ import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { formatDate } from '../../lib/date'
 import { employeeInitials } from '../../lib/employeeName'
+import { BankAccountChangeModal } from '../../components/employee/BankAccountChangeModal'
 import { EditAddressModal } from '../../components/employee/EditAddressModal'
 import { Badge, Card, ErrorState, LoadingState, PageHeader, SecondaryButton } from '../../components/common/ui'
-import type { BankAccountChangeRequestSubmission, EmployeeAddressRequest, EmployeeAddressResponse, EmployeeBankAccountResponse, EmployeeResponse, FunctionalRoleAssignmentResponse, PermanentAddressChangeRequest, PermanentAddressProofUploadResponse } from '../../types/api'
+import type { EmployeeAddressRequest, EmployeeAddressResponse, EmployeeBankAccountResponse, EmployeeResponse, FunctionalRoleAssignmentResponse, PermanentAddressChangeRequest, PermanentAddressProofUploadResponse } from '../../types/api'
 
 export function ProfilePage() {
   const { employeeId: tokenEmployeeId, me } = useAuth()
@@ -21,7 +22,6 @@ export function ProfilePage() {
   const [requestingBankAccount, setRequestingBankAccount] = useState(false)
   const [editingContact, setEditingContact] = useState(false)
   const [contact, setContact] = useState({ personalEmail: '', phone: '' })
-  const [bankRequest, setBankRequest] = useState<BankAccountChangeRequestSubmission>({ bankName: '', bankBranch: '', bankAccountNumber: '', reenterBankAccountNumber: '', bankIfsc: '', reason: '' })
   const [changingPassword, setChangingPassword] = useState(false)
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null)
@@ -32,7 +32,6 @@ export function ProfilePage() {
     onError: () => setPasswordMessage('Could not change password. Check your current password and try again.'),
   })
   const updateContact = useMutation({ mutationFn: async () => apiClient.put('/v1/ess/contact', contact), onSuccess: () => { setEditingContact(false); dataQuery.refetch() } })
-  const submitBankRequest = useMutation({ mutationFn: async () => apiClient.post('/v1/ess/bank-account/change-requests', bankRequest), onSuccess: () => { setRequestingBankAccount(false); bankAccountsQuery.refetch() } })
   const permanentRequestsQuery = useQuery({ queryKey: ['permanent-address-requests'], queryFn: async () => (await apiClient.get<PermanentAddressChangeRequest[]>('/v1/ess/permanent-address-change-requests')).data, enabled: employeeId !== null })
   const submitPermanentAddress = useMutation({ mutationFn: async () => {
     if (!permanentProof || !permanentDraft) throw new Error('Supporting address proof and address details are required.')
@@ -240,7 +239,7 @@ export function ProfilePage() {
         />
       )}
 
-      {requestingBankAccount && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><form className="w-full max-w-lg space-y-3 rounded-lg bg-white p-5" onSubmit={(e) => { e.preventDefault(); submitBankRequest.mutate() }}><h2 className="text-lg font-semibold">Request Bank Account Change</h2><p className="text-sm text-slate-600">Submitting this request does not change your salary-disbursement account until Personnel approves it.</p>{(['bankName','bankBranch','bankAccountNumber','reenterBankAccountNumber','bankIfsc','reason'] as const).map(key => <label key={key} className="block text-sm capitalize">{key.replace(/([A-Z])/g, ' $1')}<input required value={bankRequest[key]} onChange={e => setBankRequest({ ...bankRequest, [key]: e.target.value })} className="mt-1 w-full rounded border p-2" /></label>)}{submitBankRequest.isError && <p className="text-sm text-red-700">The request could not be submitted. A pending request may already exist.</p>}<div className="flex gap-2"><SecondaryButton type="submit" disabled={submitBankRequest.isPending}>{submitBankRequest.isPending ? 'Submitting…' : 'Submit request'}</SecondaryButton><SecondaryButton type="button" onClick={() => setRequestingBankAccount(false)}>Cancel</SecondaryButton></div></form></div>}
+      {requestingBankAccount && <BankAccountChangeModal onClose={() => setRequestingBankAccount(false)} onSuccess={() => { setRequestingBankAccount(false); bankAccountsQuery.refetch() }} />}
       {requestingPermanentAddress && permanentDraft && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><form className="w-full max-w-lg space-y-3 rounded-lg bg-white p-5" onSubmit={e => { e.preventDefault(); submitPermanentAddress.mutate() }}><h2 className="text-lg font-semibold">Request Permanent Address Change</h2><p className="text-sm text-slate-600">Your recorded Permanent Address remains unchanged until Personnel approves this request.</p>{(['addressLine1','city','district','state','pinCode'] as const).map(key => <label key={key} className="block text-sm">{key.replace(/([A-Z])/g, ' $1')}<input required value={permanentDraft[key] ?? ''} onChange={e => setPermanentDraft({ ...permanentDraft, [key]: e.target.value })} className="mt-1 w-full rounded border p-2" /></label>)}<label className="block text-sm">Reason<textarea required maxLength={2000} value={permanentReason} onChange={e => setPermanentReason(e.target.value)} className="mt-1 w-full rounded border p-2" /></label><label className="block text-sm">Supporting address proof<input required type="file" accept="application/pdf,image/jpeg,image/png" onChange={e => setPermanentProof(e.target.files?.[0] ?? null)} className="mt-1 block w-full" /></label>{submitPermanentAddress.isError && <p className="text-sm text-red-700">A reason and valid proof are required. You may already have a pending request.</p>}<div className="flex gap-2"><SecondaryButton type="submit" disabled={submitPermanentAddress.isPending}>{submitPermanentAddress.isPending ? 'Submitting…' : 'Submit request'}</SecondaryButton><SecondaryButton type="button" onClick={() => setRequestingPermanentAddress(false)}>Cancel</SecondaryButton></div></form></div>}
     </div>
   )

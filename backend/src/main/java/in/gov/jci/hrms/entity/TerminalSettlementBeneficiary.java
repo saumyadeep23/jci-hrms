@@ -15,6 +15,7 @@ import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * Disbursement allocation row(s) for a TerminalSettlement - a single SELF
@@ -67,6 +68,19 @@ public class TerminalSettlementBeneficiary {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    /** Payments & Remittance Workspace (V274): per-beneficiary payment tracking, independent of
+     * TerminalSettlement's own single settlement-level paymentReference/disbursedAt - see that
+     * migration's own comment for why a settlement-level-only record is insufficient once a
+     * settlement has multiple NOMINEE/LEGAL_HEIR beneficiaries, each with their own bank details. */
+    @Column(name = "payment_status", nullable = false, length = 20)
+    private String paymentStatus = "PENDING";
+
+    @Column(name = "payment_reference", length = 120)
+    private String paymentReference;
+
+    @Column(name = "payment_date")
+    private LocalDate paymentDate;
 
     protected TerminalSettlementBeneficiary() {
     }
@@ -132,5 +146,28 @@ public class TerminalSettlementBeneficiary {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public String getPaymentStatus() {
+        return paymentStatus;
+    }
+
+    public String getPaymentReference() {
+        return paymentReference;
+    }
+
+    public LocalDate getPaymentDate() {
+        return paymentDate;
+    }
+
+    /** Idempotent on the reference, mirroring ClaimSupplementaryBill.paid()'s own idiom. */
+    public void markPaid(String reference, LocalDate date) {
+        this.paymentStatus = "PAID";
+        this.paymentReference = reference;
+        this.paymentDate = date;
+    }
+
+    public void markFailed() {
+        this.paymentStatus = "FAILED";
     }
 }

@@ -10,6 +10,8 @@ import in.gov.jci.hrms.dto.BasManualPunchRequest;
 import in.gov.jci.hrms.dto.BasPendingResolutionRequest;
 import in.gov.jci.hrms.dto.BasRowCorrectionRequest;
 import in.gov.jci.hrms.dto.BasRowDispositionRequest;
+import in.gov.jci.hrms.dto.BasBulkCorrectionRequest;
+import in.gov.jci.hrms.dto.BasBulkDispositionRequest;
 import in.gov.jci.hrms.security.RbacSecurity;
 import in.gov.jci.hrms.security.SecurityUtils;
 import in.gov.jci.hrms.service.BasLogImportService;
@@ -142,6 +144,18 @@ public class BasLogImportController {
     public ResponseEntity<Void> setDisposition(@PathVariable Long rowId, @Valid @RequestBody BasRowDispositionRequest request, Authentication authentication) {
         service.setDisposition(rowId, request, SecurityUtils.currentEmployeeId(authentication));
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/staged-rows/bulk-disposition")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'BAS_IMPORT_PREPARE')")
+    public Map<String, Object> bulkDisposition(@Valid @RequestBody BasBulkDispositionRequest request, Authentication authentication) {
+        return service.bulkSetDisposition(request, SecurityUtils.currentEmployeeId(authentication));
+    }
+
+    @PostMapping("/staged-rows/bulk-correction")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'BAS_IMPORT_PREPARE')")
+    public Map<String, Object> bulkCorrection(@Valid @RequestBody BasBulkCorrectionRequest request, Authentication authentication) {
+        return service.bulkAddMissingPunchCorrections(request, SecurityUtils.currentEmployeeId(authentication));
     }
 
     @PostMapping("/batches/{id}/submit")

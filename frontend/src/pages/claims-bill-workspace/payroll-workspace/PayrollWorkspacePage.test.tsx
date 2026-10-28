@@ -160,7 +160,7 @@ describe('Payroll Workspace key workflow states', () => {
     expect(finaliseButton).toBeDisabled()
   })
 
-  it('Finance Disbursal hides Approve/Disburse for a viewer without finance authority (e.g. HR_ADMIN_BILL), even though the batch is HR_FINALIZED', async () => {
+  it('Finance Disbursal hides Approve for a viewer without finance authority (e.g. HR_ADMIN_BILL), even though the batch is HR_FINALIZED', async () => {
     mockApi({
       'GET /v1/payroll/batches': batchPage([batch({ status: 'HR_FINALIZED', hrFinalizedByName: 'HR Officer' })]),
       'GET /v1/offices': officePage(),
@@ -170,11 +170,10 @@ describe('Payroll Workspace key workflow states', () => {
 
     await waitFor(() => expect(screen.getByText('HR Officer')).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Record Payment & Disburse/ })).not.toBeInTheDocument()
     expect(screen.getByText(/Approval and disbursement are performed by Finance/)).toBeInTheDocument()
   })
 
-  it('Finance Disbursal shows Approve for HR_FINALIZED and Disburse for FINANCE_APPROVED to a user with finance authority', async () => {
+  it('Finance Disbursal shows Approve for HR_FINALIZED, and for FINANCE_APPROVED links to the Payments & Remittance Workspace instead of a Disburse button (disbursement moved there, per-employee)', async () => {
     vi.mocked(useAuth).mockReturnValue({ employeeId: 1, hasRole: () => true } as ReturnType<typeof useAuth>)
     mockApi({
       'GET /v1/payroll/batches': batchPage([batch({ status: 'HR_FINALIZED' })]),
@@ -184,7 +183,22 @@ describe('Payroll Workspace key workflow states', () => {
     renderWithProviders(<PayrollWorkspacePage />, '/claims-bill-workspace/payroll-workspace?tab=finance-disbursal&batch=1')
 
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Record Payment & Disburse/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Record Payment & Disburse/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Payments & Remittance Workspace/ })).not.toBeInTheDocument()
+  })
+
+  it('Finance Disbursal links to the Payments & Remittance Workspace once the batch is FINANCE_APPROVED, with no Disburse button on this page', async () => {
+    vi.mocked(useAuth).mockReturnValue({ employeeId: 1, hasRole: () => true } as ReturnType<typeof useAuth>)
+    mockApi({
+      'GET /v1/payroll/batches': batchPage([batch({ status: 'FINANCE_APPROVED' })]),
+      'GET /v1/offices': officePage(),
+    })
+
+    renderWithProviders(<PayrollWorkspacePage />, '/claims-bill-workspace/payroll-workspace?tab=finance-disbursal&batch=1')
+
+    expect(await screen.findByRole('link', { name: /Payments & Remittance Workspace/ })).toHaveAttribute('href', '/remittance-workspace?tab=ready')
+    expect(screen.queryByRole('button', { name: /Record Payment & Disburse/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
   })
 
   it('Reports & Distribution lists the real statutory report types for the selected batch', async () => {

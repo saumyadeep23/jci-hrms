@@ -97,8 +97,8 @@ describe('Payroll Leave Payments tab', () => {
   })
 })
 
-describe('Supplementary Disbursement - permission-driven actions and status', () => {
-  it('a preparer (DISBURSEMENT_PREPARE) can verify the payee but cannot authorize or pay', async () => {
+describe('Supplementary Disbursement - verify-payee stays here; authorize/pay/reverse moved to Payments & Remittance Workspace', () => {
+  it('a preparer (DISBURSEMENT_PREPARE) can verify the payee; no authorize/pay/reverse buttons exist on this page any more', async () => {
     permissions = ['DISBURSEMENT_PREPARE']
     mockApi({ 'GET /v1/admin/supplementary-disbursements': [supp({ payeeVerified: false })] })
     renderWithProviders(<LeaveFinancialProcessingPage />)
@@ -107,32 +107,29 @@ describe('Supplementary Disbursement - permission-driven actions and status', ()
     expect(screen.getByRole('button', { name: 'Verify payee' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Authorize' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reverse' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Record payment' })).toBeNull()
   })
 
-  it('an authorizer cannot authorize until the payee is verified, then can record payment; reversal needs the reverse permission', async () => {
+  it('verify-payee still calls the backend directly; no pay/reverse mutation exists here any more', async () => {
     const user = userEvent.setup()
-    permissions = ['DISBURSEMENT_AUTHORIZE']
+    permissions = ['DISBURSEMENT_PREPARE']
     mockApi({
-      'GET /v1/admin/supplementary-disbursements': [supp({ id: 5, payeeVerified: false }), supp({ id: 6, status: 'AUTHORIZED', payeeName: 'Paid Soon' })],
-      'PATCH /v1/admin/supplementary-disbursements/6/pay': {},
+      'GET /v1/admin/supplementary-disbursements': [supp({ id: 5, payeeVerified: false })],
+      'PATCH /v1/admin/supplementary-disbursements/5/verify-payee': {},
     })
     renderWithProviders(<LeaveFinancialProcessingPage />)
     await screen.findByText(/Ravi Kumar/)
-    expect(screen.getByRole('button', { name: 'Authorize' })).toBeDisabled()
-    expect(screen.queryByRole('button', { name: 'Reverse' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Record payment' }))
-    await user.type(screen.getByLabelText('Payment reference'), 'UTR-9')
-    await user.type(screen.getByLabelText('Payment date'), '2026-09-30')
-    await user.click(screen.getAllByRole('button', { name: 'Record payment' }).at(-1)!)
-    await waitFor(() => expect(apiClient.patch).toHaveBeenCalledWith('/v1/admin/supplementary-disbursements/6/pay', { paymentReference: 'UTR-9', paymentDate: '2026-09-30' }))
+    await user.click(screen.getByRole('button', { name: 'Verify payee' }))
+    await waitFor(() => expect(apiClient.patch).toHaveBeenCalledWith('/v1/admin/supplementary-disbursements/5/verify-payee'))
   })
 
-  it('offers re-authorization after a failed payment and explains that separated payees are never reactivated or routed through salary payroll', async () => {
-    permissions = ['DISBURSEMENT_AUTHORIZE', 'DISBURSEMENT_REVERSE']
+  it('links to the Payments & Remittance Workspace for a user who may view it, and explains that separated payees are never reactivated or routed through salary payroll', async () => {
+    permissions = ['DISBURSEMENT_AUTHORIZE', 'REMITTANCE_VIEW']
     mockApi({ 'GET /v1/admin/supplementary-disbursements': [supp({ status: 'FAILED', attempts: 1 })] })
     renderWithProviders(<LeaveFinancialProcessingPage />)
-    expect(await screen.findByRole('button', { name: 'Re-authorize' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Reverse' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /Payments & Remittance Workspace/ })).toHaveAttribute('href', '/remittance-workspace?tab=ready')
+    await screen.findByText(/Ravi Kumar/)
+    expect(screen.queryByRole('button', { name: /authorize/i })).toBeNull()
     expect(screen.getByText(/does not reactivate the employee/)).toBeInTheDocument()
     expect(screen.getByText(/1 attempt\(s\)/)).toBeInTheDocument()
   })

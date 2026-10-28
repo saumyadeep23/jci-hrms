@@ -283,6 +283,50 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         assertThat(rowsOf(batchId, "SKIPPED")).hasSize(1);
     }
 
+    @Test void approvedLeaveRow_isAutomaticallySkipped_andNeverBlocksOrAppendsBasEvidence() {
+        Employee employee = regular("BI-APPROVED-LEAVE", Gender.FEMALE);
+        approvedLeave(employee, "CL", DAY_1, DAY_1);
+
+        Long batchId = basImport.acceptUpload(file("bas-approved-leave.xlsx", workbook(new String[][] {
+                { employee.getEmployeeCode(), iso(DAY_1), "09:30", "18:00" }
+        })), approver.getId()).batchId();
+        awaitBatch(batchId);
+
+        List<Map<String, Object>> staged = stagedRowsOf(batchId, "SKIPPED_PROTECTED");
+        assertThat(staged).hasSize(1);
+        assertThat(staged.get(0).get("diff_reason")).asString().contains("approved leave");
+        assertThat(staged.get(0).get("has_approved_leave")).isEqualTo(true);
+
+        // No disposition or correction is required.  The batch is safely applicable and
+        // the protected leave day receives no BAS punch.
+        submitApproveApply(batchId);
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(employee.getId(), DAY_1)).isEmpty();
+        assertThat(rowsOf(batchId, "SKIPPED")).hasSize(1);
+    }
+
+    @Test void approvedLeaveSupersedesAnEarlierIncompleteDisposition_withoutBreakingReviewSave() {
+        Employee employee = regular("BI-LEAVE-AFTER-CORRECTION", Gender.FEMALE);
+        Long batchId = basImport.acceptUpload(file("bas-leave-after-correction.xlsx", workbook(new String[][] {
+                { employee.getEmployeeCode(), iso(DAY_1), "09:30", null }
+        })), approver.getId()).batchId();
+        awaitBatch(batchId);
+        Long rowId = stagedRowId(batchId, employee, DAY_1);
+        basImport.addCorrection(rowId, new BasRowCorrectionRequest("ADD_MISSING_OUT",
+                LocalDateTime.of(DAY_1, java.time.LocalTime.of(18, 0)), "device-record correction"), approver.getId());
+
+        // The leave was sanctioned after the preparer entered the correction but before
+        // submission. Revalidation must safely protect the date rather than attempting
+        // to retain an INCOMPLETE-only disposition on a protected row.
+        approvedLeave(employee, "CL", DAY_1, DAY_1);
+        basImport.revalidate(batchId);
+
+        Map<String, Object> protectedRow = stagedRowsOf(batchId, "SKIPPED_PROTECTED").get(0);
+        assertThat(protectedRow.get("disposition")).isNull();
+        assertThat(protectedRow.get("has_manual_correction")).isEqualTo(true);
+        submitApproveApply(batchId);
+        assertThat(punches.findByEmployeeIdAndAttendanceDate(employee.getId(), DAY_1)).isEmpty();
+    }
+
     // ---- 4. every resolution path requires its OWN authoritative record; none is fabricated -----------------------------------------------
 
     @Test void manualPunchResolution_createsBasManualEvidence_andResolvesTheRow() {
@@ -479,5 +523,23 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         assertThat(live).hasSize(2);
         assertThat(live).extracting("punchType").containsExactlyInAnyOrder(PunchType.IN, PunchType.OUT);
         assertThat(count("select count(*) from bas_row_corrections where staged_row_id = ?", rowId)).isEqualTo(1);
+    }
+
+    @Test void overrideOnAValidRow_isRecordedWithoutApplyingAnIncompleteOnlyDisposition() {
+        Employee employee = regular("BI12", Gender.MALE);
+        Long batchId = basImport.acceptUpload(file("bas-override.xlsx", workbook(new String[][] {
+                { employee.getEmployeeCode(), iso(DAY_1), "09:30", "18:00" }
+        })), approver.getId()).batchId();
+        awaitBatch(batchId);
+        Long rowId = jdbc.queryForObject("SELECT id FROM bas_staged_rows WHERE batch_id = ? AND employee_id = ? AND validation_status = 'VALID'",
+                Long.class, batchId, employee.getId());
+
+        basImport.addCorrection(rowId, new BasRowCorrectionRequest("OVERRIDE_IN", LocalDateTime.of(DAY_1, java.time.LocalTime.of(9, 45)), "Verified device clock adjustment"), approver.getId());
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT validation_status, disposition, has_manual_correction FROM bas_staged_rows WHERE id = ?", rowId);
+        assertThat(row.get("validation_status")).isEqualTo("VALID");
+        assertThat(row.get("disposition")).isNull();
+        assertThat(row.get("has_manual_correction")).isEqualTo(true);
+        assertThat(count("select count(*) from bas_row_corrections where staged_row_id = ? and correction_type = 'OVERRIDE_IN'", rowId)).isEqualTo(1);
     }
 }

@@ -14,7 +14,7 @@ describe('Post Management navigation', () => {
   it('shows every PIMS Workspace submenu to HR_ADMIN_PERS', () => {
     const pims = groups(['HR_ADMIN_PERS']).find((g) => g.label === 'PIMS Workspace')
     expect(pims).toBeDefined()
-    expect(pims?.children).toHaveLength(PIMS_FUNCTIONS.length - 1)
+    expect(pims?.children).toHaveLength(PIMS_FUNCTIONS.length)
   })
 
   it('keeps post inventory and movement operations out of Organisation & Career', () => {
@@ -362,7 +362,7 @@ describe('TDS Workspace navigation', () => {
 
 describe('Payroll Workspace navigation', () => {
   const claimsBillGroup = (roles: string[] = [], permissions: string[] = []) =>
-    groups(roles, permissions).find((g) => g.label === 'Employee Claims & Bill Workspace')
+    groups(roles, permissions).find((g) => g.label === 'Employee Claims & Reimbursements')
 
   it('surfaces the unified Payroll Workspace tile for CLAIMS_BILL_* permissions, same as the rest of the group', () => {
     const group = claimsBillGroup([], ['CLAIMS_BILL_VIEW'])
@@ -370,7 +370,7 @@ describe('Payroll Workspace navigation', () => {
     expect(group?.children.map((c) => c.to)).toContain('/claims-bill-workspace/payroll-workspace')
   })
 
-  it('does not surface the Employee Claims & Bill Workspace group (or the Payroll Workspace tile) for a role/permission set with neither', () => {
+  it('does not surface the Employee Claims & Reimbursement group (or the Payroll Workspace tile) for a role/permission set with neither', () => {
     expect(claimsBillGroup(['EMPLOYEE'], ['LEAVE_APPROVE'])).toBeUndefined()
   })
 
@@ -382,5 +382,61 @@ describe('Payroll Workspace navigation', () => {
 
     const withPermission = claimsBillGroup(['HR_ADMIN_BILL'], ['CLAIMS_BILL_VIEW'])
     expect(withPermission?.children.map((c) => c.to)).toContain('/claims-bill-workspace/payroll-workspace')
+  })
+})
+
+
+describe('Employee Claims & Reimbursement self-service access', () => {
+  const claimGroup = (roles: string[], permissions: string[] = []) =>
+    groups(roles, permissions).find((g) => g.label === 'Employee Claims & Reimbursements')
+  it('shows all three workspaces to USER without granting staff-only navigation', () => {
+    const group = claimGroup(['USER'])
+    expect(group?.children.map((c) => c.to)).toEqual([
+      '/claims-bill-workspace/cea', '/claims-bill-workspace/tada-workspace', '/medical-claims/workspace',
+    ])
+    expect(group?.to).toBeUndefined()
+  })
+  it('retains employee links alongside Personnel and Establishment roles', () => {
+    const group = claimGroup(['USER', 'HR_ADMIN_PERS', 'HR_ADMIN_EST'])
+    expect(group?.children.map((c) => c.to)).toContain('/claims-bill-workspace/tada-workspace')
+    expect(group?.children.map((c) => c.to)).not.toContain('/claims-bill-workspace/payroll-workspace')
+  })
+  it('allows submission permissions to reveal their workspaces', () => {
+    expect(claimGroup([], ['TRAVEL_CLAIM_SUBMIT', 'MEDICAL_CLAIM_SUBMIT'])?.children.map((c) => c.to)).toEqual([
+      '/claims-bill-workspace/tada-workspace', '/medical-claims/workspace',
+    ])
+  })
+  it('preserves staff access and hides the group from unrelated accounts', () => {
+    expect(claimGroup(['USER'], ['CLAIMS_BILL_VIEW'])?.children.map((c) => c.to)).toEqual(expect.arrayContaining([
+      '/claims-bill-workspace', '/claims-bill-workspace/payroll-workspace',
+    ]))
+    expect(claimGroup(['JCIECCS_ADMIN'])).toBeUndefined()
+  })
+})
+
+
+describe('requested sidebar order and nesting', () => {
+  it('orders all visible workspaces and nests the moved destinations', () => {
+    const roles = ['USER', 'HR_ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'CPF_ADMIN', 'COOP_ADMIN']
+    const entries = navEntriesForRoles(roles, null, ['USER_VIEW', 'REMITTANCE_VIEW', 'POST_RP_CASE_VIEW'])
+    expect(entries.map((entry) => entry.label)).toEqual([
+      'Dashboard', 'System Administration', 'Master Data Console', 'PIMS Workspace',
+      'Attendance & Shifts', 'Leave Management', 'ALMS Reports & Muster',
+      'Employee Claims & Reimbursements', 'TDS Workspace', 'Payments & Remittances',
+      'CPF Trust', 'JCIECCS Workspace',
+    ])
+    const children = (label: string) => entries.filter(isNavGroup).find((entry) => entry.label === label)?.children ?? []
+    expect(children('System Administration').map((item) => item.to)).toContain('/migration')
+    expect(children('System Administration').map((item) => item.to)).toContain('/audit-logs')
+    expect(children('PIMS Workspace').map((item) => item.to)).toContain('/disciplinary')
+    expect(children('PIMS Workspace').map((item) => item.to)).toContain('/pims/post-management/rp-cases')
+    expect(children('CPF Trust').find((item) => item.to === '/payroll/trust/reports')?.label).toBe('CPF Reports & Registers')
+  })
+  it('preserves access restrictions for moved destinations', () => {
+    const employee = flatNavItemsForRoles(['USER']).map((item) => item.to)
+    expect(employee).not.toContain('/migration')
+    expect(employee).not.toContain('/disciplinary')
+    expect(employee).not.toContain('/payroll/trust/reports')
+    expect(groups([], ['POST_RP_CASE_VIEW']).find((group) => group.label === 'PIMS Workspace')?.children.map((item) => item.to)).toContain('/pims/post-management/rp-cases')
   })
 })

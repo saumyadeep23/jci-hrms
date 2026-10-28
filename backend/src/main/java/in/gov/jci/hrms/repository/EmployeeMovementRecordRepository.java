@@ -26,6 +26,9 @@ public interface EmployeeMovementRecordRepository extends JpaRepository<Employee
 
     List<EmployeeMovementRecord> findByEmployeeIdOrderByCreatedAtDesc(Long employeeId);
 
+    /** Historical posting resolver: accepted joining records establish the employee's effective destination office. */
+    List<EmployeeMovementRecord> findByEmployeeIdAndMovementStatusAndJoiningStatusOrderByJoiningDateAsc(Long employeeId, MovementStatus movementStatus, JoiningStatus joiningStatus);
+
     /** Order-level PDF (Transfer/Promotion Order) table rows - an order can cover several employees. */
     List<EmployeeMovementRecord> findByOrderIdOrderById(Long orderId);
 

@@ -1,0 +1,55 @@
+[
+  {
+    "file": "HRMS_DF_User_Manual.pdf",
+    "pages": 7,
+    "characters_per_page": [
+      736,
+      2918,
+      3008,
+      2911,
+      3182,
+      1761,
+      1446
+    ]
+  },
+  {
+    "file": "HRMS_HR_ADMIN_User_Manual.pdf",
+    "pages": 8,
+    "characters_per_page": [
+      1029,
+      3060,
+      3260,
+      3442,
+      3561,
+      3199,
+      3489,
+      2914
+    ]
+  },
+  {
+    "file": "HRMS_MD_User_Manual.pdf",
+    "pages": 7,
+    "characters_per_page": [
+      732,
+      2907,
+      3060,
+      2941,
+      3179,
+      1758,
+      1443
+    ]
+  },
+  {
+    "file": "HRMS_USER_User_Manual.pdf",
+    "pages": 7,
+    "characters_per_page": [
+      695,
+      2527,
+      3019,
+      2965,
+      2406,
+      2954,
+      1425
+    ]
+  }
+]

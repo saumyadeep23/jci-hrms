@@ -20,7 +20,7 @@ import java.util.List;
 /** Employee Company Accommodation (Onboarding/Edit Tab 9) - current and historical quarter allotments for one employee. */
 @RestController
 @RequestMapping("/api/v1/employees/{employeeId}/quarter-allotments")
-@PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #employeeId)")
+@PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #employeeId) or @employeeSecurity.isSelf(authentication, #employeeId)")
 public class EmployeeQuarterAllotmentController {
 
     private final EmployeeQuarterAllotmentService quarterAllotmentService;

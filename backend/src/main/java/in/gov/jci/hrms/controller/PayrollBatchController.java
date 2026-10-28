@@ -69,10 +69,10 @@ public class PayrollBatchController {
     // from checker-only finalisation and disbursement actions.
     private static final String FINALIZE = "hasAnyRole('HR_ADMIN', 'HR_ADMIN_BILL', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB') or @rbac.hasPermission(authentication, 'PAYROLL_FINALIZE')";
     // Payroll Workspace Finance Disbursal tab (2026-10-17): HR_ADMIN_BILL is intentionally excluded from
-    // both FINANCE_APPROVE and DISBURSE - HR_ADMIN_BILL may view a batch's disbursal status (VIEW, above)
-    // but must not approve or move money. It previously could call /disburse; that gap is fixed here.
+    // FINANCE_APPROVE - HR_ADMIN_BILL may view a batch's disbursal status (VIEW, above) but must not
+    // approve or move money. DISBURSE (role-only, no permission escape hatch) and the /disburse
+    // endpoint it gated are both RETIRED - see the Payments & Remittance Workspace retirement note below.
     private static final String FINANCE_APPROVE = "hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB') or @rbac.hasPermission(authentication, 'PAYROLL_FINALIZE')";
-    private static final String DISBURSE = "hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB')";
 
     private final PayrollBatchComputationService payrollBatchComputationService;
     private final CpfLedgerSyncService cpfLedgerSyncService;
@@ -210,18 +210,11 @@ public class PayrollBatchController {
         return PayrollBatchResponse.from(cpfLedgerSyncService.financeApprove(batchId, approvedByEmployeeId, remarks));
     }
 
-    /**
-     * HR_FINALIZED/FINANCE_APPROVED -> DISBURSED, and syncs the CPF Trust ledger for every employee in
-     * the batch - see CpfLedgerSyncService's own javadoc for why this transition didn't already exist.
-     * voucherRefNo/remarks (Payroll Workspace Finance Disbursal tab) record the actual bank/voucher
-     * reference and payment remarks alongside the lifecycle transition.
-     */
-    @PostMapping("/{batchId}/disburse")
-    @PreAuthorize(DISBURSE)
-    public PayrollBatchResponse disburse(@PathVariable Long batchId, @RequestParam(required = false) Long disbursedByEmployeeId,
-                                          @RequestParam(required = false) String voucherRefNo, @RequestParam(required = false) String remarks) {
-        return PayrollBatchResponse.from(cpfLedgerSyncService.disburse(batchId, disbursedByEmployeeId, voucherRefNo, remarks));
-    }
+    // /disburse is RETIRED (Payments & Remittance Workspace) - CpfLedgerSyncService.disburse() is now
+    // called only from RemittancePostingService, gated on 100% of the batch's frozen payable
+    // population confirming PAID through Remittance first. Calling it directly here would bypass
+    // every one of those controls (maker/checker, bank-submission-before-paid, evidence-backed
+    // reconciliation) - see the approved plan at curious-cooking-ocean.md.
 
     /** Payroll Workspace Review & Edit / History & Audit tabs' audit trail - PayrollEditLog (V78) previously had no listing endpoint at all, only a per-tranId repository lookup used internally. */
     @GetMapping("/{batchId}/edit-logs")

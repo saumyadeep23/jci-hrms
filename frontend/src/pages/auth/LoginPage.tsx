@@ -1,33 +1,25 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import axios from 'axios'
-import { KeyRound, Loader2, ShieldAlert } from 'lucide-react'
+import { Loader2, ShieldAlert } from 'lucide-react'
 import { BrandMark } from '../../components/common/BrandMark'
 import { useAuth } from '../../auth/AuthContext'
 import { SESSION_EXPIRED_REASON_KEY } from '../../auth/useSessionTimeout'
 import { apiClient } from '../../api/client'
+import { UserFeedbackForm } from './UserFeedbackForm'
 import type { CurrentUser } from '../../types/auth'
 
 /**
  * POST /api/auth/login sets an HttpOnly session cookie server-side (AuthController) - this page
  * never sees or stores the token itself, only the CurrentUser profile the login response returns.
- * "Developer sign-in (paste a JWT)" is the pre-login-endpoint dev workaround
- * (AuthController didn't exist yet when it was written) and must not appear in a production
- * build - import.meta.env.DEV is Vite's own "this is a local `vite dev` run, not a built bundle"
- * signal, which is the explicit local-dev mode this needs to stay gated behind.
  */
 export function LoginPage() {
-  const { isAuthenticated, authError, setToken, setMe } = useAuth()
-  // Developer JWT access remains available for local development. It is
-  // deliberately absent from production builds; apiClient never sends this
-  // token to the password-login/setup endpoints.
-  const developerJwtSignInEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEVELOPER_JWT_SIGN_IN === 'true'
+  const { isAuthenticated, authError, setMe } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [showDevSignIn, setShowDevSignIn] = useState(false)
-  const [pastedToken, setPastedToken] = useState('')
+  const [showFeedback, setShowFeedback] = useState(false)
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null)
 
   // Set by useSessionTimeout right before an inactivity-triggered logout, in every tab that
@@ -80,13 +72,6 @@ export function LoginPage() {
     ))
   }
 
-  function handleDevSignIn(e: React.FormEvent) {
-    e.preventDefault()
-    if (pastedToken.trim()) {
-      setToken(pastedToken.trim())
-    }
-  }
-
   return (
     <div className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-brand-forest to-brand-forest-dark p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
@@ -108,13 +93,13 @@ export function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Official JCI Email</label>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Email address</label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-forest focus:outline-none focus:ring-1 focus:ring-brand-forest"
-              placeholder="name@jcimail.in"
+              placeholder="Your registered email address"
               autoComplete="username"
             />
           </div>
@@ -133,7 +118,7 @@ export function LoginPage() {
           {(error || authError === 'invalid_token') && (
             <div className="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-xs text-amber-800">
               <ShieldAlert size={16} className="mt-0.5 shrink-0" />
-              <span>{error ?? 'This developer JWT is expired, malformed, or was not signed by the current local backend.'}</span>
+              <span>{error ?? 'Your session is no longer valid. Please sign in again.'}</span>
             </div>
           )}
 
@@ -153,36 +138,8 @@ export function LoginPage() {
           </div>
         </form>
 
-        {developerJwtSignInEnabled && (
-          <>
-            <button
-              type="button"
-              onClick={() => setShowDevSignIn((v) => !v)}
-              className="mt-6 flex w-full items-center justify-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-600"
-            >
-              <KeyRound size={13} />
-              Developer sign-in (paste a JWT)
-            </button>
-
-            {showDevSignIn && (
-              <form onSubmit={handleDevSignIn} className="mt-3 space-y-2">
-                <textarea
-                  value={pastedToken}
-                  onChange={(e) => setPastedToken(e.target.value)}
-                  rows={3}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-forest focus:outline-none"
-                  placeholder="eyJhbGciOi..."
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-md border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  Use this token
-                </button>
-              </form>
-            )}
-          </>
-        )}
+        <button type="button" onClick={() => setShowFeedback(true)} className="mt-6 w-full text-center text-sm font-medium text-brand-forest hover:underline">User feedback / Report an issue</button>
+        {showFeedback && <UserFeedbackForm onClose={() => setShowFeedback(false)} />}
       </div>
     </div>
   )

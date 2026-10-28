@@ -27,6 +27,8 @@ import in.gov.jci.hrms.repository.EmployeeSuperannuationDetailsRepository;
 import in.gov.jci.hrms.repository.RegionalOfficeRepository;
 import in.gov.jci.hrms.repository.LanguageMasterRepository;
 import in.gov.jci.hrms.repository.ReligionMasterRepository;
+import in.gov.jci.hrms.security.RbacSecurity;
+import in.gov.jci.hrms.security.ScopedAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -91,6 +93,8 @@ class EmployeeServiceTest {
     private LanguageMasterRepository languageMasterRepository;
     @Mock
     private ReligionMasterRepository religionMasterRepository;
+    @Mock
+    private RbacSecurity rbac;
 
     private EmployeeService employeeService;
 
@@ -105,7 +109,7 @@ class EmployeeServiceTest {
                 employeeRepository, departmentRepository, designationRepository,
                 regionalOfficeRepository, dpcRepository, employmentCategoryRepository,
                 superannuationDetailsRepository, employeeCodeGeneratorService, cpfAcNoGeneratorService,
-                postMasterRepository, postIncumbencyRepository, postIncumbencyService);
+                postMasterRepository, postIncumbencyRepository, postIncumbencyService, rbac);
         employeeService.setLanguageMasterRepository(languageMasterRepository);
         employeeService.setReligionMasterRepository(religionMasterRepository);
 
@@ -296,8 +300,10 @@ class EmployeeServiceTest {
         Pageable pageable = PageRequest.of(0, 10);
         Page<Employee> page = new PageImpl<>(List.of(employee), pageable, 1);
         when(employeeRepository.findAll(any(Specification.class), eq(pageable))).thenReturn(page);
+        when(rbac.resolveScopedAccess(any(), eq(in.gov.jci.hrms.security.RbacPermission.EMPLOYEE_DIRECTORY_VIEW)))
+                .thenReturn(ScopedAccess.allJci());
 
-        Page<EmployeeResponse> result = employeeService.list(null, null, null, null, null, null, pageable);
+        Page<EmployeeResponse> result = employeeService.list(null, null, null, null, null, null, pageable, null);
 
         assertThat(result.getTotalElements()).isEqualTo(1);
         assertThat(result.getContent().get(0).id()).isEqualTo(3L);

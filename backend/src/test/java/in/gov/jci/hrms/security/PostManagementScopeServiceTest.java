@@ -40,15 +40,20 @@ class PostManagementScopeServiceTest {
     @Mock private UserRoleAssignmentRepository assignmentRepository;
     @Mock private ApplicationUserRepository userRepository;
     @Mock private AuditLogRecorder auditLogRecorder;
+    @Mock private OfficeHierarchyResolver officeHierarchy;
 
     private UserRoleAssignmentService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserRoleAssignmentService(assignmentRepository, userRepository, auditLogRecorder);
+        service = new UserRoleAssignmentService(assignmentRepository, userRepository, auditLogRecorder, officeHierarchy);
 
         ApplicationUser targetUser = mock(ApplicationUser.class);
         when(userRepository.findById(2L)).thenReturn(Optional.of(targetUser));
+        // Office-access scope enforcement (V270): the HO-scope "accepted" cases below now also pass
+        // through the HO posting-fitness guard - this test is about the POST_MANAGEMENT_ROLES rule,
+        // not posting fitness, so the target is stubbed as HO-posted to keep exercising only that rule.
+        when(officeHierarchy.isHeadOffice(any())).thenReturn(true);
         // save is only reached for "accepted" tests; "rejected" tests throw before any repo call.
         // Lenient strictness on the class suppresses UnnecessaryStubbingException for those cases.
         when(assignmentRepository.save(any())).thenAnswer(inv -> {

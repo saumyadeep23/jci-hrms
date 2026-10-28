@@ -21,7 +21,7 @@ import java.util.List;
 /** Vehicle Allotment Transaction Management (Employment tab) - current and historical vehicle allotments for one employee. */
 @RestController
 @RequestMapping("/api/v1/employees/{employeeId}/vehicle-allotments")
-@PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #employeeId)")
+@PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #employeeId) or @employeeSecurity.isSelf(authentication, #employeeId)")
 public class EmployeeVehicleAllotmentController {
 
     private final EmployeeVehicleAllotmentService vehicleAllotmentService;

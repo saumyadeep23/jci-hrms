@@ -1,0 +1,29 @@
+# MED-12B: run with `docker compose up -d` from this directory. Bound to 127.0.0.1 only - never
+# change the port mapping to "8088:8088" (which would publish on all interfaces).
+services:
+  medical-ocr-service:
+    build: .
+    image: jci-hrms-medical-ocr-service:latest
+    ports:
+      - "127.0.0.1:8088:8088"
+    restart: unless-stopped
+    environment:
+      OCR_INFERENCE_TIMEOUT_SECONDS: "400"
+      OCR_STARTUP_TIMEOUT_SECONDS: "300"
+      OCR_MAX_REQUESTS_PER_WORKER: "20"
+      OCR_MAX_PAGES: "6"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+    # No volumes, no external network beyond the published loopback port, no environment secrets.
+    # Measured resource need (docs/medical/MEDICAL_DOCUMENT_EXTRACTION_PROVIDER.md): ~3.8GB RSS
+    # Models live in ONE spawned worker, reused for up to 20 requests. Requests are sequential;
+    # busy/loading workers return unavailable rather than growing an unbounded processing queue.
+    # Timeout/crash stops that worker before starting a replacement. Health remains responsive.
+    deploy:
+      resources:
+        limits:
+          memory: 6g

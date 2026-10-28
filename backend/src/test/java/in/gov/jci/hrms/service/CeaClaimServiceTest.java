@@ -407,7 +407,7 @@ class CeaClaimServiceTest {
         disbursed.setClaimStatus(CeaClaimStatus.DISBURSED);
         EmployeeCeaClaim rejected = existingClaimFor(son(83L, LocalDate.of(2016, 1, 1), false, true, false));
         rejected.setClaimStatus(CeaClaimStatus.REJECTED);
-        when(claimRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(disbursed, rejected));
+        when(claimRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Sort.class))).thenReturn(List.of(disbursed, rejected));
 
         List<CeaClaimResponse> all = service.listAll();
 
@@ -424,7 +424,7 @@ class CeaClaimServiceTest {
         EmployeeCeaClaim billPassedNotPaid = existingClaimFor(son(92L, LocalDate.of(2016, 1, 1), false, true, false));
         billPassedNotPaid.setClaimStatus(CeaClaimStatus.BILL_PASSED);
         billPassedNotPaid.setPassedAmount(new BigDecimal("9000.00"));
-        when(claimRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(submitted, verified, billPassedNotPaid));
+        when(claimRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class))).thenReturn(List.of(submitted, verified, billPassedNotPaid));
 
         var dashboard = service.dashboard();
 

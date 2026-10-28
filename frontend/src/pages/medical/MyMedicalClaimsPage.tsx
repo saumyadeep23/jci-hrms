@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { useToast } from '../../components/common/ToastProvider'
 import { Modal } from '../../components/common/Modal'
 import { DatePicker } from '../../components/common/DatePicker'
+import { MedicalDraftGenerationPanel } from './MedicalDraftGenerationPanel'
 import {
   Badge,
   Card,
@@ -76,16 +77,23 @@ function episodeFormFrom(claim: MedicalClaimResponse): EpisodeFormState {
   }
 }
 
-function TreatmentEpisodePanel({ employeeCode, claim, editable, onSaved }: {
+function TreatmentEpisodePanel({ employeeCode, claim, editable, onSaved, onDirtyChange, saveTriggerRef }: {
   employeeCode: string
   claim: MedicalClaimResponse
   editable: boolean
   onSaved: () => void
+  onDirtyChange?: (dirty: boolean) => void
+  saveTriggerRef?: React.MutableRefObject<(() => Promise<unknown>) | null>
 }) {
   const { show } = useToast()
   const base = portalBase(employeeCode)
   const [form, setForm] = useState<EpisodeFormState>(episodeFormFrom(claim))
   const [dirty, setDirty] = useState(false)
+
+  function markDirty() {
+    setDirty(true)
+    onDirtyChange?.(true)
+  }
 
   const saveMutation = useMutation({
     mutationFn: async () => (await apiClient.patch<MedicalClaimResponse>(`${base}/claims/${claim.id}/treatment-episode`, {
@@ -95,9 +103,13 @@ function TreatmentEpisodePanel({ employeeCode, claim, editable, onSaved }: {
       treatmentCompletionDate: form.treatmentCompletionDate || null,
       continuingTreatment: form.continuingTreatment,
     } satisfies MedicalClaimTreatmentEpisodeRequest)).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Treatment episode saved.' }); setDirty(false); onSaved() },
+    onSuccess: () => { show({ tone: 'success', message: 'Treatment episode saved.' }); setDirty(false); onDirtyChange?.(false); onSaved() },
     onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not save the treatment episode.') }),
   })
+
+  if (saveTriggerRef) {
+    saveTriggerRef.current = dirty ? () => saveMutation.mutateAsync() : null
+  }
 
   return (
     <section aria-label="Treatment Episode">
@@ -106,21 +118,21 @@ function TreatmentEpisodePanel({ employeeCode, claim, editable, onSaved }: {
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium text-slate-700 sm:col-span-2">Treatment Description
           <textarea rows={2} disabled={!editable} className={inputClass} value={form.treatmentDescription}
-            onChange={(e) => { setForm({ ...form, treatmentDescription: e.target.value }); setDirty(true) }} />
+            onChange={(e) => { setForm({ ...form, treatmentDescription: e.target.value }); markDirty() }} />
         </label>
         <label className="text-sm font-medium text-slate-700">Place of Treatment
           <input disabled={!editable} className={inputClass} value={form.illnessLocation}
-            onChange={(e) => { setForm({ ...form, illnessLocation: e.target.value }); setDirty(true) }} />
+            onChange={(e) => { setForm({ ...form, illnessLocation: e.target.value }); markDirty() }} />
         </label>
         <label className="text-sm font-medium text-slate-700">Treatment Start Date
-          <DatePicker value={form.treatmentStartDate} onChange={(v) => { setForm({ ...form, treatmentStartDate: v }); setDirty(true) }} disabled={!editable} />
+          <DatePicker value={form.treatmentStartDate} onChange={(v) => { setForm({ ...form, treatmentStartDate: v }); markDirty() }} disabled={!editable} />
         </label>
         <label className="text-sm font-medium text-slate-700">Treatment Completion Date
-          <DatePicker value={form.treatmentCompletionDate} onChange={(v) => { setForm({ ...form, treatmentCompletionDate: v }); setDirty(true) }} disabled={!editable || form.continuingTreatment} />
+          <DatePicker value={form.treatmentCompletionDate} onChange={(v) => { setForm({ ...form, treatmentCompletionDate: v }); markDirty() }} disabled={!editable || form.continuingTreatment} />
         </label>
         <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-slate-700">
           <input type="checkbox" className="h-4 w-4 accent-brand-forest" disabled={!editable} checked={form.continuingTreatment}
-            onChange={(e) => { setForm({ ...form, continuingTreatment: e.target.checked, treatmentCompletionDate: e.target.checked ? '' : form.treatmentCompletionDate }); setDirty(true) }} />
+            onChange={(e) => { setForm({ ...form, continuingTreatment: e.target.checked, treatmentCompletionDate: e.target.checked ? '' : form.treatmentCompletionDate }); markDirty() }} />
           Treatment is still continuing
         </label>
       </div>
@@ -721,7 +733,11 @@ export function MyMedicalClaimsPage() {
   const [activeClaimId, setActiveClaimId] = useState<number | null>(null)
   const [newDependentId, setNewDependentId] = useState<string>('')
   const [confirmSubmitClaim, setConfirmSubmitClaim] = useState<MedicalClaimResponse | null>(null)
+  const [confirmDeleteClaim, setConfirmDeleteClaim] = useState<MedicalClaimResponse | null>(null)
   const [lastDocuments, setLastDocuments] = useState<MedicalClaimDocumentResponse[]>([])
+  const [treatmentDirty, setTreatmentDirty] = useState(false)
+  const [confirmExit, setConfirmExit] = useState(false)
+  const treatmentSaveRef = useRef<(() => Promise<unknown>) | null>(null)
 
   const detailQuery = useQuery({
     queryKey: ['medical-claim-detail', employeeCode, activeClaimId],
@@ -740,6 +756,20 @@ export function MyMedicalClaimsPage() {
       setActiveClaimId(created.id)
     },
     onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not create the draft claim.') }),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: async (claimId: number) => apiClient.delete(`${base}/claims/${claimId}`),
+    onSuccess: (_, claimId) => {
+      setConfirmDeleteClaim(null)
+      setActiveClaimId(null)
+      setLastDocuments([])
+      queryClient.removeQueries({ queryKey: ['medical-claim-detail', employeeCode, claimId] })
+      queryClient.invalidateQueries({ queryKey: claimsKey })
+      queryClient.invalidateQueries({ queryKey: ['medical-dashboard-employee', employeeCode] })
+      show({ tone: 'success', message: 'Draft deleted. Supporting documents removed; stored-file cleanup requested.' })
+    },
+    onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not delete the draft.') }),
   })
 
   const submitMutation = useMutation({
@@ -764,6 +794,31 @@ export function MyMedicalClaimsPage() {
 
   const claim = detailQuery.data
   const editable = claim != null && EDITABLE_STATUSES.includes(claim.status)
+
+  function exitClaim() {
+    setActiveClaimId(null)
+    setTreatmentDirty(false)
+    setLastDocuments([])
+  }
+
+  function handleSaveAndExitClick() {
+    if (treatmentDirty) {
+      setConfirmExit(true)
+    } else {
+      exitClaim()
+    }
+  }
+
+  async function saveChangesAndExit() {
+    await treatmentSaveRef.current?.()
+    setConfirmExit(false)
+    exitClaim()
+  }
+
+  function discardChangesAndExit() {
+    setConfirmExit(false)
+    exitClaim()
+  }
 
   return (
     <div>
@@ -821,16 +876,26 @@ export function MyMedicalClaimsPage() {
                   </p>
                 )}
                 {editable && (
-                  <div className="mt-4">
-                    <PrimaryButton onClick={() => setConfirmSubmitClaim(claim)}>Submit Claim</PrimaryButton>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <PrimaryButton disabled={deleteMutation.isPending} onClick={() => setConfirmSubmitClaim(claim)}>Submit Claim</PrimaryButton>
+                    <SecondaryButton disabled={deleteMutation.isPending} onClick={handleSaveAndExitClick}>Save &amp; Exit</SecondaryButton>
+                    {claim.currentVersion === 0 && (
+                      <SecondaryButton disabled={deleteMutation.isPending} onClick={() => setConfirmDeleteClaim(claim)}>Cancel / Discard Application</SecondaryButton>
+                    )}
                   </div>
                 )}
               </Card>
 
               <Card><TreatmentEpisodePanel employeeCode={employeeCode} claim={claim} editable={editable}
+                onDirtyChange={setTreatmentDirty} saveTriggerRef={treatmentSaveRef}
                 onSaved={() => queryClient.invalidateQueries({ queryKey: ['medical-claim-detail', employeeCode, activeClaimId] })} /></Card>
 
               <Card><DocumentsPanel employeeCode={employeeCode} claimId={claim.id} editable={editable} onChanged={setLastDocuments} /></Card>
+
+              {editable && claim.currentVersion === 0 && (
+                <Card><MedicalDraftGenerationPanel employeeCode={employeeCode} claim={claim} documentCount={lastDocuments.length}
+                  onChanged={() => queryClient.invalidateQueries({ queryKey: ['medical-claim-detail', employeeCode, activeClaimId] })} /></Card>
+              )}
 
               <Card><BillLinesPanel employeeCode={employeeCode} claimId={claim.id} documents={lastDocuments} editable={editable}
                 onChanged={() => queryClient.invalidateQueries({ queryKey: ['medical-claim-detail', employeeCode, activeClaimId] })} /></Card>
@@ -841,9 +906,28 @@ export function MyMedicalClaimsPage() {
         </div>
       </div>
 
+      {confirmDeleteClaim && (
+        <Modal title={`Cancel / Discard Application ${confirmDeleteClaim.claimNumber}`} onClose={() => { if (!deleteMutation.isPending) setConfirmDeleteClaim(null) }} maxWidthClassName="max-w-md">
+          <p className="text-sm text-slate-600">Discard this unsubmitted application and all its supporting documents? Uploaded prescriptions, invoices, and other attachments will be removed. This cannot be undone.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <SecondaryButton disabled={deleteMutation.isPending} onClick={() => setConfirmDeleteClaim(null)}>Keep Draft</SecondaryButton>
+            <PrimaryButton disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(confirmDeleteClaim.id)}>Confirm Deletion</PrimaryButton>
+          </div>
+        </Modal>
+      )}
       {confirmSubmitClaim && (
         <ConfirmSubmitModal claim={confirmSubmitClaim} onClose={() => setConfirmSubmitClaim(null)}
           isPending={submitMutation.isPending} onConfirm={() => submitMutation.mutate(confirmSubmitClaim.id)} />
+      )}
+      {confirmExit && (
+        <Modal title="You have unsaved changes" onClose={() => setConfirmExit(false)} maxWidthClassName="max-w-md">
+          <p className="text-sm text-slate-600">Your treatment episode has unsaved changes. Save them before leaving, discard them, or keep editing.</p>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <SecondaryButton onClick={() => setConfirmExit(false)}>Keep Editing</SecondaryButton>
+            <SecondaryButton onClick={discardChangesAndExit}>Discard Changes and Exit</SecondaryButton>
+            <PrimaryButton onClick={saveChangesAndExit}>Save and Exit</PrimaryButton>
+          </div>
+        </Modal>
       )}
     </div>
   )

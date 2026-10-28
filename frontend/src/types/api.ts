@@ -7173,7 +7173,7 @@ export interface TadaChangeRequestResponse {
 
 // --- Medical Bill Workspace (MED-1 through MED-10) ---
 
-export type MedicalRateCategory = 'CONSULTATION' | 'ACCOMMODATION' | 'INVESTIGATION' | 'PROCEDURE' | 'PACKAGE' | 'AYURVEDA' | 'SPECTACLES'
+export type MedicalRateCategory = 'CONSULTATION' | 'ACCOMMODATION' | 'INVESTIGATION' | 'PROCEDURE' | 'PACKAGE' | 'AYURVEDA' | 'SPECTACLES' | 'MEDICINE'
 export type MedicalRateMasterStatus = 'PENDING_REVIEW' | 'ACTIVE' | 'INACTIVE' | 'REJECTED' | 'SUPERSEDED'
 export type MedicalClaimDocumentType = 'PRESCRIPTION' | 'CONSULTATION_RECEIPT' | 'PHARMACY_INVOICE' | 'DIAGNOSTIC_INVOICE'
   | 'HOSPITAL_BILL' | 'DISCHARGE_SUMMARY' | 'REFERRAL' | 'ESTIMATE_COUNSELLING' | 'DECLARATION' | 'CERTIFICATE' | 'OTHER'
@@ -7369,10 +7369,72 @@ export interface MedicalClaimResponse {
   treatmentCompletionDate: string | null
   continuingTreatment: boolean
   currentVersion: number
+  draftPreparationStatus: MedicalDraftPreparationStatus
   createdAt: string
   updatedAt: string
   items: unknown[]
   billLines: MedicalClaimBillLineResponse[]
+}
+
+// ---- MED-12A: document-to-draft generation pipeline ----
+
+export type MedicalDraftPreparationStatus = 'DOCUMENT_INTAKE' | 'GENERATION_PENDING' | 'GENERATED'
+  | 'GENERATION_REQUIRES_REVIEW' | 'GENERATION_UNAVAILABLE' | 'MANUAL'
+
+export type MedicalClaimDraftGenerationStatus = 'PENDING' | 'COMPLETED' | 'UNAVAILABLE' | 'FAILED'
+
+export type MedicalClaimDraftGenerationLineDecisionType = 'ACCEPT' | 'EXCLUDE'
+  | 'RECONCILE_KEEP_EXISTING' | 'RECONCILE_REPLACE' | 'RECONCILE_ADD_SEPARATE'
+
+export interface MedicalClaimDraftGenerationLineResponse {
+  id: number
+  sourceDocumentId: number | null
+  sourceDocumentType: MedicalClaimDocumentType | null
+  sourcePageStart: number | null
+  sourcePageEnd: number | null
+  categoryHint: MedicalRateCategory | null
+  itemName: string
+  quantity: number | null
+  unit: string | null
+  unitAmount: number | null
+  discountAmount: number | null
+  taxAmount: number | null
+  netAmount: number
+  confidence: number | null
+  warningCodes: string | null
+  possibleDeposit: boolean
+  requiresReview: boolean
+  decisionStatus: MedicalClaimDraftGenerationLineDecisionType | null
+  decisionCategory: MedicalRateCategory | null
+  reviewConfirmed: boolean
+  resultingBillLineId: number | null
+}
+
+export interface MedicalClaimDraftGenerationResponse {
+  id: number
+  runUuid: string
+  status: MedicalClaimDraftGenerationStatus
+  requestedByEmployeeCode: string
+  requestedAt: string
+  completedAt: string | null
+  providerCode: string
+  providerVersion: string | null
+  documentCount: number
+  warningCodes: string | null
+  failureReason: string | null
+  lines: MedicalClaimDraftGenerationLineResponse[]
+}
+
+export interface MedicalClaimDraftGenerationLineDecisionRequest {
+  generationLineId: number
+  decision: MedicalClaimDraftGenerationLineDecisionType
+  category: MedicalRateCategory | null
+  reviewConfirmed: boolean
+  resolutionNote: string | null
+}
+
+export interface MedicalClaimDraftGenerationApplyRequest {
+  decisions: MedicalClaimDraftGenerationLineDecisionRequest[]
 }
 
 export interface MedicalClaimSubmissionResponse {

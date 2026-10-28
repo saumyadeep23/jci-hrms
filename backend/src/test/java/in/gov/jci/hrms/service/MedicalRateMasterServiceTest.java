@@ -160,4 +160,56 @@ class MedicalRateMasterServiceTest {
         assertThat(service.listByStatus(MedicalRateMasterStatus.PENDING_REVIEW, PageRequest.of(0, 10)).getTotalElements())
                 .isEqualTo(1);
     }
+
+    @Test
+    void blankSearchReturnsEveryApplicableActiveRateWithoutBinaryNullBinding() {
+        var own = service.submit(request("BLANK_OWN", "MRI Brain", scaleE2.getId(), new BigDecimal("5000")), maker.getId());
+        var universal = service.submit(request("BLANK_ALL", "CBC", null, new BigDecimal("300")), maker.getId());
+        service.approve(own.id(), "verified", checker.getId());
+        service.approve(universal.id(), "verified", checker.getId());
+        service.submit(request("BLANK_PENDING", "Pending", null, BigDecimal.ONE), maker.getId());
+        var otherScale = gradeScaleMasterRepository.save(new GradeScaleMaster("OTHER-MRMT", Cadre.EXECUTIVE, 998, false,
+                new BigDecimal("50000"), new BigDecimal("90000")));
+        var other = service.submit(request("BLANK_OTHER", "Other grade", otherScale.getId(), BigDecimal.ONE), maker.getId());
+        service.approve(other.id(), "verified", checker.getId());
+        for (String term : new String[]{null, "", "   "}) {
+            assertThat(service.lookup(MedicalRateCategory.INVESTIGATION, scaleE2.getId(), term))
+                    .extracting(MedicalRateLookupResponse::itemCode).containsExactly("BLANK_OWN", "BLANK_ALL");
+        }
+        assertThat(service.lookup(MedicalRateCategory.INVESTIGATION, scaleE2.getId(), " mRi "))
+                .extracting(MedicalRateLookupResponse::itemCode).containsExactly("BLANK_OWN");
+    }
+
+    @Test
+    void selfLookupDerivesGradeAndMissingGradeReturnsOnlyUniversalRates() {
+        maker.getDesignation().setGradeScale(scaleE2);
+        designationRepository.saveAndFlush(maker.getDesignation());
+        var own = service.submit(request("SELF_OWN", scaleE2.getId(), BigDecimal.TEN), maker.getId());
+        var universal = service.submit(request("SELF_ALL", null, BigDecimal.ONE), maker.getId());
+        service.approve(own.id(), "verified", checker.getId());
+        service.approve(universal.id(), "verified", checker.getId());
+        assertThat(service.lookupForEmployee(MedicalRateCategory.INVESTIGATION, maker.getId(), null))
+                .extracting(MedicalRateLookupResponse::itemCode).containsExactly("SELF_OWN", "SELF_ALL");
+        maker.getDesignation().setGradeScale(null);
+        designationRepository.saveAndFlush(maker.getDesignation());
+        assertThat(service.lookupForEmployee(MedicalRateCategory.INVESTIGATION, maker.getId(), ""))
+                .extracting(MedicalRateLookupResponse::itemCode).containsExactly("SELF_ALL");
+        assertThatThrownBy(() -> service.lookupForEmployee(MedicalRateCategory.INVESTIGATION, null, ""))
+                .isInstanceOf(BusinessRuleViolationException.class);
+    }
+
+    @Test
+    void blankSearchKeepsCategoryAndEffectiveDateFilters() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        var future = service.submit(new MedicalRateMasterRequest(MedicalRateCategory.INVESTIGATION,
+                "FUTURE_LOOKUP", "Future", null, "PER_TEST", BigDecimal.ONE, null, null, null,
+                "Test source", "1", null, today.plusDays(1), null), maker.getId());
+        var expired = service.submit(new MedicalRateMasterRequest(MedicalRateCategory.INVESTIGATION,
+                "EXPIRED_LOOKUP", "Expired", null, "PER_TEST", BigDecimal.ONE, null, null, null,
+                "Test source", "1", null, today.minusDays(3), today.minusDays(1)), maker.getId());
+        service.approve(future.id(), "verified", checker.getId());
+        service.approve(expired.id(), "verified", checker.getId());
+        assertThat(service.lookup(MedicalRateCategory.INVESTIGATION, null, null)).isEmpty();
+        assertThat(service.lookup(MedicalRateCategory.SPECTACLES, null, "")).isEmpty();
+    }
 }

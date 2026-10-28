@@ -1,0 +1,281 @@
+{
+  "candidate": "tesseract",
+  "tesseract_version": "tesseract 5.5.0",
+  "synthetic_results": [
+    {
+      "image": "diagnostic_invoice_01.png",
+      "latency_seconds": 0.462,
+      "reconstructed_lines": [
+        {
+          "top": 36,
+          "columns": [
+            "SYNTHETIC DIAGNOSTIC LAB"
+          ]
+        },
+        {
+          "top": 84,
+          "columns": [
+            "Invoice No: DL-88123"
+          ]
+        },
+        {
+          "top": 116,
+          "columns": [
+            "Date: 2026-03-05"
+          ]
+        },
+        {
+          "top": 148,
+          "columns": [
+            "Patient: SYNTHETIC PATIENT B"
+          ]
+        },
+        {
+          "top": 215,
+          "columns": [
+            "Item",
+            "Qty",
+            "Unit Amt Discount Net Amt"
+          ]
+        },
+        {
+          "top": 255,
+          "columns": [
+            "CBC COMPLETE BLOOD COUNT",
+            "1",
+            "400.00",
+            "0.00",
+            "400.00"
+          ]
+        },
+        {
+          "top": 287,
+          "columns": [
+            "LIPID PROFILE",
+            "1",
+            "650.00",
+            "50.00",
+            "600.00"
+          ]
+        },
+        {
+          "top": 349,
+          "columns": [
+            "Total: 1000.00"
+          ]
+        }
+      ],
+      "mean_word_confidence": 94.8
+    },
+    {
+      "image": "hospital_bill_01.png",
+      "latency_seconds": 0.462,
+      "reconstructed_lines": [
+        {
+          "top": 36,
+          "columns": [
+            "SYNTHETIC GENERAL HOSPITAL"
+          ]
+        },
+        {
+          "top": 84,
+          "columns": [
+            "Invoice No: HB-55019"
+          ]
+        },
+        {
+          "top": 116,
+          "columns": [
+            "Date: 2026-03-10"
+          ]
+        },
+        {
+          "top": 148,
+          "columns": [
+            "Patient: SYNTHETIC PATIENT C"
+          ]
+        },
+        {
+          "top": 215,
+          "columns": [
+            "Item",
+            "Qty",
+            "Unit Amt Discount Net Amt"
+          ]
+        },
+        {
+          "top": 255,
+          "columns": [
+            "ROOM RENT GENERAL WARD (2 DAYS) 2",
+            "1200.00 0.00",
+            "2400.00"
+          ]
+        },
+        {
+          "top": 287,
+          "columns": [
+            "NURSING CHARGES",
+            "2",
+            "300.00",
+            "0.00",
+            "600.00"
+          ]
+        },
+        {
+          "top": 319,
+          "columns": [
+            "ADVANCE DEPOSIT",
+            "1",
+            "5000.00 0.00",
+            "5000.00"
+          ]
+        },
+        {
+          "top": 381,
+          "columns": [
+            "Total: 8000.00"
+          ]
+        }
+      ],
+      "mean_word_confidence": 94.5
+    },
+    {
+      "image": "pharmacy_invoice_01.png",
+      "latency_seconds": 0.399,
+      "reconstructed_lines": [
+        {
+          "top": 36,
+          "columns": [
+            "CITY PHARMACY"
+          ]
+        },
+        {
+          "top": 84,
+          "columns": [
+            "Invoice No: PH-10245"
+          ]
+        },
+        {
+          "top": 116,
+          "columns": [
+            "Date: 2026-03-04"
+          ]
+        },
+        {
+          "top": 148,
+          "columns": [
+            "Patient: SYNTHETIC PATIENT A"
+          ]
+        },
+        {
+          "top": 215,
+          "columns": [
+            "Item",
+            "Qty",
+            "Unit Amt Discount Net Amt"
+          ]
+        },
+        {
+          "top": 255,
+          "columns": [
+            "PARACETAMOL 500MG",
+            "30.00",
+            "0.00",
+            "60.00"
+          ]
+        },
+        {
+          "top": 287,
+          "columns": [
+            "AMOXICILLIN 250MG",
+            "85.00",
+            "5.00",
+            "80.00"
+          ]
+        },
+        {
+          "top": 319,
+          "columns": [
+            "ORS SACHET",
+            "15.00",
+            "0.00",
+            "45.00"
+          ]
+        },
+        {
+          "top": 381,
+          "columns": [
+            "Total: 185.00"
+          ]
+        }
+      ],
+      "mean_word_confidence": 94.2
+    },
+    {
+      "image": "pharmacy_invoice_mismatch_01.png",
+      "latency_seconds": 0.667,
+      "reconstructed_lines": [
+        {
+          "top": 36,
+          "columns": [
+            "CITY PHARMACY"
+          ]
+        },
+        {
+          "top": 84,
+          "columns": [
+            "Invoice No: PH-10399"
+          ]
+        },
+        {
+          "top": 116,
+          "columns": [
+            "Date: 2026-03-12"
+          ]
+        },
+        {
+          "top": 148,
+          "columns": [
+            "Patient: SYNTHETIC PATIENT A"
+          ]
+        },
+        {
+          "top": 215,
+          "columns": [
+            "Item",
+            "Qty",
+            "Unit Amt Discount Net Amt"
+          ]
+        },
+        {
+          "top": 255,
+          "columns": [
+            "COUGH SYRUP 100ML",
+            "1",
+            "120.00",
+            "0.00",
+            "120.00"
+          ]
+        },
+        {
+          "top": 287,
+          "columns": [
+            "VITAMIN D3 TABS",
+            "1",
+            "90.00",
+            "0.00",
+            "90.00"
+          ]
+        },
+        {
+          "top": 349,
+          "columns": [
+            "Total: 230.00"
+          ]
+        }
+      ],
+      "mean_word_confidence": 94.5
+    }
+  ],
+  "peak_rss_mb": 20.7
+}

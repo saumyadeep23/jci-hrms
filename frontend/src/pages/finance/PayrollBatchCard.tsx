@@ -18,16 +18,19 @@ interface PayrollBatchCardProps {
   onSelect: () => void
   onCompute: () => void
   onFinalize: () => void
-  onDisburse: () => void
   onOpenReports: () => void
   computing: boolean
   finalizing: boolean
-  disbursing: boolean
 }
 
-/** One payroll batch summary card - action buttons each stop propagation so clicking one doesn't also re-trigger onSelect(). */
+/**
+ * One payroll batch summary card - action buttons each stop propagation so clicking one doesn't also
+ * re-trigger onSelect(). Disbursement is NOT an action here any more - once FINANCE_APPROVED, each
+ * employee's net pay is paid and reconciled in the Payments & Remittance Workspace, and the batch
+ * moves to DISBURSED automatically once every one of them is confirmed paid there.
+ */
 export function PayrollBatchCard({
-  batch, selected, onSelect, onCompute, onFinalize, onDisburse, onOpenReports, computing, finalizing, disbursing,
+  batch, selected, onSelect, onCompute, onFinalize, onOpenReports, computing, finalizing,
 }: PayrollBatchCardProps) {
   return (
     <Card className={`cursor-pointer transition-shadow hover:shadow-md ${selected ? 'ring-2 ring-brand-forest' : ''}`}>
@@ -57,11 +60,14 @@ export function PayrollBatchCard({
             Finalize
           </SecondaryButton>
         )}
-        {(batch.status === 'HR_FINALIZED' || batch.status === 'FINANCE_APPROVED') && (
-          <SecondaryButton onClick={onDisburse} disabled={disbursing}>
-            {disbursing ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-            Disburse
-          </SecondaryButton>
+        {batch.status === 'FINANCE_APPROVED' && (
+          <a
+            href="/remittance-workspace?tab=ready"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+          >
+            <Send size={14} /> Pay in Remittance Workspace
+          </a>
         )}
         <SecondaryButton onClick={onOpenReports}>
           <Download size={14} /> Reports

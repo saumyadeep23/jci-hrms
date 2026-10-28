@@ -28,17 +28,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Proves the {@code schema-validation} profile does what its header promises, against a DISPOSABLE database only (created here inside the
- * Testcontainers server as {@code jcihrms_it_val_*} and brought to exactly Flyway 213; the test guard refuses any other datasource, so nothing
- * here can reach the shared jcihrms database): no web layer, no bootstrap runners, no scheduling, Hibernate validate, Flyway pinned to 213 and
- * validate-only - and that validation really fails (and changes nothing) when a checksum is wrong or a migration is missing from the history.
+ * Testcontainers server as {@code jcihrms_it_val_*}; the test guard refuses any other datasource, so nothing here can reach the shared
+ * jcihrms database): no web layer, no bootstrap runners, no scheduling, Hibernate validate, Flyway validate-only - and that validation really
+ * fails (and changes nothing) when a checksum is wrong or a migration is missing from the history.
  *
- * <p>It uses its own database because the shared per-JVM test database is migrated to the LATEST version by every other integration test, and
- * because the entities now map V208/V209/V210/V212/V213 tables/columns (V208: tada_rate_master.grade_scale_id; V209 TA1: travel_claims and
- * friends; V210: the four authoritative TA/DA rule tables; V211 is unrelated/ESB; V212 TA2: travel_claim_journey_legs/travel_claim_overnight_stays'
- * structured facts and travel_claim_calculation_snapshots; V213 TA3: travel_claim_documents, travel_claim_da_claim_lines,
- * travel_claim_above_ceiling_declarations, and the self_vehicle_mileage_claim/claimed_amount leg/stay facts). The pin itself is 213 and is
- * asserted as such. Raising the pin here is a code-only test update - it does not apply any migration to the operational jcihrms database,
- * which stays on its own separate, explicitly-approved release process.
+ * <p>Two separate version numbers are in play here, deliberately not the same thing:
+ * <ul>
+ *   <li>The DISPOSABLE database's own migration level, set up in {@link #prepareDisposableDatabaseAtExactly275()} - bumped 274 -&gt; 275 for
+ *       the Payments &amp; Remittance Workspace's liability-wide investigation-freeze migration (V275: {@code remittance_items.under_investigation},
+ *       and {@code source_type}/{@code source_id} on {@code remittance_duplicate_payment_exceptions}), the same code-only test update this
+ *       file's history already shows for every batch of migrations since (e.g. V146-&gt;V147, V154-&gt;V156). It must track the current
+ *       migration-file head so that "nothing is pending" holds.</li>
+ *   <li>The {@code schema-validation} PROFILE's own configured target, {@code spring.flyway.target} in
+ *       {@code application-schema-validation.yml} (currently {@code "215"}) - the release-gated, explicitly-approved validated baseline for
+ *       whatever real database this profile is ever pointed at. Its own header comment is explicit that raising it is a release decision, not
+ *       a code change tied to how many migrations exist - this task's new V272-V275 do NOT bump it, and this test's own assertion of it stays
+ *       at 215 accordingly.</li>
+ * </ul>
  */
 class SchemaValidationProfileIT {
 
@@ -48,14 +54,14 @@ class SchemaValidationProfileIT {
     private static JdbcTemplate serverAdmin;
 
     @BeforeAll
-    static void prepareDisposableDatabaseAtExactly213() {
+    static void prepareDisposableDatabaseAtExactly275() {
         String url = IsolatedPostgres.url();
         serverAdmin = new JdbcTemplate(new DriverManagerDataSource(url, IsolatedPostgres.username(), IsolatedPostgres.password()));
         validationDbName = "jcihrms_it_val_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         serverAdmin.execute("create database " + validationDbName);
         validationUrl = url.replaceFirst("/jcihrms_it_[a-z0-9_]+", "/" + validationDbName);
         Flyway.configure().dataSource(validationUrl, IsolatedPostgres.username(), IsolatedPostgres.password())
-                .target("213").cleanDisabled(true).load().migrate();
+                .target("275").cleanDisabled(true).load().migrate();
         jdbc = new JdbcTemplate(new DriverManagerDataSource(validationUrl, IsolatedPostgres.username(), IsolatedPostgres.password()));
     }
 
@@ -93,7 +99,7 @@ class SchemaValidationProfileIT {
     }
 
     @Test
-    void startsAsANonWebContext_withoutBootstrapRunnersOrScheduling_pinnedToFlyway212_andWritesNothing() {
+    void startsAsANonWebContext_withoutBootstrapRunnersOrScheduling_pinnedToFlyway215_andWritesNothing() {
         long history = count("flyway_schema_history"), users = count("application_users"),
                 assignments = count("user_role_assignments"), audit = count("audit_logs");
 
@@ -108,7 +114,9 @@ class SchemaValidationProfileIT {
 
             assertThat(ctx.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
             assertThat(ctx.getEnvironment().getProperty("spring.flyway.validate-on-migrate")).isEqualTo("true");
-            assertThat(ctx.getBean(Flyway.class).getConfiguration().getTarget()).isEqualTo(MigrationVersion.fromVersion("213"));
+            // The PROFILE's own release-gated pin (application-schema-validation.yml), not the disposable
+            // database's migration level above - see this class's own javadoc for why these differ.
+            assertThat(ctx.getBean(Flyway.class).getConfiguration().getTarget()).isEqualTo(MigrationVersion.fromVersion("215"));
             assertThat(ctx.getBean(Flyway.class).getConfiguration().isCleanDisabled()).isTrue();
         }
 
@@ -121,7 +129,7 @@ class SchemaValidationProfileIT {
     @Test
     void theProfileNeverMigrates_theHistoryIsLeftExactlyAsFound() {
         Flyway unpinned = Flyway.configure().dataSource(validationUrl, IsolatedPostgres.username(), IsolatedPostgres.password()).load();
-        // the disposable database is at 212 (this build's schema): nothing is pending for an unpinned Flyway ...
+        // the disposable database is at 275 (this build's schema): nothing is pending for an unpinned Flyway ...
         assertThat(Arrays.stream(unpinned.info().pending()).map(MigrationInfo::getVersion).map(MigrationVersion::getVersion)).isEmpty();
 
         // ... and the pinned, validate-only profile starts and leaves the history untouched
@@ -130,7 +138,7 @@ class SchemaValidationProfileIT {
             assertThat(ctx.isActive()).isTrue();
         }
         assertThat(count("flyway_schema_history")).isEqualTo(history);
-        assertThat(jdbc.queryForObject("select max(version::int) from flyway_schema_history where version ~ '^[0-9]+$'", Integer.class)).isEqualTo(213);
+        assertThat(jdbc.queryForObject("select max(version::int) from flyway_schema_history where version ~ '^[0-9]+$'", Integer.class)).isEqualTo(275);
     }
 
     @Test

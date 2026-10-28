@@ -137,7 +137,7 @@ export function AttendanceDetailTable() {
 
   const yearOptions = Array.from({ length: 4 }, (_, i) => now.getFullYear() - i)
 
-  const { data, isLoading, isError } = useQuery({
+  const evaluationQuery = useQuery({
     queryKey: ['attendance-aggregation', year, month],
     queryFn: async () =>
       (
@@ -146,6 +146,14 @@ export function AttendanceDetailTable() {
         })
       ).data,
   })
+  const persistedHistoryQuery = useQuery({
+    queryKey: ['attendance-aggregation-history', year, month],
+    enabled: evaluationQuery.isError,
+    queryFn: async () => (await apiClient.get<DailyAttendanceDetailResponse[]>('/attendance/aggregation/history', { params: { year, month } })).data,
+  })
+  const data = evaluationQuery.data ?? persistedHistoryQuery.data
+  const isLoading = evaluationQuery.isLoading || (evaluationQuery.isError && persistedHistoryQuery.isLoading)
+  const isError = evaluationQuery.isError && persistedHistoryQuery.isError
 
   const { data: ledgerEntries } = useQuery({
     queryKey: ['leave-ledger-entries-mine'],
@@ -241,6 +249,11 @@ export function AttendanceDetailTable() {
 
         {isLoading && <LoadingState label="Evaluating attendance..." />}
         {isError && <ErrorState message="Could not evaluate attendance history." />}
+        {evaluationQuery.isError && persistedHistoryQuery.data && (
+          <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            The latest refresh could not be completed. Showing the saved authoritative attendance decisions instead.
+          </div>
+        )}
         {data && data.length === 0 && <EmptyState message="This month hasn't started yet." />}
 
         {data && data.length > 0 && (

@@ -65,6 +65,14 @@ public class MedicalClaimSubmissionLine {
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
 
+    /** MED-12A: per-line provenance frozen at submit time - which generation line (if any)
+     * produced this submitted line, copied from the live bill line's own provenance. This, not a
+     * single claim/submission-level field, is authoritative: live lines can originate from
+     * several generation runs plus manual additions. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_generation_line_id")
+    private MedicalClaimDraftGenerationLine sourceGenerationLine;
+
     protected MedicalClaimSubmissionLine() {
     }
 
@@ -80,6 +88,7 @@ public class MedicalClaimSubmissionLine {
         this.quantity = sourceBillLine.getQuantity();
         this.unit = sourceBillLine.getUnit();
         this.remarks = sourceBillLine.getRemarks();
+        this.sourceGenerationLine = sourceBillLine.getSourceGenerationLine();
     }
 
     public Long getId() {
@@ -128,5 +137,9 @@ public class MedicalClaimSubmissionLine {
 
     public String getRemarks() {
         return remarks;
+    }
+
+    public MedicalClaimDraftGenerationLine getSourceGenerationLine() {
+        return sourceGenerationLine;
     }
 }

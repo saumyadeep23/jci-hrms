@@ -76,6 +76,39 @@ class MedicalClaimPortalServiceTest {
     }
 
     @Test
+    void deleteOwnEmptyDraftHidesItAndBlocksFurtherAccess() {
+        var draft = portalService.createDraft(employee.getEmployeeCode(), new MedicalClaimDraftRequest(null));
+        portalService.deleteDraft(draft.id(), employee.getEmployeeCode());
+        assertThat(portalService.listOwn(employee.getEmployeeCode())).isEmpty();
+        assertThatThrownBy(() -> portalService.getOwn(draft.id(), employee.getEmployeeCode()))
+                .isInstanceOf(BusinessRuleViolationException.class);
+    }
+
+    @Test
+    void anotherEmployeeCannotDeleteDraft() {
+        var draft = portalService.createDraft(employee.getEmployeeCode(), new MedicalClaimDraftRequest(null));
+        assertThatThrownBy(() -> portalService.deleteDraft(draft.id(), otherEmployee.getEmployeeCode()))
+                .isInstanceOf(BusinessRuleViolationException.class);
+        assertThat(portalService.listOwn(employee.getEmployeeCode())).hasSize(1);
+    }
+
+    @Test
+    void submittedAndReturnedHistoricalClaimsCannotBeDeleted() {
+        var draft = portalService.createDraft(employee.getEmployeeCode(), new MedicalClaimDraftRequest(null));
+        var entity = portalService.requireOwnedClaim(draft.id(), employee.getEmployeeCode());
+        for (var status : in.gov.jci.hrms.entity.ReimbursementClaimStatus.values()) {
+            if (status == in.gov.jci.hrms.entity.ReimbursementClaimStatus.DRAFT) continue;
+            entity.setStatus(status);
+            assertThatThrownBy(() -> portalService.deleteDraft(draft.id(), employee.getEmployeeCode()))
+                    .isInstanceOf(BusinessRuleViolationException.class);
+        }
+        entity.setStatus(in.gov.jci.hrms.entity.ReimbursementClaimStatus.DRAFT);
+        entity.setCurrentVersion(1);
+        assertThatThrownBy(() -> portalService.deleteDraft(draft.id(), employee.getEmployeeCode()))
+                .isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("Previously submitted");
+    }
+
+    @Test
     void employeeCannotViewAnotherEmployeesClaim() {
         MedicalClaimResponse draft = portalService.createDraft(employee.getEmployeeCode(), new MedicalClaimDraftRequest(null));
 

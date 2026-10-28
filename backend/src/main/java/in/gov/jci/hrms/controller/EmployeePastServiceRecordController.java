@@ -34,7 +34,7 @@ public class EmployeePastServiceRecordController {
     }
 
     @GetMapping
-    @PreAuthorize("@rbac.hasHrDirectoryRole(authentication) or @employeeSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("@rbac.hasHrDirectoryRoleInScope(authentication, #employeeId) or @employeeSecurity.isSelf(authentication, #employeeId)")
     public List<PastServiceRecordResponse> list(@PathVariable Long employeeId) {
         return pastServiceRecordService.listByEmployee(employeeId);
     }

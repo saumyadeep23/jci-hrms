@@ -11,4 +11,7 @@ public interface MedicalClaimBillLineRepository extends JpaRepository<MedicalCla
     List<MedicalClaimBillLine> findByClaim_IdOrderByIdAsc(Long claimId);
 
     Optional<MedicalClaimBillLine> findByIdAndClaim_Id(Long id, Long claimId);
+
+    /** MED-12A apply(): cross-run duplicate prevention by positional expense identity. */
+    Optional<MedicalClaimBillLine> findByClaim_IdAndExpenseIdentityKey(Long claimId, String expenseIdentityKey);
 }

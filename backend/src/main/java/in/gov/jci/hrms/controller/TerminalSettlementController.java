@@ -101,8 +101,6 @@ public class TerminalSettlementController {
 
 
     public record LeaveVerificationRequest(String remarks) {}
-    public record DisburseRequest(@jakarta.validation.constraints.NotBlank String paymentReference) {}
-    public record ReverseRequest(@jakarta.validation.constraints.NotBlank String reason) {}
 
     /** Leave Account verification certificate (HR). The acting identity is the authenticated principal; competent-verifier rule is configuration-driven. */
     @PostMapping("/{id}/leave-verification")
@@ -122,17 +120,13 @@ public class TerminalSettlementController {
                 c.getCompetentVerifierRule(), c.getBoundaryLedgerEntryId(), c.getVerifiedElDays(), c.getVerifiedHplDays())).toList();
     }
 
-    @PostMapping("/{id}/disburse")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
-    public TerminalSettlementResponse disburse(@PathVariable Long id, @Valid @RequestBody DisburseRequest request, org.springframework.security.core.Authentication authentication) {
-        return toResponse(terminalSettlementService.disburse(id, request.paymentReference(), in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication)));
-    }
-
-    @PostMapping("/{id}/reverse")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
-    public TerminalSettlementResponse reverse(@PathVariable Long id, @Valid @RequestBody ReverseRequest request, org.springframework.security.core.Authentication authentication) {
-        return toResponse(terminalSettlementService.reverseApproved(id, request.reason(), in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication)));
-    }
+    // /disburse and /reverse are RETIRED (Payments & Remittance Workspace). disburse() is now called
+    // only from RemittancePostingService, once EVERY TerminalSettlementBeneficiary on this settlement
+    // has independently confirmed PAID through Remittance's own maker/checker/bank-submission/
+    // reconciliation controls - see RemittancePostingService.postTerminalSettlementBeneficiary's own
+    // javadoc. reverseApproved() has no Remittance equivalent yet (it undoes a pre-disbursement
+    // financial sanction, not a payment outcome) - removing it here is a deliberate, flagged scope
+    // decision, not an oversight; see the approved plan at curious-cooking-ocean.md.
 
     private TerminalSettlementResponse toResponse(TerminalSettlement settlement) {
         List<TerminalSettlementBeneficiaryResponse> beneficiaries = terminalSettlementService.beneficiaries(settlement.getId()).stream()

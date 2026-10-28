@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Year;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -33,12 +34,14 @@ public class MedicalClaimPortalService {
     private final MedicalClaimRepository claimRepository;
     private final EmployeeRepository employeeRepository;
     private final EmployeeDependentRepository dependentRepository;
+    private final MedicalDraftDeletionService draftDeletionService;
 
     public MedicalClaimPortalService(MedicalClaimRepository claimRepository, EmployeeRepository employeeRepository,
-                                      EmployeeDependentRepository dependentRepository) {
+                                      EmployeeDependentRepository dependentRepository, MedicalDraftDeletionService draftDeletionService) {
         this.claimRepository = claimRepository;
         this.employeeRepository = employeeRepository;
         this.dependentRepository = dependentRepository;
+        this.draftDeletionService = draftDeletionService;
     }
 
     @Transactional
@@ -87,6 +90,21 @@ public class MedicalClaimPortalService {
         return MedicalClaimResponse.from(claim, List.of());
     }
 
+    /** Delete an own never-submitted draft and its attachments, retaining the claim's deletion audit. */
+    @Transactional
+    public void deleteDraft(Long claimId, String employeeCode) {
+        MedicalClaim claim = requireOwnedEditableClaim(claimId, employeeCode);
+        if (claim.isPickedUpForPayment()) {
+            throw new BusinessRuleViolationException("A claim reserved for payment cannot be deleted");
+        }
+        if (claim.getCurrentVersion() > 0) {
+            throw new BusinessRuleViolationException("Previously submitted claims cannot be deleted; their evidence must be retained");
+        }
+        draftDeletionService.removeAttachments(claim);
+        claim.setDeletedAt(Instant.now());
+        claimRepository.saveAndFlush(claim);
+    }
+
     MedicalClaim requireOwnedClaim(Long claimId, String employeeCode) {
         return claimRepository.findByIdAndEmployee_EmployeeCode(claimId, employeeCode)
                 .orElseThrow(() -> new BusinessRuleViolationException(
@@ -94,7 +112,11 @@ public class MedicalClaimPortalService {
     }
 
     MedicalClaim requireOwnedEditableClaim(Long claimId, String employeeCode) {
-        MedicalClaim claim = requireOwnedClaim(claimId, employeeCode);
+        // Serialize draft edits/deletion with submission's existing claim-row lock.
+        MedicalClaim claim = claimRepository.findByIdForUpdate(claimId)
+                .filter(c -> c.getEmployee().getEmployeeCode().equals(employeeCode))
+                .orElseThrow(() -> new BusinessRuleViolationException(
+                        "Medical claim " + claimId + " not found for employee " + employeeCode));
         if (claim.getStatus() != ReimbursementClaimStatus.DRAFT) {
             throw new BusinessRuleViolationException(
                     "Medical claim " + claimId + " cannot be edited while it is " + claim.getStatus());

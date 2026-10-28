@@ -84,13 +84,13 @@ public class UserOnboardingService {
 
     private CandidateStatus classify(Employee employee) {
         OfficialEmailValidator.Result emailResult = OfficialEmailValidator.validate(employee.getOfficialEmail());
-        if (emailResult == OfficialEmailValidator.Result.MISSING) {
+        if (OnboardingEmailPolicy.address(employee) == null && emailResult == OfficialEmailValidator.Result.MISSING) {
             return CandidateStatus.OFFICIAL_EMAIL_MISSING;
         }
-        if (emailResult == OfficialEmailValidator.Result.MALFORMED) {
+        if (OnboardingEmailPolicy.address(employee) == null && emailResult == OfficialEmailValidator.Result.MALFORMED) {
             return CandidateStatus.INVALID_OFFICIAL_EMAIL;
         }
-        if (emailResult == OfficialEmailValidator.Result.WRONG_DOMAIN) {
+        if (OnboardingEmailPolicy.address(employee) == null && emailResult == OfficialEmailValidator.Result.WRONG_DOMAIN) {
             return CandidateStatus.INVALID_OFFICIAL_EMAIL_DOMAIN;
         }
         Optional<ApplicationUser> existing = userRepository.findByEmployee_Id(employee.getId());
@@ -123,7 +123,10 @@ public class UserOnboardingService {
             throw new BusinessRuleViolationException("Employee " + employeeId + " is not invitation-eligible: " + status);
         }
 
-        String username = OfficialEmailValidator.normalize(employee.getOfficialEmail());
+        String username = OnboardingEmailPolicy.address(employee);
+        if (OnboardingEmailPolicy.personalAccount(username) && !additionalRoles.isEmpty()) {
+            throw new BusinessRuleViolationException("Personal email accounts may only have USER access with SELF scope");
+        }
         if (userRepository.existsByUsername(username)) {
             throw new BusinessRuleViolationException("Username " + username + " is already in use by another account - conflict, not auto-renamed");
         }
@@ -244,7 +247,7 @@ public class UserOnboardingService {
             Employee activatedEmployee = invitation.getUser().getEmployee();
             String designation = activatedEmployee.getDesignation() == null ? null : activatedEmployee.getDesignation().getTitle();
             OnboardingEmails.Content email = OnboardingEmails.activationConfirmation(
-                    activatedEmployee.getOfficialEmail(), activatedEmployee.getFullName(), designation, invitation.getAcceptedAt());
+                    invitation.getUser().getUsername(), activatedEmployee.getFullName(), designation, invitation.getAcceptedAt());
             emailService.send(initiatorEmail, email.subject(), email.html());
         } catch (RuntimeException e) {
             log.warn("Activation confirmation email failed for invitation {}", invitation.getId(), e);

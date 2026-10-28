@@ -98,6 +98,20 @@ hrms:
     # department scope only; POST-08 must still resolve its effective Director configuration and
     # eligible incumbent. Other environments may override the department code explicitly.
     finance-department-code: ${HRMS_MEDICAL_FINANCE_DEPARTMENT_CODE:20002}
+    # MED-12A/12B: document-to-draft generation pipeline. local-ocr.enabled stays false until
+    # MED-12B's evaluated self-hosted OCR service is actually deployed and healthy - see
+    # docs/medical/MEDICAL_DOCUMENT_EXTRACTION_PROVIDER.md. The bounds below exist independent of
+    # which provider is active (they also bound the test/stub providers).
+    extraction:
+      timeout-ms: ${HRMS_MEDICAL_EXTRACTION_TIMEOUT_MS:10000}
+      max-bytes: ${HRMS_MEDICAL_EXTRACTION_MAX_BYTES:20971520}
+      max-documents-per-generation: ${HRMS_MEDICAL_EXTRACTION_MAX_DOCUMENTS:20}
+      max-pages-per-generation: ${HRMS_MEDICAL_EXTRACTION_MAX_PAGES:100}
+      max-total-duration-ms: ${HRMS_MEDICAL_EXTRACTION_MAX_TOTAL_DURATION_MS:120000}
+      sweep-delay-ms: ${HRMS_MEDICAL_EXTRACTION_SWEEP_DELAY_MS:60000}
+      local-ocr:
+        enabled: ${HRMS_MEDICAL_EXTRACTION_LOCAL_OCR_ENABLED:false}
+        base-url: ${HRMS_MEDICAL_EXTRACTION_LOCAL_OCR_BASE_URL:http://127.0.0.1:8088}
   storage:
     local-dir: ${HRMS_STORAGE_LOCAL_DIR:./uploads}
   document-vault:

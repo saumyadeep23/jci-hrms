@@ -33,14 +33,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Payroll Workspace Finance Disbursal tab (2026-10-17): HTTP RBAC for PayrollBatchController's
- * /finance-approve and /disburse endpoints, proving the fix for the gap the user's own spec called
- * out - HR_ADMIN_BILL could previously call /disburse directly (DISBURSE was role-only, no permission
- * escape hatch) despite being meant to only view disbursal status. DISBURSE/FINANCE_APPROVE are pure
- * hasAnyRole(...) SpEL with no @rbac.hasPermission fallback, and JwtRoleConverter derives ROLE_*
- * authorities solely from the JWT's own realm_access.roles claim (not from any DB role-assignment
- * lookup per request - that only happens at real login time, via LocalJwtMinter) - so, unlike
- * permission-gated controllers, these roles must be set directly as a realm_access claim here rather
- * than via UserRoleAssignmentRepository.
+ * /finance-approve endpoint, proving the fix for the gap the user's own spec called out -
+ * HR_ADMIN_BILL could previously call /disburse directly despite being meant to only view disbursal
+ * status. FINANCE_APPROVE is pure hasAnyRole(...) SpEL with no @rbac.hasPermission fallback, and
+ * JwtRoleConverter derives ROLE_* authorities solely from the JWT's own realm_access.roles claim (not
+ * from any DB role-assignment lookup per request - that only happens at real login time, via
+ * LocalJwtMinter) - so, unlike permission-gated controllers, these roles must be set directly as a
+ * realm_access claim here rather than via UserRoleAssignmentRepository.
+ *
+ * <p>/disburse itself is RETIRED (Payments & Remittance Workspace, V272-V275) - CpfLedgerSyncService
+ * .disburse() is now called only from RemittancePostingService, gated on 100% of a batch's frozen
+ * payable population confirming PAID through Remittance first. The /disburse-specific assertions
+ * this class used to carry were removed accordingly; RemittanceServiceIT covers the replacement
+ * path's own safety properties.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -102,7 +107,7 @@ class PayrollBatchDisbursalSecurityIT {
     }
 
     @Test
-    void hrAdminBill_canViewBatchButCannotFinanceApproveOrDisburse() throws Exception {
+    void hrAdminBill_canViewBatchButCannotFinanceApprove() throws Exception {
         Employee hrAdminBill = freshEmployee("HAB");
         PayrollBatch batch = hrFinalizedBatch("HAB");
 
@@ -111,12 +116,10 @@ class PayrollBatchDisbursalSecurityIT {
 
         mvc.perform(post(BASE + "/" + batch.getId() + "/finance-approve").with(jwtWithRole(hrAdminBill, "HR_ADMIN_BILL")))
                 .andExpect(status().isForbidden());
-        mvc.perform(post(BASE + "/" + batch.getId() + "/disburse").with(jwtWithRole(hrAdminBill, "HR_ADMIN_BILL")))
-                .andExpect(status().isForbidden());
     }
 
     @Test
-    void financeAdmin_canFinanceApproveAndThenDisburse() throws Exception {
+    void financeAdmin_canFinanceApprove() throws Exception {
         Employee financeAdmin = freshEmployee("FA");
         PayrollBatch batch = hrFinalizedBatch("FA");
 
@@ -124,30 +127,23 @@ class PayrollBatchDisbursalSecurityIT {
                         .param("remarks", "Reviewed and approved")
                         .with(jwtWithRole(financeAdmin, "FINANCE_ADMIN")))
                 .andExpect(status().isOk());
-
-        mvc.perform(post(BASE + "/" + batch.getId() + "/disburse")
-                        .param("voucherRefNo", "VCH-PBDS-1")
-                        .with(jwtWithRole(financeAdmin, "FINANCE_ADMIN")))
-                .andExpect(status().isOk());
     }
 
     @Test
-    void finAdminDisb_canDisburseDirectlyFromHrFinalized() throws Exception {
+    void disburseEndpoint_noLongerExists_retiredForPaymentsAndRemittanceWorkspace() throws Exception {
         Employee finAdminDisb = freshEmployee("FAD");
         PayrollBatch batch = hrFinalizedBatch("FAD");
 
         mvc.perform(post(BASE + "/" + batch.getId() + "/disburse").with(jwtWithRole(finAdminDisb, "FIN_ADMIN_DISB")))
-                .andExpect(status().isOk());
+                .andExpect(status().isNotFound());
     }
 
     @Test
-    void noRole_cannotFinanceApproveOrDisburse() throws Exception {
+    void noRole_cannotFinanceApprove() throws Exception {
         Employee noAccess = freshEmployee("NOACC");
         PayrollBatch batch = hrFinalizedBatch("NOACC");
 
         mvc.perform(post(BASE + "/" + batch.getId() + "/finance-approve").with(jwtWithNoRole(noAccess)))
-                .andExpect(status().isForbidden());
-        mvc.perform(post(BASE + "/" + batch.getId() + "/disburse").with(jwtWithNoRole(noAccess)))
                 .andExpect(status().isForbidden());
     }
 }

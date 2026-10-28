@@ -26,7 +26,9 @@ describe('Payroll attendance period workbench', () => {
     const user = userEvent.setup()
     granted = ['ATTENDANCE_PERIOD_VIEW', 'ATTENDANCE_PERIOD_PREPARE', 'ATTENDANCE_PERIOD_FINALISE']
     api(status(), {
-      'POST /attendance/periods/2026/8/prepare': { period, employees: 2, days: 62, ready: false, exceptions: [{ employeeCode: 'EMP-7', date: '2026-08-11', code: 'MISSED_PUNCH', detail: null }] },
+      'POST /attendance/periods/2026/8/prepare-jobs': { jobId: 'period-check-1' },
+      'GET /attendance/periods/prepare-jobs/period-check-1': { state: 'COMPLETED', completedDays: 62, totalDays: 62, completedPercent: 100, pendingPercent: 0, stage: 'Complete', error: null,
+        assessment: { period, employees: 2, days: 62, ready: false, exceptions: [{ employeeCode: 'EMP-7', date: '2026-08-11', code: 'MISSED_PUNCH', detail: null }] } },
     })
     renderWithProviders(<AttendancePeriodWorkbench />)
     expect(await screen.findByTestId('period-range')).toHaveTextContent(/31 days/)
@@ -45,7 +47,9 @@ describe('Payroll attendance period workbench', () => {
     const user = userEvent.setup()
     granted = ['ATTENDANCE_PERIOD_VIEW', 'ATTENDANCE_PERIOD_PREPARE', 'ATTENDANCE_PERIOD_FINALISE']
     api(status(), {
-      'POST /attendance/periods/2026/8/prepare': { period, employees: 2, days: 62, ready: true, exceptions: [] },
+      'POST /attendance/periods/2026/8/prepare-jobs': { jobId: 'period-check-2' },
+      'GET /attendance/periods/prepare-jobs/period-check-2': { state: 'COMPLETED', completedDays: 62, totalDays: 62, completedPercent: 100, pendingPercent: 0, stage: 'Complete', error: null,
+        assessment: { period, employees: 2, days: 62, ready: true, exceptions: [] } },
       'POST /attendance/periods/2026/8/finalise': status({ finalised: true, version: 1, finalisationId: 4, finalisedAt: '2026-09-21T10:00:00Z' }),
     })
     renderWithProviders(<AttendancePeriodWorkbench />)
@@ -56,6 +60,24 @@ describe('Payroll attendance period workbench', () => {
     expect(screen.getByRole('status')).toHaveTextContent('ready to finalise')
     await user.click(finalise)
     expect(await screen.findByRole('status')).toHaveTextContent('finalised successfully')
+  })
+
+  it('re-evaluates a listed day only through the authoritative daily-attendance pipeline', async () => {
+    const user = userEvent.setup()
+    granted = ['ATTENDANCE_PERIOD_VIEW', 'ATTENDANCE_PERIOD_PREPARE']
+    const unresolved = { period, employees: 1, days: 30, ready: false, exceptions: [{ employeeCode: '2801', date: '2026-10-20', code: 'DAY_NOT_EVALUATED', detail: 'calendar projection failed' }] }
+    api(status(), {
+      'POST /attendance/periods/2026/8/prepare-jobs': { jobId: 'period-check-day' },
+      'GET /attendance/periods/prepare-jobs/period-check-day': { state: 'COMPLETED', completedDays: 30, totalDays: 30, completedPercent: 100, pendingPercent: 0, stage: 'Complete', error: null, assessment: unresolved },
+      'POST /attendance/periods/2026/8/exceptions/re-evaluate': { ...unresolved, ready: true, exceptions: [] },
+    })
+    renderWithProviders(<AttendancePeriodWorkbench />)
+    await user.click(await screen.findByRole('button', { name: 'Re-evaluate and check' }))
+    await user.click(await screen.findByRole('button', { name: 'Re-evaluate day' }))
+    await waitFor(() => expect(vi.mocked(apiClient.post)).toHaveBeenCalledWith('/attendance/periods/2026/8/exceptions/re-evaluate', {
+      employeeCode: '2801', attendanceDate: '2026-10-20',
+    }))
+    expect(await screen.findByText(/period is now ready to finalise/i)).toBeInTheDocument()
   })
 
   it('a viewer without the finalise / prepare permissions sees no action buttons (the backend is the authority)', async () => {

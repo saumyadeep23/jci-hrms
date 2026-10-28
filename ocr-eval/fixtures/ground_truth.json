@@ -1,0 +1,128 @@
+[
+  {
+    "image": "pharmacy_invoice_01.png",
+    "header": {
+      "title": "CITY PHARMACY",
+      "fields": {
+        "Invoice No": "PH-10245",
+        "Date": "2026-03-04",
+        "Patient": "SYNTHETIC PATIENT A"
+      }
+    },
+    "lines": [
+      {
+        "item": "PARACETAMOL 500MG",
+        "qty": 2,
+        "unit_amt": 30.0,
+        "discount": 0.0,
+        "net": 60.0
+      },
+      {
+        "item": "AMOXICILLIN 250MG",
+        "qty": 1,
+        "unit_amt": 85.0,
+        "discount": 5.0,
+        "net": 80.0
+      },
+      {
+        "item": "ORS SACHET",
+        "qty": 3,
+        "unit_amt": 15.0,
+        "discount": 0.0,
+        "net": 45.0
+      }
+    ],
+    "total": 185.0
+  },
+  {
+    "image": "diagnostic_invoice_01.png",
+    "header": {
+      "title": "SYNTHETIC DIAGNOSTIC LAB",
+      "fields": {
+        "Invoice No": "DL-88123",
+        "Date": "2026-03-05",
+        "Patient": "SYNTHETIC PATIENT B"
+      }
+    },
+    "lines": [
+      {
+        "item": "CBC COMPLETE BLOOD COUNT",
+        "qty": 1,
+        "unit_amt": 400.0,
+        "discount": 0.0,
+        "net": 400.0
+      },
+      {
+        "item": "LIPID PROFILE",
+        "qty": 1,
+        "unit_amt": 650.0,
+        "discount": 50.0,
+        "net": 600.0
+      }
+    ],
+    "total": 1000.0
+  },
+  {
+    "image": "hospital_bill_01.png",
+    "header": {
+      "title": "SYNTHETIC GENERAL HOSPITAL",
+      "fields": {
+        "Invoice No": "HB-55019",
+        "Date": "2026-03-10",
+        "Patient": "SYNTHETIC PATIENT C"
+      }
+    },
+    "lines": [
+      {
+        "item": "ROOM RENT GENERAL WARD (2 DAYS)",
+        "qty": 2,
+        "unit_amt": 1200.0,
+        "discount": 0.0,
+        "net": 2400.0
+      },
+      {
+        "item": "NURSING CHARGES",
+        "qty": 2,
+        "unit_amt": 300.0,
+        "discount": 0.0,
+        "net": 600.0
+      },
+      {
+        "item": "ADVANCE DEPOSIT",
+        "qty": 1,
+        "unit_amt": 5000.0,
+        "discount": 0.0,
+        "net": 5000.0
+      }
+    ],
+    "total": 8000.0
+  },
+  {
+    "image": "pharmacy_invoice_mismatch_01.png",
+    "header": {
+      "title": "CITY PHARMACY",
+      "fields": {
+        "Invoice No": "PH-10399",
+        "Date": "2026-03-12",
+        "Patient": "SYNTHETIC PATIENT A"
+      }
+    },
+    "lines": [
+      {
+        "item": "COUGH SYRUP 100ML",
+        "qty": 1,
+        "unit_amt": 120.0,
+        "discount": 0.0,
+        "net": 120.0
+      },
+      {
+        "item": "VITAMIN D3 TABS",
+        "qty": 1,
+        "unit_amt": 90.0,
+        "discount": 0.0,
+        "net": 90.0
+      }
+    ],
+    "total": 230.0
+  }
+]

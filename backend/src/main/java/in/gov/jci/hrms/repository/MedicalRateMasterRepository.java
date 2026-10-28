@@ -56,7 +56,7 @@ public interface MedicalRateMasterRepository extends JpaRepository<MedicalRateMa
     @Query("select m from MedicalRateMaster m where m.category = :category and m.status = 'ACTIVE' "
             + "and (m.gradeScale is null or m.gradeScale.id = :gradeScaleId) "
             + "and m.effectiveFrom <= :asOf and (m.effectiveTo is null or m.effectiveTo >= :asOf) "
-            + "and (:term is null or lower(m.itemName) like lower(concat('%', :term, '%'))) "
+            + "and lower(m.itemName) like :term "
             + "order by (case when m.gradeScale is null then 1 else 0 end), m.itemName")
     List<MedicalRateMaster> searchApplicable(@Param("category") MedicalRateCategory category,
                                               @Param("gradeScaleId") Long gradeScaleId,

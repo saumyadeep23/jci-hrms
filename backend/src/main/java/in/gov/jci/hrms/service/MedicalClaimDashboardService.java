@@ -15,6 +15,8 @@ import in.gov.jci.hrms.repository.MedicalClaimAuthorityDecisionRepository;
 import in.gov.jci.hrms.repository.MedicalClaimFinanceSanctionRepository;
 import in.gov.jci.hrms.repository.MedicalClaimRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -56,17 +58,30 @@ public class MedicalClaimDashboardService {
     }
 
     public MedicalClaimBillSectionDashboardResponse billSectionDashboard() {
+        return billSectionDashboard((root, query, cb) -> cb.conjunction());
+    }
+
+    public MedicalClaimBillSectionDashboardResponse billSectionDashboard(Specification<MedicalClaim> scope) {
         return new MedicalClaimBillSectionDashboardResponse(
-                claimRepository.countByStatusAndPhysicalBillStatus(ReimbursementClaimStatus.SUBMITTED, MedicalPhysicalBillStatus.PENDING),
-                claimRepository.countByStatusAndPhysicalBillStatus(ReimbursementClaimStatus.SUBMITTED, MedicalPhysicalBillStatus.RECEIVED),
-                claimRepository.countByStatusAndFinanceBillStatus(ReimbursementClaimStatus.VERIFIED_BY_HR, MedicalFinanceBillStatus.RETURNED_TO_BILL_SECTION));
+                count(scope, ReimbursementClaimStatus.SUBMITTED, "physicalBillStatus", MedicalPhysicalBillStatus.PENDING),
+                count(scope, ReimbursementClaimStatus.SUBMITTED, "physicalBillStatus", MedicalPhysicalBillStatus.RECEIVED),
+                count(scope, ReimbursementClaimStatus.VERIFIED_BY_HR, "financeBillStatus", MedicalFinanceBillStatus.RETURNED_TO_BILL_SECTION));
     }
 
     public MedicalClaimFinanceDashboardResponse financeDashboard() {
+        return financeDashboard((root, query, cb) -> cb.conjunction());
+    }
+
+    public MedicalClaimFinanceDashboardResponse financeDashboard(Specification<MedicalClaim> scope) {
         return new MedicalClaimFinanceDashboardResponse(
-                claimRepository.countByStatusAndFinanceBillStatus(ReimbursementClaimStatus.VERIFIED_BY_HR, MedicalFinanceBillStatus.PENDING_EXAMINATION),
-                claimRepository.countByStatusAndFinanceBillStatus(ReimbursementClaimStatus.VERIFIED_BY_HR, MedicalFinanceBillStatus.UNDER_EXAMINATION),
-                claimRepository.countByStatusAndFinanceBillStatus(ReimbursementClaimStatus.VERIFIED_BY_HR, MedicalFinanceBillStatus.RETURNED_TO_BILL_SECTION));
+                count(scope, ReimbursementClaimStatus.VERIFIED_BY_HR, "financeBillStatus", MedicalFinanceBillStatus.PENDING_EXAMINATION),
+                count(scope, ReimbursementClaimStatus.VERIFIED_BY_HR, "financeBillStatus", MedicalFinanceBillStatus.UNDER_EXAMINATION),
+                count(scope, ReimbursementClaimStatus.VERIFIED_BY_HR, "financeBillStatus", MedicalFinanceBillStatus.RETURNED_TO_BILL_SECTION));
+    }
+
+    private long count(Specification<MedicalClaim> scope, ReimbursementClaimStatus status, String field, Object value) {
+        return claimRepository.count(scope.and((root, query, cb) -> cb.and(
+                cb.equal(root.get("status"), status), cb.equal(root.get(field), value))));
     }
 
     /** Caller identity is verified by {@link MedicalClaimAuthorityGateService}'s own resolution before this is ever shown - this method itself is identity-agnostic. */

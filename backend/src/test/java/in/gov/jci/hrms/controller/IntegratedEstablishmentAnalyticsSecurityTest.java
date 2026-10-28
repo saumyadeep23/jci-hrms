@@ -43,6 +43,7 @@ class IntegratedEstablishmentAnalyticsSecurityTest {
     @Autowired UserRoleAssignmentRepository roleAssignments;
     @Autowired DepartmentRepository departments;
     @Autowired DesignationRepository designations;
+    @Autowired RegionalOfficeRepository regionalOffices;
     @Autowired JdbcTemplate jdbc;
 
     private final List<Long> grants = new ArrayList<>();
@@ -122,7 +123,16 @@ class IntegratedEstablishmentAnalyticsSecurityTest {
 
     @Test
     void hoScopeAllowed_selfScopeDenied() throws Exception {
+        // Office-access scope enforcement (V270): an HO-scoped assignment now requires the grantee's
+        // OWN posting to resolve to a Head Office row (defence-in-depth trigger, independent of
+        // hasPostManagementPermission's own unchanged org-wide HO/ALL_JCI semantics - see
+        // RbacSecurity.hasPostManagementPermission's javadoc).
         Employee hoUser = freshEmployee("HOSCOPE");
+        RegionalOffice ho = regionalOffices.save(new RegionalOffice(String.format("%02d", 90 + SEQ.incrementAndGet() % 10), "IEA HO " + hoUser.getId(), "State", CityClass.X, true));
+        ho.setOfficeType(OfficeType.HEAD_OFFICE);
+        regionalOffices.save(ho);
+        hoUser.setRegionalOffice(ho);
+        hoUser = employees.save(hoUser);
         grantRole(hoUser, IT_ROLE, ScopeType.HO);
 
         Employee selfUser = freshEmployee("SELFSCOPE");

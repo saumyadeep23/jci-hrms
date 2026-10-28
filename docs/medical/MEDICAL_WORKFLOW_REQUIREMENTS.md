@@ -87,3 +87,35 @@ No application code or production records changed by recording these requirement
 ## Department terminology — confirmed 24 October 2026
 
 The user confirms that Finance and FINANCE & ACCOUNTS refer to the same department. For this workspace, Finance is the short display/business term for existing department code 20002 (FINANCE & ACCOUNTS). Do not create a separate Finance department or duplicate authority configuration. Resolve Director Finance through the existing department-scoped POST-08 authority and current incumbency; this terminology equivalence does not grant approval authority to other Finance employees.
+
+## Employee claim navigation — implemented 25 October 2026
+
+USER accounts see TA/DA Workspace, Medical Bill Workspace and Children Education Allowance under Employee Claims & Reimbursement. The group expands instead of linking to the staff-only overview. Self-service uses existing own-claim screens and server permissions; no new review, approval, payroll or disbursement permissions are granted. Staff overview/payroll remain permission-filtered. Four focused navigation tests and three CEA workspace tests passed; Vite production build passed. Broader validation encountered two existing navigation expectation mismatches and a MedicalWorkspacePage test import failure in the sandbox temporary cache; no claim of a full regression pass.
+
+## Blank eligibility search — 25 October 2026
+
+A blank or omitted search term must return all ACTIVE, currently effective rates within the selected category that apply to the authenticated employee: their designation-linked grade and universal rows. Self-service does not accept a browser-selected grade. If no grade is assigned, return universal rows only without guessing another grade. Named searches narrow the same applicable set. Effective-date checks use Asia/Kolkata.
+
+## Document-to-draft generation — implemented 26 October 2026 (MED-12A), OCR evaluated but disabled by default (MED-12B)
+
+Requirement 1's "generate an initial claim draft using document extraction" now has a real,
+tested pipeline (MED-12A): select beneficiary → upload and identify documents → generate first
+draft or prepare manually → review/accept/exclude each proposed expense line → submit. The
+pipeline is engine-independent (fingerprinted, idempotent, bounded two-phase execution so a slow
+real OCR call never holds the claim lock, immutable generation evidence kept separate from the
+employee's own review decisions, per-line submission provenance). See
+MEDICAL_WORKSPACE_IMPLEMENTATION_PLAN.md's MED-12 entry for the full design and
+MEDICAL_DOCUMENT_EXTRACTION_PROVIDER.md for the extraction-provider seam itself.
+
+A self-hosted OCR engine (PaddleOCR/PP-StructureV3, selected after a measured comparison against
+Tesseract and docTR - see MEDICAL_DOCUMENT_EXTRACTION_PROVIDER.md) was evaluated, built as a
+local, loopback-only service, and wired through the provider seam. It is **not enabled by
+default** - `hrms.medical.extraction.local-ocr.enabled` stays `false` pending a resourcing
+decision, since the measured cost on commodity hardware (~3.75GB RAM, 30-150+ seconds per page) is
+real and needs dedicated infrastructure before enabling for real users. Until that decision is
+made, "Generate First Draft" honestly reports automatic generation as unavailable and offers the
+existing explicit "Prepare Manually" fallback - never a fabricated success.
+
+## Draft deletion — implemented 26 October 2026
+
+An employee may delete an own never-submitted draft after confirmation, including every supporting document attached to it. Submitted/returned historical bills are protected. Metadata and invoice reservations are removed transactionally; stored files are purged after commit with durable retries. A soft-deleted claim record retains the deletion audit. See MEDICAL_DRAFT_DELETION.md. V276 must be applied by backend deployment/restart.

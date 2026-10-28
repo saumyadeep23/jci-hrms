@@ -197,42 +197,40 @@ function PayrollTab() {
   )
 }
 
+/**
+ * authorize/pay/fail/reverse are RETIRED from this tab (Payments & Remittance Workspace, V272-V275) -
+ * each disbursement is now authorized, paid, and (if needed) corrected entirely inside
+ * /remittance-workspace (source type LEAVE_SUPPLEMENTARY_DISBURSEMENT), under its own maker/checker/
+ * bank-submission/reconciliation controls. Only verify-payee remains here, as the upstream
+ * preparation step. See the approved plan at curious-cooking-ocean.md.
+ */
 function SupplementaryTab() {
   const queryClient = useQueryClient()
   const { hasPermission } = useAuth()
-  const canPrepare = hasPermission('DISBURSEMENT_PREPARE'), canAuthorize = hasPermission('DISBURSEMENT_AUTHORIZE'), canReverse = hasPermission('DISBURSEMENT_REVERSE')
+  const canPrepare = hasPermission('DISBURSEMENT_PREPARE')
+  const canViewRemittance = hasPermission('REMITTANCE_VIEW')
   const [status, setStatus] = useState('')
   const list = useQuery({
     queryKey: ['supplementary-disbursements', status],
     queryFn: async () => (await apiClient.get<SupplementaryDisbursementResponse[]>('/v1/admin/supplementary-disbursements', { params: { status: status || undefined } })).data,
   })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['supplementary-disbursements'] })
-  const simple = useMutation({
-    mutationFn: async (a: { id: number; op: 'verify-payee' | 'authorize' }) => (await apiClient.patch<SupplementaryDisbursementResponse>(`/v1/admin/supplementary-disbursements/${a.id}/${a.op}`)).data,
+  const verifyPayee = useMutation({
+    mutationFn: async (id: number) => (await apiClient.patch<SupplementaryDisbursementResponse>(`/v1/admin/supplementary-disbursements/${id}/verify-payee`)).data,
     onSuccess: refresh,
-  })
-  const [paying, setPaying] = useState<SupplementaryDisbursementResponse | null>(null)
-  const [payRef, setPayRef] = useState(''), [payDate, setPayDate] = useState('')
-  const pay = useMutation({
-    mutationFn: async () => (await apiClient.patch(`/v1/admin/supplementary-disbursements/${paying!.id}/pay`, { paymentReference: payRef.trim(), paymentDate: payDate })).data,
-    onSuccess: () => { refresh(); setPaying(null); setPayRef(''); setPayDate('') },
-  })
-  const [reasonFor, setReasonFor] = useState<{ d: SupplementaryDisbursementResponse; op: 'fail' | 'reverse' } | null>(null)
-  const reasoned = useMutation({
-    mutationFn: async (a: { id: number; op: 'fail' | 'reverse'; reason: string }) => (await apiClient.patch(`/v1/admin/supplementary-disbursements/${a.id}/${a.op}`, { reason: a.reason })).data,
-    onSuccess: () => { refresh(); setReasonFor(null) },
   })
 
   return (
     <>
       <Card className="mb-4 text-xs text-slate-600">
         Supplementary Disbursement pays approved leave liabilities of <b>separated / retired payees</b> and every terminal leave settlement. It does not reactivate the employee, reopen the leave account,
-        create any EL/HPL debit or run through monthly salary payroll. The preparer and the authorizer must be different people; payee bank details must be verified before authorization.
+        create any EL/HPL debit or run through monthly salary payroll. Once payee details are verified here, authorization, payment, and any correction happen in the Payments &amp; Remittance Workspace.
       </Card>
       <div className="mb-3 flex items-center gap-2 text-xs">
         <select aria-label="Status filter" value={status} onChange={(e) => setStatus(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5">
           <option value="">All statuses</option>{['PENDING_AUTHORIZATION', 'AUTHORIZED', 'PAID', 'FAILED', 'REVERSED'].map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
         </select>
+        {canViewRemittance && <a href="/remittance-workspace?tab=ready" className="font-medium text-brand-forest underline">Open Payments &amp; Remittance Workspace</a>}
       </div>
       {list.isLoading && <LoadingState />}
       {list.isError && <ErrorState message={describeApiError(list.error, 'Could not load supplementary disbursements.')} />}
@@ -252,32 +250,13 @@ function SupplementaryTab() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={TONE[d.status] ?? 'neutral'}>{d.status.replace(/_/g, ' ')}</Badge>
-                {d.status === 'PENDING_AUTHORIZATION' && !d.payeeVerified && canPrepare && <SecondaryButton onClick={() => simple.mutate({ id: d.id, op: 'verify-payee' })} disabled={simple.isPending}>Verify payee</SecondaryButton>}
-                {(d.status === 'PENDING_AUTHORIZATION' || d.status === 'FAILED') && canAuthorize && <PrimaryButton onClick={() => simple.mutate({ id: d.id, op: 'authorize' })} disabled={simple.isPending || !d.payeeVerified}>{d.status === 'FAILED' ? 'Re-authorize' : 'Authorize'}</PrimaryButton>}
-                {d.status === 'AUTHORIZED' && canAuthorize && (<><PrimaryButton onClick={() => setPaying(d)}>Record payment</PrimaryButton><SecondaryButton onClick={() => setReasonFor({ d, op: 'fail' })}>Mark failed</SecondaryButton></>)}
-                {(d.status === 'PENDING_AUTHORIZATION' || d.status === 'AUTHORIZED' || d.status === 'FAILED') && canReverse && <SecondaryButton onClick={() => setReasonFor({ d, op: 'reverse' })}>Reverse</SecondaryButton>}
+                {d.status === 'PENDING_AUTHORIZATION' && !d.payeeVerified && canPrepare && <SecondaryButton onClick={() => verifyPayee.mutate(d.id)} disabled={verifyPayee.isPending}>Verify payee</SecondaryButton>}
               </div>
             </div>
           </Card>
         ))}
       </div>
-      {simple.isError && <ErrorState message={describeApiError(simple.error, 'The action could not be completed (the preparer cannot authorize their own disbursement).')} />}
-      {paying && (
-        <Modal title={`Record payment - disbursement #${paying.id}`} onClose={() => setPaying(null)}>
-          <div className="space-y-3">
-            <p className="text-sm text-slate-600">{paying.payeeName} · {inr(paying.amount)}</p>
-            <input aria-label="Payment reference" value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Payment reference (UTR / cheque no.)" className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-            <input aria-label="Payment date" type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-            {pay.isError && <ErrorState message={describeApiError(pay.error, 'Could not record the payment.')} />}
-            <div className="flex justify-end gap-2"><SecondaryButton onClick={() => setPaying(null)}>Cancel</SecondaryButton><PrimaryButton onClick={() => pay.mutate()} disabled={!payRef.trim() || !payDate || pay.isPending}>Record payment</PrimaryButton></div>
-          </div>
-        </Modal>
-      )}
-      {reasonFor && (
-        <ReasonDialog title={`${reasonFor.op === 'fail' ? 'Mark failed' : 'Reverse'} - disbursement #${reasonFor.d.id}`} label={reasonFor.op === 'fail' ? 'Failure reason' : 'Correction reference / reason'}
-          confirmLabel={reasonFor.op === 'fail' ? 'Mark failed' : 'Reverse'} onClose={() => setReasonFor(null)}
-          onSubmit={(reason) => reasoned.mutate({ id: reasonFor.d.id, op: reasonFor.op, reason })} pending={reasoned.isPending} error={reasoned.error} />
-      )}
+      {verifyPayee.isError && <ErrorState message={describeApiError(verifyPayee.error, 'Could not verify the payee.')} />}
     </>
   )
 }

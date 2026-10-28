@@ -57,7 +57,7 @@ class EmployeeControllerPiiMaskingTest {
 
     @BeforeEach
     void setUp() {
-        when(rbac.hasHrDirectoryRole(any())).thenReturn(true);
+        when(rbac.hasHrDirectoryRoleInScope(any(), any())).thenReturn(true);
         EmployeeRequest request = new EmployeeRequest(
                 Salutation.MS, "Asha", null, "Rao", Gender.FEMALE, LocalDate.of(1990, 5, 1), MaritalStatus.SINGLE, null,
                 "Indian", null, "ABCDE1234F", "CPF00001", null, "123456789012", "asha.rao@example.com", null, "9876543210", null,

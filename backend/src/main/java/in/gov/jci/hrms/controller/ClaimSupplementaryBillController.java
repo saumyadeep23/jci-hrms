@@ -2,39 +2,38 @@ package in.gov.jci.hrms.controller;
 
 import in.gov.jci.hrms.entity.ClaimSupplementaryBill;
 import in.gov.jci.hrms.security.SecurityUtils;
+import in.gov.jci.hrms.security.ClaimAuthorization;
+import org.springframework.security.core.context.SecurityContextHolder;
 import in.gov.jci.hrms.service.ClaimSupplementaryBillService;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Employee Claims &amp; Bill Workspace's supplementary-bill payment route (TA/DA, Medical, CEA
- * correction, Arrear Bill Ledger - see {@link ClaimSupplementaryBill}). Uses the SAME disbursement
- * permission architecture as {@code SupplementaryDisbursementController}: FIN_MAKER_DISB
- * (DISBURSEMENT_PREPARE) verifies the payee, FIN_ADMIN_DISB (DISBURSEMENT_AUTHORIZE /
- * DISBURSEMENT_REVERSE) authorizes, records payment and reverses. HR_ADMIN/HR_ADMIN_BILL hold
- * none of these permissions - every action here is Finance/Disbursement authority, deliberately
- * excluded from the workspace's own CLAIMS_BILL_* permissions.
+ * Employee Claims &amp; Bill Workspace's supplementary-bill RECORD (TA/DA, Medical, CEA correction,
+ * Arrear Bill Ledger - see {@link ClaimSupplementaryBill}) and its upstream preparation step
+ * (verify-payee). The payment-execution mutations - authorize/pay/fail/reverse - are RETIRED here:
+ * the Payments &amp; Remittance Workspace ({@code RemittanceWorkspaceController}) is now the sole
+ * caller of {@code ClaimSupplementaryBillService.authorize/markPaid/markFailed}, inside its own
+ * maker/checker/bank-submission/reconciliation controls - see the approved plan at
+ * curious-cooking-ocean.md. {@code reverse()} (controlled accounting reversal) is likewise now only
+ * reachable through Remittance's duplicate-payment-exception resolution flow.
  */
 @RestController
 @RequestMapping("/api/v1/claims-bill/supplementary-bills")
 public class ClaimSupplementaryBillController {
 
+    private final ClaimAuthorization claimAuthorization;
     private final ClaimSupplementaryBillService service;
 
-    public ClaimSupplementaryBillController(ClaimSupplementaryBillService service) {
+    public ClaimSupplementaryBillController(ClaimSupplementaryBillService service, ClaimAuthorization claimAuthorization) {
+        this.claimAuthorization = claimAuthorization;
         this.service = service;
     }
 
-    public record PayRequest(@NotBlank String paymentReference, @NotNull LocalDate paymentDate) {}
-    public record ReasonRequest(@NotBlank String reason) {}
     public record Response(Long id, String sourceType, Long sourceId, Long employeeId, String employeeName,
                             BigDecimal amount, String status, String paymentReference, int attempts,
                             boolean payeeVerified, Long makerEmployeeId, Long authorizerEmployeeId) {
@@ -46,38 +45,15 @@ public class ClaimSupplementaryBillController {
     }
 
     @GetMapping
-    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_PREPARE') or @rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_PREPARE') or @rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE') "
+            + "or @rbac.hasPermission(authentication, 'REMITTANCE_VIEW')")
     public List<Response> list(@RequestParam(required = false) List<ClaimSupplementaryBill.Status> status) {
-        return service.list(status).stream().map(Response::of).toList();
+        return service.list(status, claimAuthorization.supplementaryScope(SecurityContextHolder.getContext().getAuthentication(), "DISBURSEMENT_PREPARE", "DISBURSEMENT_AUTHORIZE")).stream().map(Response::of).toList();
     }
 
     @PatchMapping("/{id}/verify-payee")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_PREPARE')")
+    @PreAuthorize("@claimAuthorization.supplementaryBill(authentication, #id, 'DISBURSEMENT_PREPARE')")
     public Response verifyPayee(@PathVariable Long id, Authentication authentication) {
         return Response.of(service.verifyPayee(id, SecurityUtils.currentEmployeeId(authentication)));
-    }
-
-    @PatchMapping("/{id}/authorize")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
-    public Response authorize(@PathVariable Long id, Authentication authentication) {
-        return Response.of(service.authorize(id, SecurityUtils.currentEmployeeId(authentication)));
-    }
-
-    @PatchMapping("/{id}/pay")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
-    public Response pay(@PathVariable Long id, @Valid @RequestBody PayRequest request, Authentication authentication) {
-        return Response.of(service.markPaid(id, request.paymentReference(), request.paymentDate(), SecurityUtils.currentEmployeeId(authentication)));
-    }
-
-    @PatchMapping("/{id}/fail")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_AUTHORIZE')")
-    public Response fail(@PathVariable Long id, @Valid @RequestBody ReasonRequest request, Authentication authentication) {
-        return Response.of(service.markFailed(id, request.reason(), SecurityUtils.currentEmployeeId(authentication)));
-    }
-
-    @PatchMapping("/{id}/reverse")
-    @PreAuthorize("@rbac.hasPermission(authentication, 'DISBURSEMENT_REVERSE')")
-    public Response reverse(@PathVariable Long id, @Valid @RequestBody ReasonRequest request, Authentication authentication) {
-        return Response.of(service.reverse(id, request.reason(), SecurityUtils.currentEmployeeId(authentication)));
     }
 }

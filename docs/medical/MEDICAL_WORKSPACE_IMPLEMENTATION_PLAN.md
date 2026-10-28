@@ -247,3 +247,113 @@ Supersedes earlier statements that no rate data has been loaded: four user-speci
 ## Finance authority configuration correction — 24 October 2026
 
 The earlier assumption that a Finance department/authority did not exist was incorrect for local jcihrms. Verified FINANCE & ACCOUNTS, department code 20002, effective DIRECTOR configuration from 2026-09-01, and active substantive incumbent employee 2930 / KAUSHIK RAKSHIT from 2026-09-05. Medical configuration previously defaulted to blank and failed before POST-08 resolution. application.yml now defaults HRMS_MEDICAL_FINANCE_DEPARTMENT_CODE to 20002; explicit environment overrides remain supported. This selects the department scope, not the approver; existing POST-08 incumbent checks remain unchanged. Backend restart/redeployment required to load the configuration; live UI not verified.
+
+## MED-12 — Document-to-draft generation pipeline + self-hosted OCR evaluation — 26 October 2026
+
+Remediates the exact gaps this document's own MED-2/MED-11 entries called out: the employee flow
+showed a blank itemized form as the default first step, `MedicalDocumentExtractionProvider` was
+never actually called with real bytes, and no itemized/multi-line extraction contract existed.
+Split and reported honestly as two halves, per the session's own instructions:
+
+### MED-12A — preparation workflow and generation infrastructure (operational, engine-independent)
+
+- **New flow**: Select beneficiary → Upload & Identify → **Generate First Draft** (new) or
+  **Prepare Manually** (new, explicit, never mislabels a manual entry as system-generated) →
+  Review & Edit (existing panels, now showing per-line provenance) → Submit & Print (unchanged).
+  `MedicalClaim.draftPreparationStatus` (`DOCUMENT_INTAKE`/`GENERATION_PENDING`/`GENERATED`/
+  `GENERATION_REQUIRES_REVIEW`/`GENERATION_UNAVAILABLE`/`MANUAL`) is a new, independent checkpoint
+  column, the same shape as the existing `physicalBillStatus`/`financeBillStatus` columns.
+- **Extraction contract fixed and widened**: `MedicalDocumentExtractionProvider.ExtractionRequest`
+  now actually carries real stored bytes/MIME type/page range (the pre-remediation code passed
+  `null, null`); `ExtractionResult` gained itemized `lines`, `patientNameOnDocument`,
+  `documentWarningCodes`, `providerVersion`, `treatmentInfo`.
+- **Real document-to-draft pipeline** (`MedicalClaimDraftGenerationService`): a canonical SHA-256
+  input fingerprint (schema version + provider identity + employee + beneficiary + every
+  document's byte-hash/identification fields) drives a status-dependent idempotency rule
+  (`COMPLETED` + unchanged fingerprint → return unchanged; `UNAVAILABLE`/`FAILED` → always
+  retryable, the OCR-recovery path; `PENDING` → reject, one in-flight run per claim, DB-enforced
+  by a partial unique index). Three-phase execution (locked validate/fingerprint/decide → unlocked
+  bounded provider call → re-locked re-validate/write) means a slow real OCR call never holds the
+  claim row lock, and a discarded/submitted/changed claim's late results are detected and
+  discarded, not written. A scheduled sweep reaps `PENDING` runs past their own deadline (a
+  process-crash recovery path).
+- **Immutable evidence vs. mutable review, kept apart on purpose**: `medical_claim_draft_generations`
+  (run), `..._document_results` (complete per-document header/treatment/confidence snapshot,
+  never updated after insert), `..._lines` (candidate expense lines, never updated after insert),
+  `..._line_decisions` (the employee's re-decidable ACCEPT/EXCLUDE/RECONCILE_* outcome per line -
+  a separate table, not a mutation of the evidence).
+- **Category mapping, not invented**: a new `MEDICINE` `MedicalRateCategory` (pharmacy expenses no
+  longer forced into an unrelated category); deterministic mapping only where unambiguous
+  (`CONSULTATION_RECEIPT→CONSULTATION`, `DIAGNOSTIC_INVOICE→INVESTIGATION`,
+  `PHARMACY_INVOICE→MEDICINE`); `HOSPITAL_BILL` and anything else ambiguous requires the employee
+  to pick explicitly at accept time - never guessed to satisfy a non-null column. Admissibility
+  rate-master matching stays a fully separate concept (a `MEDICINE` line will typically resolve
+  `NO_RATE_MASTER_MATCH` today, honestly, since no medicine rate chart exists).
+- **Reconciliation, never silently resolved**: header-total-vs-line-sum (`ARITHMETIC_DISCREPANCY`),
+  same provider+invoice-number+net-amount on a different document
+  (`POSSIBLE_DUPLICATE_ACROSS_DOCUMENTS`), document-vs-beneficiary name mismatch
+  (`PATIENT_NAME_MISMATCH`), provider-flagged possible deposits. Any of these (or confidence <
+  0.6) sets `requiresReview`, which `apply()` server-enforces as a blocking condition - a line
+  cannot be accepted without an explicit `reviewConfirmed` on the decision.
+- **Cross-run duplicate prevention, corrected**: `expense_identity_key` is **positional**
+  (source document + line ordinal), not content-based - a provider+item+amount+date key would
+  have merged legitimate repeated purchases and treated a routine invoice correction as a new
+  expense. A DB unique index on `(claim_id, expense_identity_key)` backs the no-duplicate-insert
+  guarantee structurally; a changed proposal at the same position requires an explicit
+  `RECONCILE_KEEP_EXISTING`/`RECONCILE_REPLACE`/`RECONCILE_ADD_SEPARATE` decision, never a silent
+  relink.
+- **Submission provenance is per-line**, not one claim-level field (live bill lines, and therefore
+  submitted lines, can originate from several generation runs plus manual additions):
+  `MedicalClaimSubmissionLine.sourceGenerationLine` is frozen at submit time; `MedicalClaimSubmission.sourceGenerationIds`
+  is a derived, non-authoritative convenience view.
+- **Deletion retention stated explicitly** (not left implicit): generation evidence/decisions are
+  retained on a discarded draft for audit, the same class as bill lines already were - see
+  MEDICAL_DRAFT_DELETION.md's own MED-12A update.
+- Migration **V277** (additive only; V253-V276 untouched) - **not yet applied to the operational
+  `jcihrms` database**, consistent with every other unapplied MED-n migration already noted in
+  this document. Next migration number after this session is **V278**.
+
+### MED-12B — self-hosted OCR: evaluated, built, wired, disabled by default
+
+PaddleOCR/PP-StructureV3 was evaluated against Tesseract and docTR on the actual development
+machine (measured specs and results in MEDICAL_DOCUMENT_EXTRACTION_PROVIDER.md's MED-12B section)
+and selected as the only candidate that measurably produces correct structured line items. A
+self-hosted service (`ocr-service/`, FastAPI, models baked into the Docker image at build time, no
+network access needed at runtime, loopback-only, bounded forked-process inference with a real,
+verified `SIGKILL`-on-timeout) was built and wired through `RealMedicalDocumentExtractionProviderImpl`.
+`hrms.medical.extraction.local-ocr.enabled` stays **`false` by default** - the measured resource
+cost (~3.75GB RAM; every real request observed in this session took well over 150s, eventually
+over 400s, not the eval script's 30-40s "warm" figure - see the MED-12B correction in that
+document) is a genuine production blocker requiring a hardware/hosting decision, not something
+this codebase should default into. **Honestly reported, not overstated**: the service, its
+cancellation safety net, and the full Java pipeline are real and independently verified (including
+two genuine timeout/SIGKILL events against the live container), but no single real document
+completed an extraction within this session's available time - automatic first-draft generation
+from a real upload is therefore not claimed complete. See that document for the full measured
+comparison table, the exact remaining decisions, and `RealOcrServiceLiveWalkthroughIT` (written,
+CI-excluded, ready to run with more time/host headroom).
+
+### What is explicitly NOT done this session
+
+- No recurrence-window/rounding changes (still MED-4's long-standing open items).
+- No change to Bill Section/Finance/DF/MD/payment logic beyond the additive per-line submission
+  provenance field.
+- The OCR service's table-header parsing is a narrow, documented heuristic proven only against
+  synthetic fixtures - not validated against real-world invoice layouts/wording.
+- Provider/issuer name extraction from the real OCR service is not implemented (always `null`) -
+  left honestly unavailable rather than guessed.
+- No rate/finance/authority data changed; no real claim submitted; nothing deployed to shared
+  infrastructure.
+
+### 2026-10-26 MED-12B execution follow-up
+
+Implemented a single pre-warmed spawned worker with bounded reuse (20 requests),
+400-second hard inference deadline, terminate/kill-before-replace, and responsive
+health checks. Seven supervisor tests pass. Two real synthetic pharmacy-invoice
+extractions completed in 18.01 / 9.55 seconds on the same worker, each yielding
+three lines and INR 185 total. This supersedes the earlier per-request cold-start
+blocker and report of no completed extraction. See `ocr-service/README.md`.
+
+The local Docker service was rebuilt and restarted. Full authenticated backend
+draft generation and real prescription-field accuracy are still not established;
+no financial policy or claim data changed in this follow-up.

@@ -37,13 +37,13 @@ public class MedicalClaimDocumentController {
     }
 
     @GetMapping
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public List<MedicalClaimDocumentResponse> list(@PathVariable String employeeCode, @PathVariable Long id) {
         return documentService.list(id, employeeCode);
     }
 
     @PostMapping(consumes = "multipart/form-data")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public ResponseEntity<MedicalClaimDocumentResponse> upload(
             @PathVariable String employeeCode, @PathVariable Long id,
             @RequestParam("file") MultipartFile file,
@@ -54,7 +54,7 @@ public class MedicalClaimDocumentController {
     }
 
     @PostMapping("/{documentId}/identify")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public MedicalClaimDocumentResponse identify(
             @PathVariable String employeeCode, @PathVariable Long id, @PathVariable Long documentId,
             @Valid @RequestBody MedicalClaimDocumentIdentifyRequest request) {
@@ -62,7 +62,7 @@ public class MedicalClaimDocumentController {
     }
 
     @GetMapping("/{documentId}/download")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public ResponseEntity<byte[]> download(
             @PathVariable String employeeCode, @PathVariable Long id, @PathVariable Long documentId) {
         MedicalClaimDocumentResponse meta = documentService.metadata(id, documentId, employeeCode);
@@ -75,7 +75,7 @@ public class MedicalClaimDocumentController {
     }
 
     @DeleteMapping("/{documentId}")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public ResponseEntity<Void> remove(
             @PathVariable String employeeCode, @PathVariable Long id, @PathVariable Long documentId) {
         documentService.remove(id, documentId, employeeCode);

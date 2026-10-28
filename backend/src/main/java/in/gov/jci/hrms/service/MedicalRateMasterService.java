@@ -22,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
+import java.time.ZoneId;
 
 /**
  * MED-1 maker-checker workflow for medical policy/rate master rows. A row is always created
@@ -144,13 +146,21 @@ public class MedicalRateMasterService {
      * SUPERSEDED rows regardless of caller permissions.
      */
     public List<MedicalRateLookupResponse> lookup(MedicalRateCategory category, Long gradeScaleId, String term) {
-        return rateMasterRepository.searchApplicable(category, gradeScaleId, LocalDate.now(), blankToNull(term)).stream()
+        return rateMasterRepository.searchApplicable(category, gradeScaleId, LocalDate.now(ZoneId.of("Asia/Kolkata")), searchPattern(term)).stream()
                 .map(MedicalRateLookupResponse::from)
                 .toList();
     }
 
-    private String blankToNull(String term) {
-        return term == null || term.isBlank() ? null : term.trim();
+    /** Self-service uses the signed-in employee's grade, never a browser-supplied grade. */
+    public List<MedicalRateLookupResponse> lookupForEmployee(MedicalRateCategory category, Long employeeId, String term) {
+        Employee employee = requireEmployee(employeeId);
+        GradeScaleMaster scale = employee.getDesignation() == null ? null : employee.getDesignation().getGradeScale();
+        return lookup(category, scale == null ? null : scale.getId(), term);
+    }
+
+    private String searchPattern(String term) {
+        // A non-null String in a typed LIKE expression avoids PostgreSQL lower(bytea) on null.
+        return term == null || term.isBlank() ? "%" : "%" + term.trim().toLowerCase(Locale.ROOT) + "%";
     }
 
     private void requirePendingReview(MedicalRateMaster row) {

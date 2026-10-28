@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import in.gov.jci.hrms.security.ClaimAuthorization;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 
@@ -31,77 +33,78 @@ import java.util.List;
 @RequestMapping("/api/v1/medical-claims/bill-section")
 public class MedicalClaimBillSectionController {
 
+    private final ClaimAuthorization claimAuthorization;
+
     private static final String VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_CLAIM_BILL_SECTION_VIEW + "')";
-    private static final String RECORD = "@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_CLAIM_BILL_SECTION_RECORD + "')";
-    private static final String DECIDE = "@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_CLAIM_BILL_SECTION_DECIDE + "')";
 
     private final MedicalClaimBillSectionService service;
 
-    public MedicalClaimBillSectionController(MedicalClaimBillSectionService service) {
+    public MedicalClaimBillSectionController(MedicalClaimBillSectionService service, ClaimAuthorization claimAuthorization) {
+        this.claimAuthorization = claimAuthorization;
         this.service = service;
     }
 
     @GetMapping("/claims")
     @PreAuthorize(VIEW)
     public List<MedicalClaimBillSectionWorkspaceItem> listWorkspace() {
-        return service.listWorkspace();
+        return service.listWorkspace(claimAuthorization.medicalScope(SecurityContextHolder.getContext().getAuthentication(), "MEDICAL_CLAIM_BILL_SECTION_VIEW"));
     }
 
     @GetMapping("/claims/{id}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("@claimAuthorization.medical(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_VIEW')")
     public MedicalClaimBillSectionDetailResponse getDetail(@PathVariable Long id) {
         return service.getDetail(id);
     }
 
     @GetMapping("/claims/{id}/history")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("@claimAuthorization.medical(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_VIEW')")
     public List<MedicalClaimActionResponse> history(@PathVariable Long id) {
         return service.history(id);
     }
 
     @PostMapping("/claims/{id}/physical-receipt")
-    @PreAuthorize(RECORD)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_RECORD')")
     public MedicalClaimBillSectionDetailResponse recordPhysicalReceipt(@PathVariable Long id,
             @RequestBody MedicalClaimPhysicalReceiptRequest req, Authentication auth) {
         return service.recordPhysicalReceipt(id, SecurityUtils.currentEmployeeId(auth), req.decision(), req.remarks());
     }
 
     @PostMapping("/claims/{id}/physical-receipt/revoke")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE')")
     public MedicalClaimBillSectionDetailResponse revokePhysicalReceipt(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return service.revokePhysicalReceipt(id, SecurityUtils.currentEmployeeId(auth), req.reason());
     }
 
     @PostMapping("/claims/{id}/physical-receipt/confirm")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE')")
     public MedicalClaimBillSectionDetailResponse confirmCheckComplete(@PathVariable Long id, Authentication auth) {
         return service.confirmCheckComplete(id, SecurityUtils.currentEmployeeId(auth));
     }
 
     @PostMapping("/claims/{id}/lines/{lineId}/override")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE')")
     public MedicalClaimBillSectionDetailResponse overrideLine(@PathVariable Long id, @PathVariable Long lineId,
             @Valid @RequestBody MedicalClaimLineOverrideRequest req, Authentication auth) {
         return service.overrideLine(id, lineId, SecurityUtils.currentEmployeeId(auth), req.hrAllowedAmount(), req.reason());
     }
 
     @PostMapping("/claims/{id}/return-to-employee")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE')")
     public MedicalClaimBillSectionDetailResponse returnToEmployee(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return service.returnToEmployee(id, SecurityUtils.currentEmployeeId(auth), req.reason());
     }
 
     @PostMapping("/claims/{id}/forward-to-finance")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE')")
     public MedicalClaimBillSectionDetailResponse forwardToFinance(@PathVariable Long id,
             @RequestBody(required = false) MedicalClaimReasonRequest req, Authentication auth) {
         return service.forwardToFinance(id, SecurityUtils.currentEmployeeId(auth), req == null ? null : req.reason());
     }
 
     @PostMapping("/claims/{id}/reject")
-    @PreAuthorize(DECIDE)
+    @PreAuthorize("@claimAuthorization.medicalAction(authentication, #id, 'MEDICAL_CLAIM_BILL_SECTION_DECIDE')")
     public MedicalClaimBillSectionDetailResponse reject(@PathVariable Long id,
             @RequestBody MedicalClaimReasonRequest req, Authentication auth) {
         return service.reject(id, SecurityUtils.currentEmployeeId(auth), req.reason());

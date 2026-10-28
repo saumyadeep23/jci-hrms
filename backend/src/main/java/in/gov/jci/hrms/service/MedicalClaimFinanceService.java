@@ -20,6 +20,8 @@ import in.gov.jci.hrms.repository.MedicalClaimFinanceSanctionRepository;
 import in.gov.jci.hrms.repository.MedicalClaimRepository;
 import in.gov.jci.hrms.repository.MedicalClaimSubmissionRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -61,7 +63,13 @@ public class MedicalClaimFinanceService {
 
     @Transactional(readOnly = true)
     public List<MedicalClaimBillSectionWorkspaceItem> listWorkspace() {
-        return claimRepository.findByStatusOrderByCreatedAtAsc(ReimbursementClaimStatus.VERIFIED_BY_HR).stream()
+        return listWorkspace((root, query, cb) -> cb.conjunction());
+    }
+
+    @Transactional(readOnly = true)
+    public List<MedicalClaimBillSectionWorkspaceItem> listWorkspace(Specification<MedicalClaim> scope) {
+        Specification<MedicalClaim> queue = (root, query, cb) -> cb.equal(root.get("status"), ReimbursementClaimStatus.VERIFIED_BY_HR);
+        return claimRepository.findAll(scope.and(queue), Sort.by("createdAt").ascending()).stream()
                 .map(MedicalClaimBillSectionWorkspaceItem::from).toList();
     }
 

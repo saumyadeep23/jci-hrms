@@ -266,6 +266,23 @@ describe('BAS Log Import page', () => {
     )
   })
 
+  it('selects incomplete rows and sends the selected set to pending classification in one auditable action', async () => {
+    const incompleteRow = { id: 88, batch_id: 7, employee_code: 'EMP-8', full_name: 'Bulk User', attendance_date: '2026-09-18', location: 'HO', device_id: 'BAS-EXCEL', proposed_in_time: null, proposed_out_time: null, validation_status: 'INCOMPLETE', has_manual_correction: false, disposition: null }
+    mockApi({
+      'GET /attendance/bas-log-import/batches/7/review-summary': { incomplete_undecided: 1 },
+      'GET /attendance/bas-log-import/batches/7/review': [incompleteRow], 'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status: 'VALIDATED' })], 'POST /attendance/bas-log-import/batches/7/revalidate': {},
+      'POST /attendance/bas-log-import/staged-rows/bulk-disposition': { selected: 1, updated: 1, skipped: 0, skippedRows: [] },
+    })
+    const user = userEvent.setup(); renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review'); await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument()); await user.selectOptions(batchSelect, '7')
+    await user.click(await screen.findByLabelText('Select all 1 displayed undecided incomplete row(s)'))
+    await user.click(screen.getAllByRole('button', { name: 'Pending classification' })[0])
+    const dialog = screen.getByRole('dialog'); await user.type(within(dialog).getByLabelText(/Reason/), 'Awaiting device-office verification')
+    await user.click(within(dialog).getByRole('button', { name: 'Send to pending classification' }))
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/attendance/bas-log-import/staged-rows/bulk-disposition', { rowIds: [88], disposition: 'PENDING_CLASSIFICATION', reason: 'Awaiting device-office verification' }))
+  })
+
   it('captures both missing punches in one correction action', async () => {
     const blankRow = {
       id: 53, batch_id: 7, employee_code: 'EMP-6', full_name: 'G H', attendance_date: '2026-09-21',

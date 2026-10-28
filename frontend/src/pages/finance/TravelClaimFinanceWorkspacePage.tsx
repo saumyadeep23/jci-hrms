@@ -25,7 +25,6 @@ const PERMISSIONS = {
   HR_REFORWARD: 'TRAVEL_CLAIM_FORWARD_TO_FINANCE',
   DISBURSEMENT_PREPARE: 'DISBURSEMENT_PREPARE',
   DISBURSEMENT_AUTHORIZE: 'DISBURSEMENT_AUTHORIZE',
-  DISBURSEMENT_REVERSE: 'DISBURSEMENT_REVERSE',
 } as const
 
 function financeBillTone(status: TravelClaimFinanceBillStatus): 'neutral' | 'success' | 'warning' | 'danger' | 'brand' {
@@ -209,80 +208,19 @@ function ApproveModal({ item, onClose }: { item: TravelClaimFinanceWorkspaceItem
   )
 }
 
-// ---- Payment: record / reverse dialogs ---------------------------------------
-
-function RecordPaymentModal({ supplementaryBillId, onClose, onSuccess }: { supplementaryBillId: number; onClose: () => void; onSuccess: () => void }) {
-  const { show } = useToast()
-  const [paymentReference, setPaymentReference] = useState('')
-  const [paymentDate, setPaymentDate] = useState('')
-
-  const pay = useMutation({
-    mutationFn: async () =>
-      (await apiClient.patch(`${PAYMENT_BASE}/${supplementaryBillId}/pay`, { paymentReference, paymentDate })).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Payment recorded.' }); onSuccess(); onClose() },
-    onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not record the payment.') }),
-  })
-
-  return (
-    <Modal title="Record Payment" onClose={onClose} maxWidthClassName="max-w-md">
-      <label className="block text-xs font-medium text-slate-600">
-        Payment / reference number *
-        <input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
-      <label className="mt-3 block text-xs font-medium text-slate-600">
-        Payment date *
-        <input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
-      <div className="mt-4 flex justify-end gap-2">
-        <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
-        <PrimaryButton disabled={!paymentReference.trim() || !paymentDate || pay.isPending} onClick={() => pay.mutate()}>
-          {pay.isPending ? 'Saving…' : 'Record payment'}
-        </PrimaryButton>
-      </div>
-    </Modal>
-  )
-}
-
-function ReversePaymentModal({ supplementaryBillId, onClose, onSuccess }: { supplementaryBillId: number; onClose: () => void; onSuccess: () => void }) {
-  const { show } = useToast()
-  const [reason, setReason] = useState('')
-
-  const reverse = useMutation({
-    mutationFn: async () =>
-      (await apiClient.patch(`${PAYMENT_BASE}/${supplementaryBillId}/reverse`, { reason })).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Payment reversed/corrected.' }); onSuccess(); onClose() },
-    onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not reverse this payment.') }),
-  })
-
-  return (
-    <Modal title="Correct / Reverse Payment" onClose={onClose} maxWidthClassName="max-w-md">
-      <p className="text-sm text-slate-600">Original values are preserved; this creates an immutable correction audit event.</p>
-      <label className="mt-3 block text-xs font-medium text-slate-600">
-        Correction reason *
-        <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
-      <div className="mt-4 flex justify-end gap-2">
-        <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
-        <PrimaryButton disabled={!reason.trim() || reverse.isPending} onClick={() => reverse.mutate()}>
-          {reverse.isPending ? 'Saving…' : 'Reverse / correct'}
-        </PrimaryButton>
-      </div>
-    </Modal>
-  )
-}
-
 // ---- Detail drawer (claim + payment) -------------------------------------------
+//
+// authorize/pay/reverse are RETIRED from this page (Payments & Remittance Workspace, V272-V275) -
+// the supplementary bill created on Finance approval is now authorized, paid, and (if needed)
+// corrected entirely inside /remittance-workspace (source type CLAIM_SUPPLEMENTARY_BILL), under its
+// own maker/checker/bank-submission/reconciliation controls. Only verify-payee remains here, as the
+// upstream preparation step. See the approved plan at curious-cooking-ocean.md.
 
-function DetailModal({ claimId, onClose, canPrepare, canAuthorize, canReverse }: {
-  claimId: number; onClose: () => void; canPrepare: boolean; canAuthorize: boolean; canReverse: boolean
+function DetailModal({ claimId, onClose, canPrepare, canAuthorize }: {
+  claimId: number; onClose: () => void; canPrepare: boolean; canAuthorize: boolean
 }) {
   const { show } = useToast()
   const queryClient = useQueryClient()
-  const [recordPaymentOpen, setRecordPaymentOpen] = useState(false)
-  const [reversePaymentOpen, setReversePaymentOpen] = useState(false)
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['travel-claim-finance-detail', claimId],
@@ -298,12 +236,6 @@ function DetailModal({ claimId, onClose, canPrepare, canAuthorize, canReverse }:
     mutationFn: async (billId: number) => (await apiClient.patch(`${PAYMENT_BASE}/${billId}/verify-payee`)).data,
     onSuccess: () => { show({ tone: 'success', message: 'Payee verified.' }); invalidateAll() },
     onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not verify the payee.') }),
-  })
-
-  const authorize = useMutation({
-    mutationFn: async (billId: number) => (await apiClient.patch(`${PAYMENT_BASE}/${billId}/authorize`)).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Payment approved/released.' }); invalidateAll() },
-    onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not approve/release this payment.') }),
   })
 
   const payment = data?.payment ?? null
@@ -357,34 +289,22 @@ function DetailModal({ claimId, onClose, canPrepare, canAuthorize, canReverse }:
                 {payment.paymentReference && (
                   <p className="text-xs text-slate-500">Reference: {payment.paymentReference} on {payment.paymentDate ? formatDate(payment.paymentDate) : '-'}</p>
                 )}
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {canPrepare && !payment.payeeVerified && payment.status === 'PENDING_AUTHORIZATION' && (
                     <SecondaryButton disabled={verifyPayee.isPending} onClick={() => verifyPayee.mutate(payment.supplementaryBillId)}>
                       Verify payee
                     </SecondaryButton>
                   )}
-                  {canAuthorize && payment.payeeVerified && payment.status === 'PENDING_AUTHORIZATION' && (
-                    <PrimaryButton disabled={authorize.isPending} onClick={() => authorize.mutate(payment.supplementaryBillId)}>
-                      Approve / release payment
-                    </PrimaryButton>
-                  )}
-                  {canAuthorize && payment.status === 'AUTHORIZED' && (
-                    <PrimaryButton onClick={() => setRecordPaymentOpen(true)}>Record payment</PrimaryButton>
-                  )}
-                  {canReverse && payment.status !== 'REVERSED' && payment.status !== 'CANCELLED' && (
-                    <SecondaryButton onClick={() => setReversePaymentOpen(true)}>Correct / reverse</SecondaryButton>
+                  {canAuthorize && payment.status !== 'PAID' && payment.status !== 'REVERSED' && payment.status !== 'CANCELLED' && (
+                    <a href="/remittance-workspace?tab=ready" className="text-xs font-medium text-brand-forest underline">
+                      Authorize / pay / correct in Payments &amp; Remittance Workspace
+                    </a>
                   )}
                 </div>
               </div>
             )}
           </div>
         </div>
-      )}
-      {recordPaymentOpen && payment && (
-        <RecordPaymentModal supplementaryBillId={payment.supplementaryBillId} onClose={() => setRecordPaymentOpen(false)} onSuccess={invalidateAll} />
-      )}
-      {reversePaymentOpen && payment && (
-        <ReversePaymentModal supplementaryBillId={payment.supplementaryBillId} onClose={() => setReversePaymentOpen(false)} onSuccess={invalidateAll} />
       )}
     </Modal>
   )
@@ -429,7 +349,6 @@ export function TravelClaimFinanceWorkspacePage() {
   const canHrReforward = permissions.includes(PERMISSIONS.HR_REFORWARD)
   const canPreparePayment = permissions.includes(PERMISSIONS.DISBURSEMENT_PREPARE)
   const canAuthorizePayment = permissions.includes(PERMISSIONS.DISBURSEMENT_AUTHORIZE)
-  const canReversePayment = permissions.includes(PERMISSIONS.DISBURSEMENT_REVERSE)
 
   const { show } = useToast()
   const queryClient = useQueryClient()
@@ -576,7 +495,7 @@ export function TravelClaimFinanceWorkspacePage() {
       {approveTarget && <ApproveModal item={approveTarget} onClose={() => setApproveTarget(null)} />}
       {detailClaimId !== null && (
         <DetailModal claimId={detailClaimId} onClose={() => setDetailClaimId(null)}
-          canPrepare={canPreparePayment} canAuthorize={canAuthorizePayment} canReverse={canReversePayment} />
+          canPrepare={canPreparePayment} canAuthorize={canAuthorizePayment} />
       )}
       {historyClaimId !== null && <HistoryModal claimId={historyClaimId} onClose={() => setHistoryClaimId(null)} />}
     </div>

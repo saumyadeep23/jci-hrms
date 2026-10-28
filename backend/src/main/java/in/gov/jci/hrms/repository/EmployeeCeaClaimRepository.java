@@ -3,17 +3,26 @@ package in.gov.jci.hrms.repository;
 import in.gov.jci.hrms.entity.CeaClaimStatus;
 import in.gov.jci.hrms.entity.CeaClaimType;
 import in.gov.jci.hrms.entity.EmployeeCeaClaim;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
-public interface EmployeeCeaClaimRepository extends JpaRepository<EmployeeCeaClaim, Long> {
+public interface EmployeeCeaClaimRepository extends JpaRepository<EmployeeCeaClaim, Long>, JpaSpecificationExecutor<EmployeeCeaClaim> {
 
     boolean existsByClaimNo(String claimNo);
 
     List<EmployeeCeaClaim> findByEmployeeId(Long employeeId);
+
+    /** Mirrors MedicalClaimRepository.findByIdForUpdate - closes the same concurrent-pickup race for decideCeaClaimChannel(). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from EmployeeCeaClaim c where c.id = :id")
+    Optional<EmployeeCeaClaim> findByIdForUpdate(@Param("id") Long id);
 
     /** PayrollBatchComputationService.processBatch()'s per-employee pickup - matches idx_cea_claims_payroll_pickup exactly. */
     @Query("SELECT c FROM EmployeeCeaClaim c WHERE c.employee.id = :employeeId AND c.claimStatus = 'BILL_PASSED' AND c.payrollProcessed = false")

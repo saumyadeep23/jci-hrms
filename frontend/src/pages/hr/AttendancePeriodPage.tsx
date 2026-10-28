@@ -85,6 +85,19 @@ export function AttendancePeriodPage() {
       refresh()
     },
   })
+  const reEvaluateException = useMutation({
+    mutationFn: async (exception: AttendancePeriodAssessment['exceptions'][number]) =>
+      (await apiClient.post<AttendancePeriodAssessment>(`${base}/exceptions/re-evaluate`, {
+        employeeCode: exception.employeeCode,
+        attendanceDate: exception.date,
+      })).data,
+    onSuccess: (next) => {
+      applyAssessment(next)
+      setResultMessage(next.ready
+        ? 'The selected day was re-evaluated and the period is now ready to finalise.'
+        : `The selected day was re-evaluated. ${next.exceptions.length} item(s) still need their governed resolution.`)
+    },
+  })
   const requestReopen = useMutation({ mutationFn: async () => (await apiClient.post(`${base}/reopen-requests`, { reason })).data, onSuccess: () => { setReason(''); refresh() } })
   const decide = useMutation({
     mutationFn: async (approve: boolean) => (await apiClient.post(`/attendance/periods/reopen-requests/${status.data?.pendingReopenRequestId}/decision`, { approve, remarks: remarks || null })).data,
@@ -96,7 +109,20 @@ export function AttendancePeriodPage() {
   const canRequest = hasPermission('ATTENDANCE_PERIOD_REOPEN_REQUEST')
   const canDecide = hasPermission('ATTENDANCE_PERIOD_REOPEN_APPROVE')
   const isReadyToFinalise = assessment?.ready === true
-  const error = prepare.error ?? progress.error ?? finalise.error ?? requestReopen.error ?? decide.error
+  const error = prepare.error ?? progress.error ?? finalise.error ?? reEvaluateException.error ?? requestReopen.error ?? decide.error
+
+  const exceptionAction = (exception: AttendancePeriodAssessment['exceptions'][number]) => {
+    const query = new URLSearchParams({ employee: exception.employeeCode, date: exception.date }).toString()
+    if (exception.code === 'DAY_NOT_EVALUATED' || exception.code === 'DAY_NOT_CLOSED') {
+      return canPrepare
+        ? <SecondaryButton onClick={() => reEvaluateException.mutate(exception)} disabled={reEvaluateException.isPending}>Re-evaluate day</SecondaryButton>
+        : <span className="text-slate-500">Attendance preparation permission is required.</span>
+    }
+    if (exception.code === 'BAS_PENDING_CLASSIFICATION') return <a className="font-medium text-brand-forest underline" href={`/attendance/bas-log-import?${query}`}>Open BAS classification</a>
+    if (exception.code === 'MISSED_PUNCH' || exception.code === 'REGULARIZATION_PENDING') return <a className="font-medium text-brand-forest underline" href={`/attendance/regularization-approvals?${query}`}>Open regularization</a>
+    if (exception.code === 'LEAVE_PENDING_APPROVAL') return <a className="font-medium text-brand-forest underline" href={`/leave-approvals?${query}`}>Open leave approvals</a>
+    return <span className="text-slate-500">Review the source record and run the check again.</span>
+  }
 
   return (
     <div>
@@ -152,14 +178,15 @@ export function AttendancePeriodPage() {
       {assessment && (
         <Card className="mb-4">
           <h2 className="mb-2 text-sm font-semibold text-slate-800">{assessment.ready ? 'Ready to finalise' : `${assessment.exceptions.length} unresolved item(s)`} <span className="font-normal text-slate-400">· {assessment.employees} employees · {assessment.days} days</span></h2>
-          {assessment.exceptions.length === 0 ? <p className="text-sm text-emerald-700">Every day is resolved.</p> : (
+          {assessment.exceptions.length === 0 ? <p className="text-sm text-emerald-700">Every day is resolved.</p> : (<>
+            <p className="mb-3 text-xs text-slate-600">Resolve each item through its governed workflow. This desk never creates a punch, leave, absence, or regularization decision directly; it can safely re-evaluate a day after the underlying record or calendar is corrected.</p>
             <table className="min-w-full text-left text-xs" data-testid="exceptions">
-              <thead className="text-slate-400"><tr><th className="py-1 font-medium">Employee</th><th className="font-medium">Date</th><th className="font-medium">What is unresolved</th></tr></thead>
+              <thead className="text-slate-400"><tr><th className="py-1 font-medium">Employee</th><th className="font-medium">Date</th><th className="font-medium">What is unresolved</th><th className="font-medium">Resolution</th></tr></thead>
               <tbody className="divide-y divide-slate-100">{assessment.exceptions.map((x, i) => (
-                <tr key={i}><td className="py-1.5">{x.employeeCode}</td><td>{formatDate(x.date)}</td><td>{EXCEPTION_LABEL[x.code] ?? x.code} <span className="text-slate-400">({x.code})</span></td></tr>
+                <tr key={i}><td className="py-1.5">{x.employeeCode}</td><td>{formatDate(x.date)}</td><td>{EXCEPTION_LABEL[x.code] ?? x.code} <span className="text-slate-400">({x.code})</span></td><td className="py-1.5">{exceptionAction(x)}</td></tr>
               ))}</tbody>
             </table>
-          )}
+          </>)}
         </Card>
       )}
 

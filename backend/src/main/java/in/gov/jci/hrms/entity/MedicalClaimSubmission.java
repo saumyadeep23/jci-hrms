@@ -85,6 +85,12 @@ public class MedicalClaimSubmission {
     @Column(name = "employee_grade_scale_code", length = 50)
     private String employeeGradeScaleCode;
 
+    /** MED-12A: derived, non-authoritative - comma-joined distinct generation ids referenced by
+     * this submission's lines at freeze time, for an audit-trail convenience view. The
+     * authoritative provenance is per-line, on MedicalClaimSubmissionLine.sourceGenerationLine. */
+    @Column(name = "source_generation_ids")
+    private String sourceGenerationIds;
+
     protected MedicalClaimSubmission() {
     }
 
@@ -172,5 +178,13 @@ public class MedicalClaimSubmission {
 
     public String getEmployeeGradeScaleCode() {
         return employeeGradeScaleCode;
+    }
+
+    public String getSourceGenerationIds() {
+        return sourceGenerationIds;
+    }
+
+    public void setSourceGenerationIds(String sourceGenerationIds) {
+        this.sourceGenerationIds = sourceGenerationIds;
     }
 }

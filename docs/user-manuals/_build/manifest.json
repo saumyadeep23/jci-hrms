@@ -1,0 +1,26 @@
+[
+  {
+    "role": "USER",
+    "file": "HRMS_USER_User_Manual",
+    "sections": 15,
+    "words": 2204
+  },
+  {
+    "role": "HR_ADMIN",
+    "file": "HRMS_HR_ADMIN_User_Manual",
+    "sections": 19,
+    "words": 3047
+  },
+  {
+    "role": "MD",
+    "file": "HRMS_MD_User_Manual",
+    "sections": 14,
+    "words": 2205
+  },
+  {
+    "role": "DF",
+    "file": "HRMS_DF_User_Manual",
+    "sections": 14,
+    "words": 2185
+  }
+]

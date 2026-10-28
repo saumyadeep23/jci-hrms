@@ -47,9 +47,8 @@ public class MedicalRateMasterController {
     @PreAuthorize("@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_RATE_ELIGIBILITY_VIEW + "')")
     public List<MedicalRateLookupResponse> lookup(
             @RequestParam MedicalRateCategory category,
-            @RequestParam(required = false) Long gradeScaleId,
-            @RequestParam(required = false) String term) {
-        return service.lookup(category, gradeScaleId, term);
+            @RequestParam(required = false) String term, Authentication authentication) {
+        return service.lookupForEmployee(category, SecurityUtils.currentEmployeeId(authentication), term);
     }
 
     @GetMapping

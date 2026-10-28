@@ -148,6 +148,128 @@ const PIMS_WORKSPACE_PERMISSIONS = [...new Set(PIMS_FUNCTIONS.flatMap((functionD
  */
 export const NAV_ENTRIES: NavEntry[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ALL_STAFF, primary: true, essDefault: true },
+  {
+    label: 'System Administration',
+    icon: ShieldCheck,
+    roles: HR_ADMIN,
+    permissions: ['USER_VIEW', 'PERSONAL_FILE_CONFIG_VIEW', 'DEVICE_REVIEW_VIEW'],
+    children: [
+      { to: '/migration', label: 'Legacy Migration Workbench', icon: UploadCloud, roles: HR_ADMIN },
+      { to: '/audit-logs', label: 'Audit Trail Logs', icon: ShieldCheck, roles: SUPER_ADMIN },
+      { to: '/admin/users', label: 'User Onboarding and Biometric Registration', icon: UserCheck, roles: [], permissions: ['USER_VIEW'] },
+      { to: '/admin/personal-file/configuration', label: 'e-Personal File Configuration', icon: FileText, roles: [], permissions: ['PERSONAL_FILE_CONFIG_VIEW'] },
+      { to: '/admin/attendance/devices', label: 'Device Management & Approvals', icon: Wrench, roles: [], permissions: ['DEVICE_REVIEW_VIEW'] },
+    ],
+  },
+  { to: '/admin/masters', label: 'Master Data Console', icon: Building2, roles: HR_MASTER_DATA_ROLES },
+  { label: 'PIMS Workspace', icon: LayoutGrid, roles: HR_DIRECTORY_ROLES, permissions: [...PIMS_WORKSPACE_PERMISSIONS, 'POST_RP_CASE_VIEW', 'POST_RP_CASE_CREATE', 'POST_RP_CASE_RECORD', 'POST_RP_CASE_APPROVE'], to: '/pims', children: [ ...PIMS_FUNCTIONS.map<NavItem>((f) => ({ to: f.route, label: `${PIMS_GROUPS.find((g) => g.id === f.group)?.label}: ${f.shortLabel}`, icon: f.icon, roles: [...f.roles, 'HR_ADMIN_PERS'], permissions: f.permissions, description: f.description, dashboardOnly: f.id === 'ltc-my' })), { to: '/disciplinary', label: 'Disciplinary Case', icon: Gavel, roles: HR_ADMIN }, { to: '/pims/post-management/rp-cases', label: 'R&P Case Management', icon: Scale, roles: [], permissions: ['POST_RP_CASE_VIEW', 'POST_RP_CASE_CREATE', 'POST_RP_CASE_RECORD', 'POST_RP_CASE_APPROVE'] } ] },
+  {
+    label: 'Attendance & Shifts',
+    icon: Camera,
+    // Regularization approval is routed to the designated HoD, who may have only the
+    // baseline USER/EMPLOYEE role. Other attendance administration remains HR-only below.
+    roles: LEAVE_WORKBENCH_ROLES,
+    children: [
+      { to: '/attendance', label: 'Biometric Attendance', icon: Camera, roles: HR_ADMIN },
+      { to: '/attendance/regularization-approvals', label: 'Regularization Approvals', icon: Wrench, roles: LEAVE_WORKBENCH_ROLES },
+      { to: '/attendance/periods', label: 'Payroll Period Finalisation', icon: CalendarClock, roles: HR_ADMIN, permissions: ['ATTENDANCE_PERIOD_VIEW'] },
+      { to: '/attendance/bas-log-import', label: 'BAS Log Import', icon: UploadCloud, roles: BAS_LOG_IMPORT_ROLES, permissions: BAS_LOG_IMPORT_PERMISSIONS },
+      { to: '/attendance/office-concessions', label: 'Office Attendance Concessions', icon: CalendarClock, roles: HR_ADMIN, permissions: ['ATTENDANCE_OFFICE_CONCESSION_MANAGE'] },
+      { to: '/admin/attendance/rosters', label: 'Duty Rosters & Shifts', icon: CalendarClock, roles: HR_ADMIN },
+    ],
+  },
+  {
+    // ONE Leave Management group for every leave screen. The workbench is visible to every employee;
+    // its backend exposes only applications currently assigned to the signed-in employee's route.
+    label: 'Leave Management',
+    icon: CalendarCheck,
+    roles: ALL_STAFF,
+    children: [
+      { to: '/leaves', label: 'Apply & My Leaves', icon: CalendarCheck, roles: ALL_STAFF, primary: true, essDefault: true, dashboardOnly: true, description: 'Apply for leave and follow the status of your requests.' },
+      { to: '/self-service/leave/encashment', label: 'EL Encashment', icon: CircleDollarSign, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Apply to receive payment for eligible earned leave.' },
+      { to: '/self-service/leave/encashment', label: 'EL Encashment Finance Queue', icon: CircleDollarSign, roles: ['FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB'], description: 'Review HR-cleared in-service EL encashment applications.' },
+      { to: '/leave-approvals', label: 'Sanction / Forwarding Workbench', icon: ClipboardCheck, roles: LEAVE_WORKBENCH_ROLES },
+      { to: '/leave/administration', label: 'Leave Administration (Late Attendance / CL Penalties)', icon: ShieldCheck, roles: [], permissions: ['ATTENDANCE_LATE_CONDONATION_VIEW', 'ATTENDANCE_LATE_CONDONATION_APPROVE', 'ATTENDANCE_CL_PENALTY_REVERSE', 'LATE_CONDONATION_VIEW', 'LATE_CONDONATION_PREPARE', 'LATE_CONDONATION_SUBMIT', 'LATE_CONDONATION_HR_REVIEW', 'LATE_CONDONATION_RETURN_TO_MAKER', 'LATE_CONDONATION_FORWARD', 'LATE_CONDONATION_COMPILE', 'LATE_CONDONATION_POST_REVERSAL', 'LATE_CONDONATION_CLOSE_CYCLE', 'LATE_CONDONATION_REPORT'] },
+      { to: '/leave/financial-processing', label: 'Financial Processing & Supplementary Disbursement', icon: Banknote, roles: ['FINANCE_ADMIN'], permissions: ['DISBURSEMENT_PREPARE', 'DISBURSEMENT_AUTHORIZE', 'DISBURSEMENT_REVERSE'] },
+      { to: '/admin/leave/baseline-takeon', label: 'Leave Baseline Take-On', icon: History, roles: ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_MAKER_PERS'] },
+      { to: '/admin/master/leave-types', label: 'Leave Types & Eligibility', icon: ClipboardCheck, roles: HR_ADMIN },
+      { to: '/admin/leave/sanction-authority', label: 'Sanction Authority & Routing', icon: ShieldCheck, roles: [], permissions: ['LEAVE_AUTHORITY_RULE_VIEW'] },
+      { to: '/admin/leave/policy-governance', label: 'Leave Rules & Configuration', icon: ShieldCheck, roles: [], permissions: ['LEAVE_POLICY_VIEW'] },
+    ],
+  },
+  { to: '/admin/reports/alms', label: 'ALMS Reports & Muster', icon: BarChart3, roles: ALMS_REPORT_ROLES },
+  {
+    label: 'Employee Claims & Reimbursements',
+    icon: Banknote,
+    roles: ['USER', ...PAYROLL_MASTER_ROLES, ...FINANCE_ADMIN],
+    permissions: ['TRAVEL_CLAIM_SUBMIT', 'MEDICAL_CLAIM_SUBMIT', ...CLAIMS_BILL_WORKSPACE_PERMISSIONS, ...TADA_WORKSPACE_PERMISSIONS, ...MEDICAL_WORKSPACE_STAFF_PERMISSIONS, ...CEA_WORKSPACE_PERMISSIONS],
+    // Employees expand this group; the Overview child remains staff-only.
+    children: [
+      { to: '/claims-bill-workspace', label: 'Overview', icon: Banknote, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/payroll-workspace', label: 'Payroll Workspace', icon: LayoutDashboard, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/cea', label: 'Children Education Allowance', icon: GraduationCap, roles: ['USER'], permissions: CEA_WORKSPACE_PERMISSIONS },
+      { to: '/claims-bill-workspace/tada-workspace', label: 'TA/DA Workspace', icon: ReceiptText, roles: ['USER'], permissions: ['TRAVEL_CLAIM_SUBMIT', ...TADA_WORKSPACE_PERMISSIONS] },
+      { to: '/medical-claims/workspace', label: 'Medical Bill Workspace', icon: HeartPulse, roles: ['USER'], permissions: ['MEDICAL_CLAIM_SUBMIT', ...MEDICAL_WORKSPACE_STAFF_PERMISSIONS] },
+    ],
+  },
+  {
+    label: 'TDS Workspace',
+    icon: Calculator,
+    roles: ALL_STAFF,
+    to: '/tds-workspace',
+    children: [
+      { to: '/tds-workspace', label: 'Dashboard', icon: Calculator, roles: ALL_STAFF, essDefault: true, description: 'Salary TDS review and approval, declaration compliance, and your own declaration and statement.' },
+      { to: '/self-service/tax-regime-declaration', label: 'Tax Regime Declaration', icon: Calculator, roles: ALL_STAFF, essDefault: true, description: 'Choose your Old or New income-tax regime for the current financial year.' },
+    ],
+  },
+  {
+    label: 'Payments & Remittances',
+    icon: Landmark,
+    roles: [],
+    permissions: ['REMITTANCE_VIEW'],
+    to: '/remittance-workspace',
+    children: [
+      { to: '/remittance-workspace', label: 'Workspace', icon: Landmark, roles: [], permissions: ['REMITTANCE_VIEW'], description: 'Prepare, authorize, bank-submit and reconcile salary and claim/leave/terminal-settlement payments.' },
+    ],
+  },
+  {
+    label: 'CPF Trust',
+    icon: Landmark,
+    roles: CPF_TRUST_ROLES,
+    children: [
+      { to: '/payroll/trust/reports', label: 'CPF Reports & Registers', icon: BarChart3, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/members', label: 'CPF Trust Members', icon: Landmark, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/passbook', label: 'CPF Passbook', icon: Landmark, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/interest-rates', label: 'CPF Rate of Interest Entry', icon: Landmark, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/interest-management', label: 'CPF Interest Management', icon: Landmark, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/withdrawal-rules', label: 'CPF Withdrawal Rule Engine', icon: Landmark, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/incoming-transfers', label: 'Incoming Fund Transfers', icon: Landmark, roles: CPF_TRUST_ROLES },
+      { to: '/payroll/trust/loans', label: 'CPF Loan & Recovery Desk', icon: HandCoins, roles: CPF_TRUST_ROLES },
+      { to: '/admin/cpf/disputes', label: 'CPF Transaction Disputes', icon: Gavel, roles: CPF_TRUST_ROLES },
+    ],
+  },
+  {
+    label: 'JCIECCS Workspace',
+    icon: Landmark,
+    roles: JCIECCS_ROLES,
+    children: [
+      { to: '/jcieccs', label: 'Overview', icon: LayoutDashboard, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/members/directory', label: 'Member Directory', icon: Users, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/members/thrift-ledger', label: 'Thrift Fund Ledger', icon: PiggyBank, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/members/staging', label: 'Migration / Staging', icon: UploadCloud, roles: JCIECCS_MIGRATION_ROLES },
+      { to: '/jcieccs/admin/loan-masters', label: 'Loan Products & Interest Rates', icon: Wrench, roles: ['JCIECCS_ADMIN'] },
+      { to: '/jcieccs/loans/active', label: 'Active Loans', icon: ListChecks, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/loans/apply', label: 'New Loan Application & Disbursal', icon: FileSignature, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/loans/restructure', label: 'Restructure & Top-up', icon: TrendingUp, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/loans/requests', label: 'Loan Requests (Employee Submitted)', icon: ListChecks, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/loans/cash-repayment', label: 'Cash Repayments', icon: Banknote, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/payroll-recovery/demands', label: 'Monthly Demand Schedules', icon: ClipboardCheck, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/payroll-recovery/reconciliation', label: 'Deduction Reconciliation', icon: BarChart3, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/payroll-recovery/audit-trail', label: 'Priority Cascade Audit Trail', icon: History, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/payroll-recovery/integrity-check', label: 'Integrity Checker', icon: ShieldAlert, roles: JCIECCS_ROLES },
+      { to: '/jcieccs/settlement/no-dues', label: 'Separation Clearance', icon: Scale, roles: JCIECCS_SETTLEMENT_ROLES },
+    ],
+  },
   { to: '/attendance', label: 'Attendance & Facial Punch', icon: Camera, roles: ALL_STAFF, primary: true, essDefault: true, dashboardOnly: true, description: 'Record your attendance or check your daily punch details.' },
   { to: '/ess/salary-slips', label: 'Salary Slips', icon: ScrollText, roles: ALL_STAFF, primary: true, essDefault: true, dashboardOnly: true, description: 'View your latest salary summary, download its PDF, or find archived slips.' },
   { to: '/service-book', label: 'e-Service Book & Career Timeline', icon: History, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Review your official service and career records.', requiresEmploymentCategory: 'REGULAR' },
@@ -173,154 +295,6 @@ export const NAV_ENTRIES: NavEntry[] = [
   { to: '/ess/personal-file', label: 'My e-Personal File', icon: FileText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'View the documents kept in your personnel file.' },
   { to: '/pf-statement', label: 'CPF Passbook', icon: Coins, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Check your CPF contributions and balance.' },
   { to: '/form16', label: 'Form-16', icon: ReceiptText, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Download your annual tax certificate.' },
-
-  // Independent of the (admin-facing) Payroll Workspace below. Dashboard, Salary TDS Review (maker/
-  // checker), Employee Declarations (HR/Finance compliance), and the two self-service tabs now all
-  // live inside the one workspace page at /tds-workspace - the group header links there directly,
-  // same pattern as "PIMS Workspace" below. The flat Tax Regime Declaration link stays for bookmarks.
-  {
-    label: 'TDS Workspace',
-    icon: Calculator,
-    roles: ALL_STAFF,
-    to: '/tds-workspace',
-    children: [
-      { to: '/tds-workspace', label: 'Dashboard', icon: Calculator, roles: ALL_STAFF, essDefault: true, description: 'Salary TDS review and approval, declaration compliance, and your own declaration and statement.' },
-      { to: '/self-service/tax-regime-declaration', label: 'Tax Regime Declaration', icon: Calculator, roles: ALL_STAFF, essDefault: true, description: 'Choose your Old or New income-tax regime for the current financial year.' },
-    ],
-  },
-
-  { label: 'PIMS Workspace', icon: LayoutGrid, roles: HR_DIRECTORY_ROLES, permissions: PIMS_WORKSPACE_PERMISSIONS, to: '/pims', children: PIMS_FUNCTIONS.map((f) => ({ to: f.route, label: `${PIMS_GROUPS.find((g) => g.id === f.group)?.label}: ${f.shortLabel}`, icon: f.icon, roles: [...f.roles, 'HR_ADMIN_PERS'], permissions: f.permissions, description: f.description, dashboardOnly: f.id === 'ltc-my' })) },
-  { to: '/pims/post-management/rp-cases', label: 'R&P Case Management', icon: Scale, roles: [], permissions: ['POST_RP_CASE_VIEW', 'POST_RP_CASE_CREATE', 'POST_RP_CASE_RECORD', 'POST_RP_CASE_APPROVE'] },
-  {
-    label: 'Attendance & Shifts',
-    icon: Camera,
-    // Regularization approval is routed to the designated HoD, who may have only the
-    // baseline USER/EMPLOYEE role. Other attendance administration remains HR-only below.
-    roles: LEAVE_WORKBENCH_ROLES,
-    children: [
-      { to: '/attendance', label: 'Biometric Attendance', icon: Camera, roles: HR_ADMIN },
-      { to: '/attendance/regularization-approvals', label: 'Regularization Approvals', icon: Wrench, roles: LEAVE_WORKBENCH_ROLES },
-      { to: '/attendance/periods', label: 'Payroll Period Finalisation', icon: CalendarClock, roles: HR_ADMIN, permissions: ['ATTENDANCE_PERIOD_VIEW'] },
-      { to: '/attendance/bas-log-import', label: 'BAS Log Import', icon: UploadCloud, roles: BAS_LOG_IMPORT_ROLES, permissions: BAS_LOG_IMPORT_PERMISSIONS },
-      { to: '/admin/attendance/rosters', label: 'Duty Rosters & Shifts', icon: CalendarClock, roles: HR_ADMIN },
-    ],
-  },
-  {
-    // ONE Leave Management group for every leave screen. The workbench is visible to every employee;
-    // its backend exposes only applications currently assigned to the signed-in employee's route.
-    label: 'Leave Management',
-    icon: CalendarCheck,
-    roles: ALL_STAFF,
-    children: [
-      { to: '/leaves', label: 'Apply & My Leaves', icon: CalendarCheck, roles: ALL_STAFF, primary: true, essDefault: true, dashboardOnly: true, description: 'Apply for leave and follow the status of your requests.' },
-      { to: '/self-service/leave/encashment', label: 'EL Encashment', icon: CircleDollarSign, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Apply to receive payment for eligible earned leave.' },
-      { to: '/self-service/leave/encashment', label: 'EL Encashment Finance Queue', icon: CircleDollarSign, roles: ['FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB'], description: 'Review HR-cleared in-service EL encashment applications.' },
-      { to: '/leave-approvals', label: 'Sanction / Forwarding Workbench', icon: ClipboardCheck, roles: LEAVE_WORKBENCH_ROLES },
-      { to: '/leave/administration', label: 'Leave Administration (Late Attendance / CL Penalties)', icon: ShieldCheck, roles: [], permissions: ['ATTENDANCE_LATE_CONDONATION_VIEW', 'ATTENDANCE_LATE_CONDONATION_APPROVE', 'ATTENDANCE_CL_PENALTY_REVERSE', 'LATE_CONDONATION_VIEW', 'LATE_CONDONATION_PREPARE', 'LATE_CONDONATION_SUBMIT', 'LATE_CONDONATION_HR_REVIEW', 'LATE_CONDONATION_RETURN_TO_MAKER', 'LATE_CONDONATION_FORWARD', 'LATE_CONDONATION_COMPILE', 'LATE_CONDONATION_POST_REVERSAL', 'LATE_CONDONATION_CLOSE_CYCLE', 'LATE_CONDONATION_REPORT'] },
-      { to: '/leave/financial-processing', label: 'Financial Processing & Supplementary Disbursement', icon: Banknote, roles: ['FINANCE_ADMIN'], permissions: ['DISBURSEMENT_PREPARE', 'DISBURSEMENT_AUTHORIZE', 'DISBURSEMENT_REVERSE'] },
-      { to: '/admin/leave/baseline-takeon', label: 'Leave Baseline Take-On', icon: History, roles: ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_MAKER_PERS'] },
-      { to: '/admin/master/leave-types', label: 'Leave Types & Eligibility', icon: ClipboardCheck, roles: HR_ADMIN },
-      { to: '/admin/leave/sanction-authority', label: 'Sanction Authority & Routing', icon: ShieldCheck, roles: [], permissions: ['LEAVE_AUTHORITY_RULE_VIEW'] },
-      { to: '/admin/leave/policy-governance', label: 'Leave Rules & Configuration', icon: ShieldCheck, roles: [], permissions: ['LEAVE_POLICY_VIEW'] },
-    ],
-  },
-  { to: '/admin/reports/alms', label: 'ALMS Reports & Muster', icon: BarChart3, roles: ALMS_REPORT_ROLES },
-  // Widened from SUPER_ADMIN-only: every master this console edits (departments, pay
-  // scales, leave types, holidays, functional roles, ...) already accepts HR_ADMIN at
-  // the API level (each controller's own @PreAuthorize) - the old SUPER_ADMIN-only
-  // route guard was stricter than the backend and would have made the Leave Types/
-  // Holiday/Functional Roles tiles below unreachable for HR_ADMIN once their old
-  // standalone links were removed.
-  { to: '/admin/masters', label: 'Master Data Console', icon: Building2, roles: HR_MASTER_DATA_ROLES },
-
-  { to: '/migration', label: 'Legacy Migration Workbench', icon: UploadCloud, roles: HR_ADMIN },
-  { to: '/disciplinary', label: 'Disciplinary Cases', icon: Gavel, roles: HR_ADMIN },
-
-  // Payroll and TA/DA each have one focused workspace entry point. Legacy routes remain available
-  // to bookmarked links, but are not duplicated in the sidebar.
-  {
-    label: 'Employee Claims & Bill Workspace',
-    icon: Banknote,
-    roles: [...PAYROLL_MASTER_ROLES, ...FINANCE_ADMIN],
-    permissions: [...CLAIMS_BILL_WORKSPACE_PERMISSIONS, ...TADA_WORKSPACE_PERMISSIONS, ...MEDICAL_WORKSPACE_STAFF_PERMISSIONS, ...CEA_WORKSPACE_PERMISSIONS],
-    to: '/claims-bill-workspace',
-    children: [
-      { to: '/claims-bill-workspace', label: 'Overview', icon: Banknote, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
-      { to: '/claims-bill-workspace/payroll-workspace', label: 'Payroll Workspace', icon: LayoutDashboard, roles: [], permissions: CLAIMS_BILL_WORKSPACE_PERMISSIONS },
-      { to: '/claims-bill-workspace/cea', label: 'Children Education Allowance', icon: GraduationCap, roles: [], permissions: CEA_WORKSPACE_PERMISSIONS },
-      { to: '/claims-bill-workspace/tada-workspace', label: 'TA/DA Workspace', icon: ReceiptText, roles: [], permissions: TADA_WORKSPACE_PERMISSIONS },
-      { to: '/medical-claims/workspace', label: 'Medical Bill Workspace', icon: HeartPulse, roles: [], permissions: MEDICAL_WORKSPACE_STAFF_PERMISSIONS },
-    ],
-  },
-  {
-    label: 'CPF Trust',
-    icon: Landmark,
-    roles: CPF_TRUST_ROLES,
-    children: [
-      { to: '/payroll/trust/members', label: 'CPF Trust Members', icon: Landmark, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/passbook', label: 'CPF Passbook', icon: Landmark, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/interest-rates', label: 'CPF Rate of Interest Entry', icon: Landmark, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/interest-management', label: 'CPF Interest Management', icon: Landmark, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/withdrawal-rules', label: 'CPF Withdrawal Rule Engine', icon: Landmark, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/incoming-transfers', label: 'Incoming Fund Transfers', icon: Landmark, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/loans', label: 'CPF Loan & Recovery Desk', icon: HandCoins, roles: CPF_TRUST_ROLES },
-      { to: '/admin/cpf/disputes', label: 'CPF Transaction Disputes', icon: Gavel, roles: CPF_TRUST_ROLES },
-    ],
-  },
-  {
-    label: 'CPF Reports & Registers',
-    icon: BarChart3,
-    roles: CPF_TRUST_ROLES,
-    // Four children deep-link into CpfReportsRegistersPage's own tabs via ?tab= (one page, not four
-    // routes - see that page's own header comment); the other two point at pages that already cover that
-    // register (CpfInterestManagementPage, CpfPassbookView) rather than duplicating them here.
-    children: [
-      { to: '/payroll/trust/reports?tab=loan-register', label: 'Loan Register', icon: FileText, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/reports?tab=recovery-register', label: 'Monthly Recovery Register', icon: FileText, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/reports?tab=overdue-register', label: 'Overdue / Arrears Register', icon: FileText, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/reports?tab=settlement-register', label: 'Settlement Register', icon: FileText, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/interest-management', label: 'Interest Posting Register', icon: FileText, roles: CPF_TRUST_ROLES },
-      { to: '/payroll/trust/passbook', label: 'CPF Member Statement / Passbook Export', icon: FileText, roles: CPF_TRUST_ROLES },
-    ],
-  },
-
-  // One enterprise workspace keeps the entire co-operative function together. NavGroup is intentionally
-  // two-level, so its flat, task-oriented child list is clearer and faster than several sibling menus.
-  {
-    label: 'JCIECCS Workspace',
-    icon: Landmark,
-    roles: JCIECCS_ROLES,
-    children: [
-      { to: '/jcieccs', label: 'Overview', icon: LayoutDashboard, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/members/directory', label: 'Member Directory', icon: Users, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/members/thrift-ledger', label: 'Thrift Fund Ledger', icon: PiggyBank, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/members/staging', label: 'Migration / Staging', icon: UploadCloud, roles: JCIECCS_MIGRATION_ROLES },
-      { to: '/jcieccs/admin/loan-masters', label: 'Loan Products & Interest Rates', icon: Wrench, roles: ['JCIECCS_ADMIN'] },
-      { to: '/jcieccs/loans/active', label: 'Active Loans', icon: ListChecks, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/loans/apply', label: 'New Loan Application & Disbursal', icon: FileSignature, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/loans/restructure', label: 'Restructure & Top-up', icon: TrendingUp, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/loans/requests', label: 'Loan Requests (Employee Submitted)', icon: ListChecks, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/loans/cash-repayment', label: 'Cash Repayments', icon: Banknote, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/payroll-recovery/demands', label: 'Monthly Demand Schedules', icon: ClipboardCheck, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/payroll-recovery/reconciliation', label: 'Deduction Reconciliation', icon: BarChart3, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/payroll-recovery/audit-trail', label: 'Priority Cascade Audit Trail', icon: History, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/payroll-recovery/integrity-check', label: 'Integrity Checker', icon: ShieldAlert, roles: JCIECCS_ROLES },
-      { to: '/jcieccs/settlement/no-dues', label: 'Separation Clearance', icon: Scale, roles: JCIECCS_SETTLEMENT_ROLES },
-    ],
-  },
-
-  { to: '/audit-logs', label: 'Audit Trail Logs', icon: ShieldCheck, roles: SUPER_ADMIN },
-  {
-    label: 'System Administration',
-    icon: ShieldCheck,
-    roles: [],
-    permissions: ['USER_VIEW', 'PERSONAL_FILE_CONFIG_VIEW', 'DEVICE_REVIEW_VIEW'],
-    children: [
-      { to: '/admin/users', label: 'User Onboarding and Biometric Registration', icon: UserCheck, roles: [], permissions: ['USER_VIEW'] },
-      { to: '/admin/personal-file/configuration', label: 'e-Personal File Configuration', icon: FileText, roles: [], permissions: ['PERSONAL_FILE_CONFIG_VIEW'] },
-      { to: '/admin/attendance/devices', label: 'Device Management & Approvals', icon: Wrench, roles: [], permissions: ['DEVICE_REVIEW_VIEW'] },
-    ],
-  },
 ]
 
 function flattenLeaves(entries: NavEntry[]): NavItem[] {

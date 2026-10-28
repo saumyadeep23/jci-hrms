@@ -35,41 +35,41 @@ public class MedicalClaimBillLineController {
     }
 
     @GetMapping
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public List<MedicalClaimBillLineResponse> list(@PathVariable String employeeCode, @PathVariable Long id) {
         return service.list(id, employeeCode);
     }
 
     @PostMapping
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public ResponseEntity<MedicalClaimBillLineResponse> add(@PathVariable String employeeCode, @PathVariable Long id,
                                                               @Valid @RequestBody MedicalClaimBillLineRequest request) {
         return ResponseEntity.ok(service.add(id, employeeCode, request));
     }
 
     @PutMapping("/{lineId}")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public MedicalClaimBillLineResponse update(@PathVariable String employeeCode, @PathVariable Long id, @PathVariable Long lineId,
                                                  @Valid @RequestBody MedicalClaimBillLineRequest request) {
         return service.update(id, lineId, employeeCode, request);
     }
 
     @DeleteMapping("/{lineId}")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public ResponseEntity<Void> remove(@PathVariable String employeeCode, @PathVariable Long id, @PathVariable Long lineId) {
         service.remove(id, lineId, employeeCode);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{lineId}/documents")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public MedicalClaimBillLineResponse linkDocument(@PathVariable String employeeCode, @PathVariable Long id, @PathVariable Long lineId,
                                                         @Valid @RequestBody MedicalClaimBillLineDocumentLinkRequest request) {
         return service.linkDocument(id, lineId, employeeCode, request);
     }
 
     @DeleteMapping("/{lineId}/documents/{linkId}")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public MedicalClaimBillLineResponse unlinkDocument(@PathVariable String employeeCode, @PathVariable Long id,
                                                           @PathVariable Long lineId, @PathVariable Long linkId) {
         return service.unlinkDocument(id, lineId, linkId, employeeCode);

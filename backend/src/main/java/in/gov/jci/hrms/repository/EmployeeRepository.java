@@ -20,6 +20,12 @@ import java.util.Optional;
 
 public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSpecificationExecutor<Employee> {
 
+    /** Birthday wall: only current employees whose month/day falls in the rolling window. */
+    @EntityGraph(attributePaths = {"designation", "regionalOffice", "departmentalPurchaseCentre"})
+    @Query("select e from Employee e where e.status in :statuses and (month(e.dateOfBirth) * 100 + day(e.dateOfBirth)) in :monthDays")
+    List<Employee> findBirthdayWallEmployees(@Param("statuses") Collection<EmployeeStatus> statuses,
+                                           @Param("monthDays") Collection<Integer> monthDays);
+
     /** Per-employee workflow mutex used to serialize cross-type absence conflict checks. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e from Employee e where e.id = :id")

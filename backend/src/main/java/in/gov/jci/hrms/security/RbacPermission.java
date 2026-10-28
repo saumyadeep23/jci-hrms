@@ -13,12 +13,24 @@ public final class RbacPermission {
     /** Account-security administration (V248): unlock a LOCKED account, or force-revoke a user's active session. */
     public static final String USER_UNLOCK = "USER_UNLOCK";
     public static final String EMPLOYEE_LOG_VIEW = "EMPLOYEE_LOG_VIEW";
+
+    // Office-access scope enforcement (V270): replaces the flat hasHrDirectoryRole/
+    // EMPLOYEE_RECORD_EDIT_ROLES role-membership checks with office-scope-aware permission grants.
+    public static final String EMPLOYEE_DIRECTORY_VIEW   = "EMPLOYEE_DIRECTORY_VIEW";
+    public static final String EMPLOYEE_RECORD_EDIT      = "EMPLOYEE_RECORD_EDIT";
+    public static final String EMPLOYEE_PII_UNMASK_VIEW  = "EMPLOYEE_PII_UNMASK_VIEW";
+    // Already seeded (V94) for HR_MAKER_BILL/HR_ADMIN_BILL; V270 adds HR_ADMIN/FIN_ADMIN_DISB to
+    // match PayrollRegionalSummaryReportController's current flat admission set. Promoted from a
+    // bare string literal in that controller's @PreAuthorize SpEL into a real constant here.
+    public static final String PAYROLL_VIEW = "PAYROLL_VIEW";
     public static final String LEAVE_AUTHORITY_RULE_VIEW = "LEAVE_AUTHORITY_RULE_VIEW";
     public static final String SERVICE_BOOK_VIEW = "SERVICE_BOOK_VIEW";
     public static final String ATTENDANCE_LATE_CONDONATION_REQUEST = "ATTENDANCE_LATE_CONDONATION_REQUEST";
     public static final String ATTENDANCE_LATE_CONDONATION_VIEW = "ATTENDANCE_LATE_CONDONATION_VIEW";
     public static final String ATTENDANCE_LATE_CONDONATION_APPROVE = "ATTENDANCE_LATE_CONDONATION_APPROVE";
     public static final String ATTENDANCE_CL_PENALTY_REVERSE = "ATTENDANCE_CL_PENALTY_REVERSE";
+    /** Office-specific attendance concession: HR_ADMIN at ALL_JCI scope only (V271). */
+    public static final String ATTENDANCE_OFFICE_CONCESSION_MANAGE = "ATTENDANCE_OFFICE_CONCESSION_MANAGE";
     public static final String CPF_SANCTION = "CPF_SANCTION";
     public static final String CPF_DISBURSE = "CPF_DISBURSE";
     public static final String PERSONAL_FILE_CONFIG_VIEW = "PERSONAL_FILE_CONFIG_VIEW";
@@ -161,6 +173,20 @@ public final class RbacPermission {
     public static final String CEA_FINANCE_VIEW      = "CEA_FINANCE_VIEW";
     public static final String CEA_FINANCE_SANCTION  = "CEA_FINANCE_SANCTION";
     public static final String CEA_REGISTER_VIEW     = "CEA_REGISTER_VIEW";
+
+    // Payments & Remittance Workspace (V272) - reuses the existing FIN_MAKER_DISB/FIN_ADMIN_DISB/
+    // FIN_ADMIN disbursement role codes (same architecture as TA5/MED-6/CEA/TDS Workspace), no new
+    // roles minted. FIN_MAKER_DISB: VIEW+PREPARE only (maker). FIN_ADMIN_DISB: the full checker set,
+    // including BANK_FILE_EXPORT. FIN_ADMIN: the same checker set EXCEPT PREPARE (not a maker) and
+    // EXCEPT BANK_FILE_EXPORT (oversight role, not an operational disbursement one).
+    public static final String REMITTANCE_VIEW                 = "REMITTANCE_VIEW";
+    public static final String REMITTANCE_PREPARE               = "REMITTANCE_PREPARE";
+    public static final String REMITTANCE_AUTHORIZE             = "REMITTANCE_AUTHORIZE";
+    public static final String REMITTANCE_BANK_SUBMIT           = "REMITTANCE_BANK_SUBMIT";
+    public static final String REMITTANCE_RECONCILE             = "REMITTANCE_RECONCILE";
+    public static final String REMITTANCE_REVERSE               = "REMITTANCE_REVERSE";
+    public static final String REMITTANCE_BANK_DETAIL_UNMASK    = "REMITTANCE_BANK_DETAIL_UNMASK";
+    public static final String REMITTANCE_BANK_FILE_EXPORT      = "REMITTANCE_BANK_FILE_EXPORT";
 
     private RbacPermission() {
     }

@@ -10,6 +10,8 @@ import in.gov.jci.hrms.entity.ReimbursementClaimStatus;
 import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.EmployeeNotFoundException;
 import in.gov.jci.hrms.security.SecurityConfig;
+import in.gov.jci.hrms.security.ClaimAuthorization;
+import org.junit.jupiter.api.BeforeEach;
 import in.gov.jci.hrms.service.MedicalClaimService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +58,16 @@ class MedicalClaimControllerTest {
     @MockBean
     private MedicalClaimService medicalClaimService;
 
+    @MockBean(name = "claimAuthorization")
+    private ClaimAuthorization claimAuthorization;
+
+    @BeforeEach void authorizeBindingTests() {
+        when(claimAuthorization.self(any(), any(), any())).thenReturn(true);
+        when(claimAuthorization.legacyOwned(any(), any())).thenReturn(true);
+        when(claimAuthorization.legacyAction(any(), any(), any())).thenReturn(true);
+        when(claimAuthorization.legacyReject(any(), any())).thenReturn(true);
+    }
+
     private MedicalClaimRequest validRequest() {
         return new MedicalClaimRequest("MC-2026-001", 1L, null, false, List.of(
                 new MedicalClaimItemRequest(ExpenseType.CONSULTATION, new BigDecimal("500.00"), "BILL-1", LocalDate.of(2026, 1, 5), null)
@@ -66,7 +78,8 @@ class MedicalClaimControllerTest {
         Instant now = Instant.now();
         return new MedicalClaimResponse(1L, "MC-2026-001", 1L, "EMP-001", null, null,
                 new BigDecimal("500.00"), null, status, null, null, null,
-                null, null, null, null, false, 0, now, now, List.of(), List.of());
+                null, null, null, null, false, 0, in.gov.jci.hrms.entity.MedicalDraftPreparationStatus.DOCUMENT_INTAKE,
+                now, now, List.of(), List.of());
     }
 
     @Test
@@ -142,7 +155,7 @@ class MedicalClaimControllerTest {
     @Test
     @WithMockUser(roles = "FINANCE_ADMIN")
     void approveByFinance_returns200WithApprovedStatus() throws Exception {
-        when(medicalClaimService.approveByFinance(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.eq("finance.officer")))
+        when(medicalClaimService.approveByFinance(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.eq("user")))
                 .thenReturn(responseWithStatus(ReimbursementClaimStatus.APPROVED_BY_FINANCE));
 
         mockMvc.perform(post("/api/reimbursements/medical/1/approve").param("approvedBy", "finance.officer"))
@@ -171,6 +184,7 @@ class MedicalClaimControllerTest {
     @Test
     @WithMockUser(roles = "EMPLOYEE")
     void approveByFinance_withWrongRole_returns403() throws Exception {
+        when(claimAuthorization.legacyAction(any(), any(), any())).thenReturn(false);
         mockMvc.perform(post("/api/reimbursements/medical/1/approve").param("approvedBy", "finance.officer"))
                 .andExpect(status().isForbidden());
     }

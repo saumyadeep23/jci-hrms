@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import in.gov.jci.hrms.security.ClaimAuthorization;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
  * MED-10: role-specific dashboards, separate from the operational screens (MED-3/5/6/7). The
@@ -26,17 +28,20 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/medical-claims/dashboard")
 public class MedicalClaimDashboardController {
 
+    private final ClaimAuthorization claimAuthorization;
+
     private final MedicalClaimDashboardService dashboardService;
     private final MedicalClaimAuthorityGateService authorityGateService;
 
     public MedicalClaimDashboardController(MedicalClaimDashboardService dashboardService,
-                                            MedicalClaimAuthorityGateService authorityGateService) {
+                                            MedicalClaimAuthorityGateService authorityGateService, ClaimAuthorization claimAuthorization) {
+        this.claimAuthorization = claimAuthorization;
         this.dashboardService = dashboardService;
         this.authorityGateService = authorityGateService;
     }
 
     @GetMapping("/employee/{employeeCode}")
-    @PreAuthorize("@rbac.hasPermissionInScopeByEmployeeCode(authentication, '" + RbacPermission.MEDICAL_CLAIM_SUBMIT + "', #employeeCode)")
+    @PreAuthorize("@claimAuthorization.portal(authentication, #employeeCode)")
     public MedicalClaimEmployeeDashboardResponse employee(@PathVariable String employeeCode) {
         return dashboardService.employeeDashboard(employeeCode);
     }
@@ -44,24 +49,24 @@ public class MedicalClaimDashboardController {
     @GetMapping("/bill-section")
     @PreAuthorize("@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_CLAIM_BILL_SECTION_VIEW + "')")
     public MedicalClaimBillSectionDashboardResponse billSection() {
-        return dashboardService.billSectionDashboard();
+        return dashboardService.billSectionDashboard(claimAuthorization.medicalScope(SecurityContextHolder.getContext().getAuthentication(), "MEDICAL_CLAIM_BILL_SECTION_VIEW"));
     }
 
     @GetMapping("/finance")
     @PreAuthorize("@rbac.hasPermission(authentication, '" + RbacPermission.MEDICAL_CLAIM_FINANCE_VIEW + "')")
     public MedicalClaimFinanceDashboardResponse finance() {
-        return dashboardService.financeDashboard();
+        return dashboardService.financeDashboard(claimAuthorization.medicalScope(SecurityContextHolder.getContext().getAuthentication(), "MEDICAL_CLAIM_FINANCE_VIEW"));
     }
 
     @GetMapping("/director-finance")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@claimAuthorization.directorFinanceAllJci(authentication)")
     public MedicalClaimDirectorFinanceDashboardResponse directorFinance(Authentication auth) {
         authorityGateService.requireCurrentDirectorFinance(SecurityUtils.currentEmployeeId(auth));
         return dashboardService.directorFinanceDashboard();
     }
 
     @GetMapping("/managing-director")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@claimAuthorization.managingDirectorAllJci(authentication)")
     public MedicalClaimManagingDirectorDashboardResponse managingDirector(Authentication auth) {
         authorityGateService.requireCurrentManagingDirector(SecurityUtils.currentEmployeeId(auth));
         return dashboardService.managingDirectorDashboard();

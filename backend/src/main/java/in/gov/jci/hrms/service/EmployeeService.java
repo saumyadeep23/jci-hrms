@@ -35,10 +35,14 @@ import in.gov.jci.hrms.repository.PostIncumbencyRepository;
 import in.gov.jci.hrms.repository.PostMasterRepository;
 import in.gov.jci.hrms.repository.RegionalOfficeRepository;
 import in.gov.jci.hrms.repository.ReligionMasterRepository;
+import in.gov.jci.hrms.security.RbacPermission;
+import in.gov.jci.hrms.security.RbacSecurity;
+import in.gov.jci.hrms.security.ScopedAccess;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -95,6 +99,8 @@ public class EmployeeService {
         this.languageMasterRepository = languageMasterRepository;
     }
 
+    private final RbacSecurity rbac;
+
     public EmployeeService(EmployeeRepository employeeRepository,
                             DepartmentRepository departmentRepository,
                             DesignationRepository designationRepository,
@@ -106,7 +112,8 @@ public class EmployeeService {
                             CpfAcNoGeneratorService cpfAcNoGeneratorService,
                             PostMasterRepository postMasterRepository,
                             PostIncumbencyRepository postIncumbencyRepository,
-                            PostIncumbencyService postIncumbencyService) {
+                            PostIncumbencyService postIncumbencyService,
+                            RbacSecurity rbac) {
         this.employeeRepository = employeeRepository;
         this.departmentRepository = departmentRepository;
         this.designationRepository = designationRepository;
@@ -119,6 +126,7 @@ public class EmployeeService {
         this.postMasterRepository = postMasterRepository;
         this.postIncumbencyRepository = postIncumbencyRepository;
         this.postIncumbencyService = postIncumbencyService;
+        this.rbac = rbac;
     }
 
     @Transactional
@@ -171,8 +179,22 @@ public class EmployeeService {
      * View-Profile action gate.
      */
     public Page<EmployeeResponse> list(String search, Long roId, Long designationId, Long departmentId,
-                                        EmploymentCategory employmentType, String status, Pageable pageable) {
-        Specification<Employee> spec = EmployeeSpecification.filterEmployees(search, roId, designationId, departmentId, employmentType, status);
+                                        EmploymentCategory employmentType, String status, Pageable pageable,
+                                        Authentication authentication) {
+        // Office-access scope enforcement (VAPT VRA-H1): filtered at the query level, before
+        // pagination - an explicit roId outside the resolved scope naturally yields an empty page
+        // (not a 403), consistent with "don't reveal existence" for a list endpoint.
+        // The controller's @PreAuthorize also admits a caller via an org-wide (ALL_JCI) CPF_VIEW
+        // grant alone (CPF Trust users needing the picker to open another member's passbook/loan/
+        // transfer record) - preserved here exactly, since that path never carried an
+        // EMPLOYEE_DIRECTORY_VIEW grant at all and would otherwise see zero rows despite being
+        // legitimately admitted.
+        ScopedAccess access = rbac.resolveScopedAccess(authentication, RbacPermission.EMPLOYEE_DIRECTORY_VIEW);
+        if (!(access instanceof ScopedAccess.AllJci) && rbac.hasPermissionAllJci(authentication, "CPF_VIEW")) {
+            access = ScopedAccess.allJci();
+        }
+        Specification<Employee> spec = EmployeeSpecification.filterEmployees(search, roId, designationId, departmentId, employmentType, status)
+                .and(EmployeeSpecification.officeScope(access));
         Page<Employee> employees = employeeRepository.findAll(spec, pageable);
         List<Long> employeeIds = employees.getContent().stream().map(Employee::getId).toList();
         Map<Long, EmploymentCategory> categoryByEmployeeId = employmentCategoryRepository.findByEmployeeIdIn(employeeIds).stream()

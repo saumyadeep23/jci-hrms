@@ -114,6 +114,8 @@ public class AttendanceAggregationService {
     private final AttendanceCorrectionService correctionService;
     private final AttendanceDayLock dayLock;
     private final Clock clock;
+    /** Optional only for direct unit construction; Spring always injects the approved office-day policy overlay. */
+    @Autowired(required = false) private OfficeAttendanceConcessionService officeAttendanceConcessionService;
 
     @Autowired
     public AttendanceAggregationService(DailyAttendanceRepository dailyAttendanceRepository,
@@ -198,6 +200,27 @@ public class AttendanceAggregationService {
             evaluateAndPersist(employee, date, today, "MONTH_EVALUATION").ifPresent(results::add);
         }
         return results;
+    }
+
+    /**
+     * Reads already-persisted authoritative decisions without starting a new
+     * evaluation. This keeps attendance history available if a refresh is
+     * temporarily blocked by a separate data-integrity issue.
+     */
+    @Transactional(readOnly = true)
+    public List<DailyAttendanceDetailResponse> persistedMonth(Long employeeId, int year, int month) {
+        YearMonth yearMonth;
+        try {
+            yearMonth = YearMonth.of(year, month);
+        } catch (DateTimeException e) {
+            throw new BusinessRuleViolationException("Invalid year/month: " + year + "-" + month);
+        }
+        resolveEmployee(employeeId);
+        return dailyAttendanceRepository.findByEmployeeIdAndAttendanceDateBetween(
+                        employeeId, yearMonth.atDay(1), yearMonth.atEndOfMonth()).stream()
+                .sorted(Comparator.comparing(DailyAttendance::getAttendanceDate))
+                .map(DailyAttendanceDetailResponse::from)
+                .toList();
     }
 
     /**
@@ -430,6 +453,16 @@ public class AttendanceAggregationService {
                     firstIn.orElse(null), lastOut.orElse(null), toHours(workedMinutes));
         }
 
+        // An approved office concession is below leave/tour/regularization and calendar precedence:
+        // it cannot turn a weekly off or gazetted holiday into attendance, and it never alters raw punches.
+        Optional<OfficeAttendanceConcessionService.Applicable> officeConcession = officeAttendanceConcessionService == null
+                ? Optional.empty() : officeAttendanceConcessionService.applicableFor(employee, date);
+        if (officeConcession.isPresent() && officeConcession.get().concession().isFullDayRelaxation()) {
+            long minutes = firstIn.isPresent() && lastOut.isPresent() ? workedMinutes(firstIn, lastOut) : 0;
+            return new PipelineResult(AttendanceDetailStatus.PRESENT, "Approved office full-day attendance relaxation", null, null,
+                    firstIn.orElse(null), lastOut.orElse(null), firstIn.isPresent() && lastOut.isPresent() ? toHours(minutes) : null);
+        }
+
         // Step 3 needs a closed day if it's today - can't judge lateness/
         // short-hours against a day that hasn't finished yet. But an IN
         // punch with no OUT yet is not "nothing happened" either - persist
@@ -444,7 +477,7 @@ public class AttendanceAggregationService {
             return new PipelineResult(AttendanceDetailStatus.IN_PROGRESS, "Punched in - day not yet closed out",
                     null, null, firstIn.get(), null, null);
         }
-        return evaluatePunches(employee, date, firstIn, lastOut, shiftDetails.shift(), !punches.isEmpty());
+        return evaluatePunches(employee, date, firstIn, lastOut, shiftDetails.shift(), !punches.isEmpty(), officeConcession.orElse(null));
     }
 
     /**
@@ -575,7 +608,7 @@ public class AttendanceAggregationService {
     }
 
     private PipelineResult evaluatePunches(Employee employee, LocalDate date, Optional<Instant> firstInOpt,
-                                            Optional<Instant> lastOutOpt, ShiftMaster shift, boolean anyPunch) {
+                                            Optional<Instant> lastOutOpt, ShiftMaster shift, boolean anyPunch, OfficeAttendanceConcessionService.Applicable officeConcession) {
         if (!anyPunch) {
             return new PipelineResult(AttendanceDetailStatus.ABSENT, "No punches recorded", null, null, null, null, null);
         }
@@ -599,21 +632,29 @@ public class AttendanceAggregationService {
         boolean overnight = shift.isCrossesMidnight() || !shift.getEndTime().isAfter(shift.getStartTime());
         long standardStartSec = shift.getStartTime().toSecondOfDay();
         long standardEndSec = shift.getEndTime().toSecondOfDay() + (overnight ? 86_400L : 0L);
-        long graceCutoffSec = standardStartSec + 60L * shift.getGracePeriodMinutes();
-        long lateMaxLimitSec = standardStartSec + 120L * shift.getGracePeriodMinutes();
-        long earlyDepartureMinSec = standardEndSec - 120L * shift.getGracePeriodMinutes();
+        boolean normalGeneralShift = officeConcession != null && officeAttendanceConcessionService.isNormalGeneralShift(shift.getShiftCode());
+        int configuredLateGrace = officeConcession == null ? 0 : officeConcession.concession().getLateGraceMinutes();
+        int configuredEarlyGrace = officeConcession == null ? 0 : officeConcession.concession().getEarlyDepartureGraceMinutes();
+        if (normalGeneralShift && officeConcession.concession().getRevisedStartTime() != null) { standardStartSec = officeConcession.concession().getRevisedStartTime().toSecondOfDay(); configuredLateGrace = 0; }
+        if (normalGeneralShift && officeConcession.concession().getRevisedEndTime() != null) { standardEndSec = officeConcession.concession().getRevisedEndTime().toSecondOfDay() + (overnight ? 86_400L : 0L); configuredEarlyGrace = 0; }
+        long graceCutoffSec = standardStartSec + 60L * (shift.getGracePeriodMinutes() + configuredLateGrace);
+        long lateMaxLimitSec = standardStartSec + 120L * shift.getGracePeriodMinutes() + 60L * configuredLateGrace;
+        long earlyDepartureMinSec = standardEndSec - 120L * shift.getGracePeriodMinutes() - 60L * configuredEarlyGrace;
         int fullDayMinutes = fullDayMinutes(shift);
+        long originalEndSec = shift.getEndTime().toSecondOfDay() + (overnight ? 86_400L : 0L);
+        int earlyReduction = (int)Math.max(0, (originalEndSec - standardEndSec) / 60L) + configuredEarlyGrace;
+        fullDayMinutes = Math.max(0, fullDayMinutes - earlyReduction);
         int halfDayMinutes = halfDayMinutes(shift);
 
         boolean fullyCompliant = firstInSec <= standardStartSec && lastOutSec >= standardEndSec && workedMinutes >= fullDayMinutes;
         if (fullyCompliant) {
-            return new PipelineResult(AttendanceDetailStatus.PRESENT, null, null, null, firstIn, lastOut, hours);
+            return new PipelineResult(AttendanceDetailStatus.PRESENT, officeConcession == null ? null : "Approved office attendance concession applied", null, null, firstIn, lastOut, hours);
         }
 
         boolean inFlexGraceWindow = firstInSec > standardStartSec && firstInSec <= graceCutoffSec;
         if (inFlexGraceWindow) {
             if (workedMinutes >= fullDayMinutes) {
-                return new PipelineResult(AttendanceDetailStatus.GRACE_APPLIED, "Grace applied (full day met)", null, null,
+                return new PipelineResult(AttendanceDetailStatus.GRACE_APPLIED, officeConcession == null ? "Grace applied (full day met)" : "Approved office attendance concession applied", null, null,
                         firstIn, lastOut, hours);
             }
             return new PipelineResult(AttendanceDetailStatus.LATE_SHORT_HOURS, "Grace window used but full day not met",

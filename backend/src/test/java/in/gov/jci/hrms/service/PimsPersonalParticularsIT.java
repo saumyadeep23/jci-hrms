@@ -2,10 +2,12 @@ package in.gov.jci.hrms.service;
 
 import in.gov.jci.hrms.dto.EmployeeRequest;
 import in.gov.jci.hrms.dto.EmployeeResponse;
+import in.gov.jci.hrms.entity.ApplicationUser;
 import in.gov.jci.hrms.entity.AuditAction;
 import in.gov.jci.hrms.entity.AuditLog;
 import in.gov.jci.hrms.entity.Department;
 import in.gov.jci.hrms.entity.Designation;
+import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.EmployeeStatus;
 import in.gov.jci.hrms.entity.Gender;
 import in.gov.jci.hrms.entity.LanguageMaster;
@@ -13,19 +15,28 @@ import in.gov.jci.hrms.entity.MaritalStatus;
 import in.gov.jci.hrms.entity.MinorityClassification;
 import in.gov.jci.hrms.entity.ReligionMaster;
 import in.gov.jci.hrms.entity.Salutation;
+import in.gov.jci.hrms.entity.ScopeType;
+import in.gov.jci.hrms.entity.UserRoleAssignment;
 import in.gov.jci.hrms.exception.DuplicateEmployeeException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
+import in.gov.jci.hrms.repository.ApplicationUserRepository;
 import in.gov.jci.hrms.repository.AuditLogRepository;
 import in.gov.jci.hrms.repository.DepartmentRepository;
 import in.gov.jci.hrms.repository.DesignationRepository;
+import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.LanguageMasterRepository;
 import in.gov.jci.hrms.repository.ReligionMasterRepository;
+import in.gov.jci.hrms.repository.UserRoleAssignmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,6 +70,9 @@ class PimsPersonalParticularsIT {
     @Autowired private ReligionMasterRepository religionMasterRepository;
     @Autowired private LanguageMasterRepository languageMasterRepository;
     @Autowired private AuditLogRepository auditLogRepository;
+    @Autowired private EmployeeRepository employeeRepository;
+    @Autowired private ApplicationUserRepository applicationUserRepository;
+    @Autowired private UserRoleAssignmentRepository userRoleAssignmentRepository;
 
     private Department dept;
     private Designation designation;
@@ -68,6 +82,20 @@ class PimsPersonalParticularsIT {
         int seq = SEQ.incrementAndGet();
         dept = departmentRepository.save(new Department("PIMS" + seq, "PIMS Dept " + seq));
         designation = designationRepository.save(new Designation("PIMS Officer " + seq));
+    }
+
+    /** Office-access scope enforcement: EmployeeService.list() now resolves scope from a real
+     * authenticated principal - grants HR_ADMIN at ALL_JCI scope (same as SalaryRegisterSecurityIT's
+     * grantRole pattern) so this masking test keeps exercising the masking behaviour it actually
+     * tests, unaffected by scope. */
+    private JwtAuthenticationToken allJciAuthenticationFor(Long employeeId) {
+        Employee employee = employeeRepository.findById(employeeId).orElseThrow();
+        ApplicationUser user = applicationUserRepository.save(new ApplicationUser(employee, "pims-admin-" + employeeId + "@example.com"));
+        userRoleAssignmentRepository.save(new UserRoleAssignment(user, "HR_ADMIN", ScopeType.ALL_JCI, null, null));
+        Jwt jwt = Jwt.withTokenValue("token").header("alg", "none").subject("pims-admin-" + employeeId)
+                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(3600))
+                .claim("employee_id", String.valueOf(employeeId)).build();
+        return new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_HR_ADMIN")));
     }
 
     private Long religionId(String code) {
@@ -268,7 +296,8 @@ class PimsPersonalParticularsIT {
         assertThat(detail.serviceBookNumber()).isNotNull();
         assertThat(detail.motherLanguageId()).isNotNull();
 
-        EmployeeResponse listRow = employeeService.list(null, null, null, dept.getId(), null, null, PageRequest.of(0, 50))
+        EmployeeResponse listRow = employeeService.list(null, null, null, dept.getId(), null, null, PageRequest.of(0, 50),
+                        allJciAuthenticationFor(created.id()))
                 .getContent().stream().filter(r -> r.id().equals(created.id())).findFirst().orElseThrow();
         assertThat(listRow.personalMarkOfIdentification()).as("PM07: not on the broad Employee Directory listing").isNull();
         assertThat(listRow.religionId()).isNull();

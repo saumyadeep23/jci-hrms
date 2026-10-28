@@ -15,7 +15,7 @@ class UnavailableMedicalDocumentExtractionProviderTest {
         UnavailableMedicalDocumentExtractionProvider provider = new UnavailableMedicalDocumentExtractionProvider();
 
         MedicalDocumentExtractionProvider.ExtractionResult result = provider.extract(
-                new MedicalDocumentExtractionProvider.ExtractionRequest(1L, 1L, "PHARMACY_INVOICE", "not-really-a-pdf".getBytes(), "application/pdf"));
+                new MedicalDocumentExtractionProvider.ExtractionRequest(1L, 1L, "PHARMACY_INVOICE", "not-really-a-pdf".getBytes(), "application/pdf", 1, 1));
 
         assertThat(result.available()).isFalse();
         assertThat(result.reasonCode()).isEqualTo("EXTRACTION_PROVIDER_UNAVAILABLE");
@@ -24,6 +24,8 @@ class UnavailableMedicalDocumentExtractionProviderTest {
         assertThat(result.invoiceNumber()).isNull();
         assertThat(result.amount()).isNull();
         assertThat(result.overallConfidence()).isNull();
+        assertThat(result.patientNameOnDocument()).isNull();
+        assertThat(result.lines()).isEmpty();
     }
 
     @Test
@@ -31,7 +33,7 @@ class UnavailableMedicalDocumentExtractionProviderTest {
         UnavailableMedicalDocumentExtractionProvider provider = new UnavailableMedicalDocumentExtractionProvider();
 
         MedicalDocumentExtractionProvider.ExtractionResult result = provider.extract(
-                new MedicalDocumentExtractionProvider.ExtractionRequest(null, null, null, null, null));
+                new MedicalDocumentExtractionProvider.ExtractionRequest(null, null, null, null, null, null, null));
 
         assertThat(result.available()).isFalse();
         assertThat(result.reasonCode()).isEqualTo("EXTRACTION_PROVIDER_UNAVAILABLE");

@@ -32,6 +32,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import in.gov.jci.hrms.security.ClaimAuthorization;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
@@ -51,19 +53,19 @@ import java.util.List;
 @RestController
 public class CeaClaimController {
 
+    private final ClaimAuthorization claimAuthorization;
+
     private static final String SUBMIT = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_CLAIM_SUBMIT + "')";
     private static final String SELF_VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_CLAIM_VIEW + "')";
     private static final String HR_VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_HR_VIEW + "')";
-    private static final String HR_VERIFY = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_HR_VERIFY + "')";
     private static final String FINANCE_VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_FINANCE_VIEW + "')";
-    private static final String FINANCE_SANCTION = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_FINANCE_SANCTION + "')";
     private static final String REGISTER_VIEW = "@rbac.hasPermission(authentication, '" + RbacPermission.CEA_REGISTER_VIEW + "')";
     private static final String ANY_ADMIN_VIEW = HR_VIEW + " or " + FINANCE_VIEW + " or " + REGISTER_VIEW;
-    private static final String ANY_DECIDE = HR_VERIFY + " or " + FINANCE_SANCTION;
 
     private final CeaClaimService ceaClaimService;
 
-    public CeaClaimController(CeaClaimService ceaClaimService) {
+    public CeaClaimController(CeaClaimService ceaClaimService, ClaimAuthorization claimAuthorization) {
+        this.claimAuthorization = claimAuthorization;
         this.ceaClaimService = ceaClaimService;
     }
 
@@ -131,11 +133,11 @@ public class CeaClaimController {
     @GetMapping("/api/v1/admin/cea-claims/pending-verification")
     @PreAuthorize(HR_VIEW)
     public List<CeaClaimResponse> pendingVerification() {
-        return ceaClaimService.pendingVerification();
+        return ceaClaimService.pendingVerification(claimAuthorization.ceaScope(SecurityContextHolder.getContext().getAuthentication(), "CEA_HR_VIEW"));
     }
 
     @PutMapping("/api/v1/admin/cea-claims/{id}/verify")
-    @PreAuthorize(HR_VERIFY)
+    @PreAuthorize("@claimAuthorization.ceaAction(authentication, #id, 'CEA_HR_VERIFY')")
     public CeaClaimResponse verify(@PathVariable Long id, @Valid @RequestBody CeaClaimVerifyRequest request, Authentication authentication) {
         return ceaClaimService.verifyClaim(id, requireCurrentEmployeeId(authentication), request);
     }
@@ -145,11 +147,11 @@ public class CeaClaimController {
     @GetMapping("/api/v1/admin/cea-claims/pending-bill-passing")
     @PreAuthorize(FINANCE_VIEW)
     public List<CeaClaimResponse> pendingBillPassing() {
-        return ceaClaimService.pendingBillPassing();
+        return ceaClaimService.pendingBillPassing(claimAuthorization.ceaScope(SecurityContextHolder.getContext().getAuthentication(), "CEA_FINANCE_VIEW"));
     }
 
     @PutMapping("/api/v1/admin/cea-claims/{id}/pass-bill")
-    @PreAuthorize(FINANCE_SANCTION)
+    @PreAuthorize("@claimAuthorization.ceaAction(authentication, #id, 'CEA_FINANCE_SANCTION')")
     public CeaClaimResponse passBill(@PathVariable Long id, @Valid @RequestBody CeaClaimBillPassRequest request, Authentication authentication) {
         return ceaClaimService.passBill(id, requireCurrentEmployeeId(authentication), request);
     }
@@ -158,7 +160,7 @@ public class CeaClaimController {
 
     /** Either gate (HR at SUBMITTED, Finance at VERIFIED) may reject - CeaClaimService.rejectClaim() itself enforces which statuses are actually rejectable. */
     @PutMapping("/api/v1/admin/cea-claims/{id}/reject")
-    @PreAuthorize(ANY_DECIDE)
+    @PreAuthorize("@claimAuthorization.ceaReject(authentication, #id)")
     public CeaClaimResponse reject(@PathVariable Long id, @Valid @RequestBody CeaClaimRejectRequest request, Authentication authentication) {
         return ceaClaimService.rejectClaim(id, requireCurrentEmployeeId(authentication), request.reason());
     }
@@ -168,23 +170,23 @@ public class CeaClaimController {
     @GetMapping("/api/v1/admin/cea-claims")
     @PreAuthorize(ANY_ADMIN_VIEW)
     public List<CeaClaimResponse> listAll() {
-        return ceaClaimService.listAll();
+        return ceaClaimService.listAll(claimAuthorization.ceaScope(SecurityContextHolder.getContext().getAuthentication(), ClaimAuthorization.CEA_REVIEW));
     }
 
     @GetMapping("/api/v1/admin/cea-claims/{id}")
-    @PreAuthorize(ANY_ADMIN_VIEW)
+    @PreAuthorize("@claimAuthorization.ceaRead(authentication, #id)")
     public CeaClaimResponse getById(@PathVariable Long id) {
         return ceaClaimService.getById(id);
     }
 
     @GetMapping("/api/v1/admin/cea-claims/{id}/history")
-    @PreAuthorize(ANY_ADMIN_VIEW)
+    @PreAuthorize("@claimAuthorization.ceaRead(authentication, #id)")
     public List<CeaClaimActionResponse> history(@PathVariable Long id) {
         return ceaClaimService.history(id);
     }
 
     @GetMapping("/api/v1/admin/cea-claims/{id}/documents/{documentId}/download")
-    @PreAuthorize(ANY_ADMIN_VIEW)
+    @PreAuthorize("@claimAuthorization.ceaRead(authentication, #id)")
     public ResponseEntity<byte[]> downloadDocumentAsReviewer(@PathVariable Long id, @PathVariable Long documentId) {
         return documentDownloadResponse(ceaClaimService.documentMetadata(id, documentId), ceaClaimService.downloadDocumentAsReviewer(id, documentId));
     }
@@ -192,7 +194,7 @@ public class CeaClaimController {
     @GetMapping("/api/v1/admin/cea-claims/dashboard")
     @PreAuthorize(ANY_ADMIN_VIEW)
     public CeaClaimDashboardResponse dashboard() {
-        return ceaClaimService.dashboard();
+        return ceaClaimService.dashboard(claimAuthorization.ceaScope(SecurityContextHolder.getContext().getAuthentication(), ClaimAuthorization.CEA_REVIEW));
     }
 
     @GetMapping("/api/v1/admin/cea-claims/register")
@@ -202,7 +204,7 @@ public class CeaClaimController {
             @RequestParam(required = false) Long regionalOfficeId,
             @RequestParam(required = false) CeaClaimStatus status,
             @RequestParam(required = false) String search) {
-        return ceaClaimService.register(academicYear, regionalOfficeId, status, search);
+        return ceaClaimService.register(academicYear, regionalOfficeId, status, search, claimAuthorization.ceaScope(SecurityContextHolder.getContext().getAuthentication(), "CEA_REGISTER_VIEW"));
     }
 
     private ResponseEntity<byte[]> documentDownloadResponse(CeaClaimDocumentResponse meta, byte[] content) {
