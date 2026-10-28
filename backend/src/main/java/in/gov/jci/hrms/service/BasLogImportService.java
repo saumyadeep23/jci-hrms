@@ -589,7 +589,7 @@ public class BasLogImportService {
 
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM bas_staged_rows WHERE batch_id = ?", batchId);
         Set<EmployeeDay> recheck = new LinkedHashSet<>();
-        int imported = 0, pending = 0, skipped = 0;
+        int imported = 0, pending = 0, skipped = 0, reconciled = 0;
         for (Map<String, Object> row : rows) {
             String status = (String) row.get("validation_status");
             Long employeeId = row.get("employee_id") == null ? null : ((Number) row.get("employee_id")).longValue();
@@ -631,13 +631,43 @@ public class BasLogImportService {
                     skipped++;
                 }
             }
+            // A later file can legitimately supply the IN/OUT pair that was absent from an
+            // earlier BAS extract.  Once this batch has a complete active pair, close only
+            // the older blank-date ledger rows for that exact employee-date; never infer a
+            // resolution for a date without actual evidence.
+            if (employeeId != null && date != null && Set.of("VALID", "CONFLICT", "DUPLICATE").contains(status)) {
+                reconciled += reconcileEarlierPendingRows(batchId, employeeId, date, actorEmployeeId);
+            }
         }
 
         jdbc.update("UPDATE bas_import_batches SET workflow_status = 'APPLIED', applied_at = now(), punches_imported = ?, pending_dates = ?, skipped_rows = ? WHERE id = ?",
                 imported, pending, skipped, batchId);
         audit.record("BAS_BATCH_APPLIED", actorEmployeeId, null, null, "BAS_IMPORT_BATCH", String.valueOf(batchId), "APPLIED",
-                imported + " imported, " + pending + " pending classification, " + skipped + " skipped across " + recheck.size() + " employee-day(s)");
+                imported + " imported, " + pending + " pending classification, " + reconciled + " earlier pending row(s) reconciled, " + skipped + " skipped across " + recheck.size() + " employee-day(s)");
         scheduleRecalculation(recheck, "BAS_APPLY");
+    }
+
+    /** Resolves only older blank BAS rows once a complete active IN/OUT pair exists for their identical employee-date. */
+    private int reconcileEarlierPendingRows(Long laterBatchId, Long employeeId, LocalDate date, Long actorEmployeeId) {
+        Boolean completeEvidence = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM mobile_punches p WHERE p.employee_id = ? AND p.attendance_date = ? "
+                        + "AND p.review_status <> 'REJECTED' GROUP BY p.employee_id, p.attendance_date "
+                        + "HAVING COUNT(*) FILTER (WHERE p.punch_type = 'IN') > 0 AND COUNT(*) FILTER (WHERE p.punch_type = 'OUT') > 0)",
+                Boolean.class, employeeId, java.sql.Date.valueOf(date));
+        if (!Boolean.TRUE.equals(completeEvidence)) return 0;
+        List<Long> pendingIds = jdbc.query("SELECT id FROM bas_import_rows WHERE employee_id = ? AND attendance_date = ? "
+                        + "AND status = 'PENDING_CLASSIFICATION' AND batch_id <> ? FOR UPDATE",
+                (rs, rowNum) -> rs.getLong(1), employeeId, java.sql.Date.valueOf(date), laterBatchId);
+        for (Long pendingId : pendingIds) {
+            jdbc.update("UPDATE bas_import_rows SET status = 'RESOLVED', resolution_type = 'LATER_BAS_EVIDENCE', resolution_reference_id = ?, "
+                            + "resolution_remarks = ?, resolved_by_employee_id = ?, resolved_at = now(), "
+                            + "detail = ? WHERE id = ? AND status = 'PENDING_CLASSIFICATION'",
+                    laterBatchId, "Automatically reconciled after complete IN/OUT evidence arrived in BAS batch " + laterBatchId,
+                    actorEmployeeId, "Resolved by later BAS evidence from batch " + laterBatchId, pendingId);
+            audit.record("BAS_PENDING_RECONCILED_BY_LATER_EVIDENCE", actorEmployeeId, employeeId, date,
+                    "BAS_IMPORT_ROW", String.valueOf(pendingId), "LATER_BAS_EVIDENCE", "Later BAS batch " + laterBatchId + " supplied a complete active IN/OUT pair");
+        }
+        return pendingIds.size();
     }
 
     /** @return how many MobilePunch rows this staged row actually produced (0-2) - what punches_imported counts. */
