@@ -41,6 +41,8 @@ class TourRequestControllerTest {
 
     @MockBean
     private TourRequestService tourRequestService;
+    @MockBean
+    private in.gov.jci.hrms.service.TourWorkflowService workflow;
 
     private TourRequestRequest validRequest() {
         return new TourRequestRequest("TR-2026-001", 1L, "Client visit", "Delhi", "Mumbai",
@@ -60,7 +62,7 @@ class TourRequestControllerTest {
         TourRequestRequest request = validRequest();
         when(tourRequestService.create(any(TourRequestRequest.class))).thenReturn(responseFor(1L, request));
 
-        mockMvc.perform(post("/api/reimbursements/tours")
+        mockMvc.perform(post("/api/reimbursements/tours").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt().jwt(j -> j.claim("employee_id",1L)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -72,7 +74,7 @@ class TourRequestControllerTest {
     void create_withMissingRequiredFields_returns400() throws Exception {
         TourRequestRequest invalid = new TourRequestRequest("", null, "", "", "", null, null, false, null, null, null);
 
-        mockMvc.perform(post("/api/reimbursements/tours")
+        mockMvc.perform(post("/api/reimbursements/tours").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt().jwt(j -> j.claim("employee_id",1L)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalid)))
                 .andExpect(status().isBadRequest());
@@ -83,7 +85,7 @@ class TourRequestControllerTest {
         TourRequestRequest request = validRequest();
         when(tourRequestService.create(any(TourRequestRequest.class))).thenThrow(new EmployeeNotFoundException(1L));
 
-        mockMvc.perform(post("/api/reimbursements/tours")
+        mockMvc.perform(post("/api/reimbursements/tours").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt().jwt(j -> j.claim("employee_id",1L)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound());
@@ -94,7 +96,7 @@ class TourRequestControllerTest {
         TourRequestRequest request = validRequest();
         when(tourRequestService.getById(1L)).thenReturn(responseFor(1L, request));
 
-        mockMvc.perform(get("/api/reimbursements/tours/1"))
+        mockMvc.perform(get("/api/reimbursements/tours/1").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt().jwt(j -> j.claim("employee_id",1L))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1));
     }
@@ -108,7 +110,7 @@ class TourRequestControllerTest {
 
     @Test
     @WithMockUser(roles = "CPF_ADMIN")
-    void create_withWrongRole_returns403() throws Exception {
+    void create_withoutEmployeeLinkedIdentity_returns403() throws Exception {
         mockMvc.perform(post("/api/reimbursements/tours")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(validRequest())))

@@ -105,6 +105,19 @@ describe('HierarchyHealthPage', () => {
     expect(screen.getByText('Finance Manager')).toBeTruthy()
   })
 
+  it('reports unresolved posting even when reporting links are intact', async () => {
+    const data = cleanDiagnostics()
+    data.issueCount = 1
+    data.issues = [{ postId: 30, postCode: 'HO-01003-E3-0006', title: 'MGR-O/M-07',
+      issueCode: 'CURRENT_POSTING_NOT_RESOLVED', detail: 'No office or DPC is assigned to this post.',
+      relatedPostId: null, relatedPostTitle: null }]
+    vi.mocked(apiClient.get).mockResolvedValue({ data })
+    renderWithProviders(<HierarchyHealthPage />)
+    expect(await screen.findByText('CURRENT_POSTING_NOT_RESOLVED')).toBeTruthy()
+    expect(screen.getByText('No office or DPC is assigned to this post.')).toBeTruthy()
+    expect(screen.queryByText(/have a clean hierarchy/)).toBeNull()
+  })
+
   it('loads hierarchy impact preview on request id input', async () => {
     const user = userEvent.setup()
     vi.mocked(apiClient.get)

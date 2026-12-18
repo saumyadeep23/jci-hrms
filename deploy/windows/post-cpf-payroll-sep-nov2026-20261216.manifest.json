@@ -1,0 +1,20 @@
+{
+  "files": [
+    {
+      "path": "deploy/windows/post-cpf-payroll-sep-nov2026-20261216.sql",
+      "sha256": "d89dcfdf7748ebe1c29de2711c583e49e9359d5033f96e6cc7ea97df59e17a12"
+    },
+    {
+      "path": "deploy/windows/post-cpf-payroll-sep-nov2026-20261216.plan.json",
+      "sha256": "a69633d0771031ecee06ff6ce517c3a6cde1bd070312f21df82a4553e4ddc516"
+    },
+    {
+      "path": "deploy/windows/inspect-cpf-payroll-sep-nov2026-20261216.sql",
+      "sha256": "197b07508d9734080f2329ed56fb809bb123270506022a23852a1decaa8006d1"
+    },
+    {
+      "path": "backups/cpf-payroll-sep-nov2026-inspection-20261216-181754-065.json",
+      "sha256": "2d938df2c8fd2f64d6ea6c06c447403ec352bcade647462c39b672c238525202"
+    }
+  ]
+}

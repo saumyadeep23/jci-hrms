@@ -63,9 +63,9 @@ public class IdaProjectionEngineService {
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     private static final BigDecimal DEFAULT_CPF_EMP_RATE = new BigDecimal("12.00");
-    private static final BigDecimal DEFAULT_CPF_EMPR_RATE = new BigDecimal("12.00");
+    private static final BigDecimal PROJECTION_JCPF_RATE = new BigDecimal("12.00");
     private static final BigDecimal DEFAULT_NPS_EMP_RATE = new BigDecimal("10.00");
-    private static final BigDecimal DEFAULT_NPS_EMPLOYER_RATE = new BigDecimal("10.00");
+    private static final BigDecimal PROJECTION_EMPLOYER_NPS_RATE = new BigDecimal("10.00");
 
     /** payroll_batches statuses treated as "this month is already locked/being processed" for Scenario A rollover - the spec's own CALCULATED/VERIFIED/LOCKED/DISBURSED list doesn't match any real PayrollBatchStatus value, so this collapses to the three real non-DRAFT, non-terminal-reject/cancel statuses. */
     private static final java.util.Set<PayrollBatchStatus> LOCKED_STATUSES =
@@ -81,6 +81,8 @@ public class IdaProjectionEngineService {
     private final PayrollMonthlyRecordRepository payrollMonthlyRecordRepository;
     private final PayrollStatutoryParameterRepository payrollStatutoryParameterRepository;
     private final LeaveEncashmentApplicationRepository encashmentRepository;
+    private final in.gov.jci.hrms.repository.PayrollMonthlyHeadItemRepository headItemRepository;
+    private final in.gov.jci.hrms.repository.TransportAllowanceRateRepository transportRateRepository;
 
     public IdaProjectionEngineService(DaProjectionBatchRepository batchRepository,
                                        DaProjectionEmployeeRepository projectionEmployeeRepository,
@@ -91,7 +93,9 @@ public class IdaProjectionEngineService {
                                        PayrollBatchRepository payrollBatchRepository,
                                        PayrollMonthlyRecordRepository payrollMonthlyRecordRepository,
                                        PayrollStatutoryParameterRepository payrollStatutoryParameterRepository,
-                                       LeaveEncashmentApplicationRepository encashmentRepository) {
+                                       LeaveEncashmentApplicationRepository encashmentRepository,
+                                       in.gov.jci.hrms.repository.PayrollMonthlyHeadItemRepository headItemRepository,
+                                       in.gov.jci.hrms.repository.TransportAllowanceRateRepository transportRateRepository) {
         this.batchRepository = batchRepository;
         this.projectionEmployeeRepository = projectionEmployeeRepository;
         this.monthlyBreakupRepository = monthlyBreakupRepository;
@@ -102,6 +106,8 @@ public class IdaProjectionEngineService {
         this.payrollMonthlyRecordRepository = payrollMonthlyRecordRepository;
         this.payrollStatutoryParameterRepository = payrollStatutoryParameterRepository;
         this.encashmentRepository = encashmentRepository;
+        this.headItemRepository = headItemRepository;
+        this.transportRateRepository = transportRateRepository;
     }
 
     @Transactional
@@ -205,6 +211,62 @@ public class IdaProjectionEngineService {
         return monthlyBreakupRepository.findByProjectionEmployee_IdOrderBySalYearAscSalMonthAsc(projectionEmployeeId);
     }
 
+    public record SalaryExportInput(Long employeeId, int salYear, int salMonth,
+                                    BigDecimal transportMonthlyRate, BigDecimal transportPaid, String transportRateSource) {}
+    public record EncashmentExportInput(Long employeeId, Long applicationId, int paymentYear, int paymentMonth,
+                                       BigDecimal basicApplied, BigDecimal encashedDays, int divisor, BigDecimal originalPayment) {}
+    public record ExportInputs(List<SalaryExportInput> salaryInputs, List<EncashmentExportInput> encashments) {}
+
+    public ExportInputs getExportInputs(Long batchId) {
+        DaProjectionBatch batch = findBatchOrThrow(batchId);
+        List<SalaryExportInput> salaryInputs = new java.util.ArrayList<>();
+        for (DaProjectionMonthlyBreakup b : getMonthlyBreakups(batchId)) {
+            Optional<PayrollMonthlyRecord> record = payrollBatchRepository.findBySalMonthAndSalYear(b.getSalMonth(), b.getSalYear())
+                    .filter(p -> p.getStatus() == PayrollBatchStatus.DISBURSED)
+                    .flatMap(p -> payrollMonthlyRecordRepository.findByBatch_IdAndEmployee_Id(p.getId(), b.getEmployee().getId()));
+            BigDecimal transportPaid = record.flatMap(r -> headItemRepository.findByRecord_TranIdAndHeadCount(r.getTranId(), 10))
+                    .map(h -> h.getAmount()).orElse(null);
+            LocalDate monthEnd = YearMonth.of(b.getSalYear(), b.getSalMonth()).atEndOfMonth();
+            String city = record.map(PayrollMonthlyRecord::getCityClass).orElseGet(() ->
+                    b.getEmployee().getRegionalOffice() != null && b.getEmployee().getRegionalOffice().getCityClass() != null
+                            ? b.getEmployee().getRegionalOffice().getCityClass().name() : null);
+            BigDecimal monthlyRate = regularPayFixationRepository.findByEmployee_IdOrderByEffectiveFromAsc(b.getEmployee().getId()).stream()
+                    .filter(f -> !f.getEffectiveFrom().isAfter(monthEnd) && (f.getEffectiveTo() == null || !f.getEffectiveTo().isBefore(monthEnd)))
+                    .reduce((a, z) -> z).filter(f -> f.getGradeScale() != null && city != null)
+                    .flatMap(f -> transportRateRepository.findByGradeScale_IdAndCityClassOrderByEffectiveFromDesc(f.getGradeScale().getId(), city).stream()
+                            .filter(r -> !r.getEffectiveFrom().isAfter(monthEnd)).findFirst())
+                    .map(r -> r.getBaseRate()).orElse(null);
+            if (record.isPresent() && transportPaid == null) transportPaid = BigDecimal.ZERO;
+            if (transportPaid == null && monthlyRate != null) transportPaid = monthlyRate.multiply(BigDecimal.ONE.add(b.getOldDaRate().divide(HUNDRED, 10, RoundingMode.HALF_UP)));
+            if (transportPaid == null) transportPaid = BigDecimal.ZERO;
+            BigDecimal expected = round(transportPaid.multiply(b.getNewDaRate().subtract(b.getOldDaRate())).divide(HUNDRED.add(b.getOldDaRate()), 10, RoundingMode.HALF_UP));
+            if (expected.subtract(b.getTransportArrear()).abs().compareTo(new BigDecimal("0.01")) > 0)
+                throw new BusinessRuleViolationException("Transport source changed; rerun the simulation before exporting.");
+            salaryInputs.add(new SalaryExportInput(b.getEmployee().getId(), b.getSalYear(), b.getSalMonth(), monthlyRate, transportPaid,
+                    record.isPresent() ? "Historical salary Head 10; monthly slab shown separately" : "Open-month transport slab"));
+        }
+        List<EncashmentExportInput> encashments = new java.util.ArrayList<>();
+        YearMonth last = YearMonth.of(batch.getExpectedDrawalYear(), batch.getExpectedDrawalMonth()).minusMonths(1);
+        if (!last.isBefore(YearMonth.from(batch.getEffectiveFrom()))) {
+            for (DaProjectionEmployee pe : getProjectionEmployees(batchId)) {
+                for (LeaveEncashmentApplication app : encashmentRepository.findSettledInWindow(pe.getEmployee().getId(),
+                        batch.getEffectiveFrom().atStartOfDay(IST).toInstant(), last.atEndOfMonth().atStartOfDay(IST).toInstant())) {
+                    if (app.getBasicPayApplied() == null) throw new BusinessRuleViolationException("Missing historical encashment basic; reconcile the snapshot before exporting.");
+                    int year = app.getPayrollBatch() != null ? app.getPayrollBatch().getSalYear() : app.getPayrollRun().getCycleYear();
+                    int month = app.getPayrollBatch() != null ? app.getPayrollBatch().getSalMonth() : app.getPayrollRun().getCycleMonth();
+                    int divisor = app.getPayDivisor() != null ? app.getPayDivisor() : 30;
+                    BigDecimal days = app.getElDaysClaimed().add(app.getHplDaysClaimed());
+                    encashments.add(new EncashmentExportInput(pe.getEmployee().getId(), app.getId(), year, month, app.getBasicPayApplied(), days, divisor, app.getGrossAmount()));
+                }
+                // Compare using the same historical snapshot calculation as the simulation.
+                BigDecimal expected = leaveEncashmentArrear(pe.getEmployee(), batch.getEffectiveFrom(), last, batch.getNewDaRate().subtract(batch.getOldDaRate()));
+                if (expected.compareTo(pe.getTotalLeaveEncashmentArrear()) != 0)
+                    throw new BusinessRuleViolationException("Encashment source changed; rerun the simulation before exporting.");
+            }
+        }
+        return new ExportInputs(salaryInputs, encashments);
+    }
+
     private void runSimulation(DaProjectionBatch batch) {
         List<Employee> activeEmployees = employeeRepository.findByStatus(EmployeeStatus.ACTIVE);
         BigDecimal deltaRate = batch.getNewDaRate().subtract(batch.getOldDaRate());
@@ -221,6 +283,7 @@ public class IdaProjectionEngineService {
             DaProjectionEmployee projectionEmployee = new DaProjectionEmployee(batch, employee, pensionScheme);
 
             BigDecimal grossArrears = BigDecimal.ZERO;
+            BigDecimal transportArrears = BigDecimal.ZERO;
             BigDecimal employeeCpfArrear = BigDecimal.ZERO;
             BigDecimal employerJcpfArrear = BigDecimal.ZERO;
             BigDecimal employeeNpsArrear = BigDecimal.ZERO;
@@ -234,20 +297,23 @@ public class IdaProjectionEngineService {
                 Optional<MonthFigures> figures = resolveMonthFigures(employee, cursor);
                 if (figures.isPresent()) {
                     MonthFigures f = figures.get();
-                    BigDecimal deltaDa = round(f.actualBasic().multiply(deltaRate).divide(HUNDRED, 6, RoundingMode.HALF_UP)
-                            .multiply(f.paidDays()).divide(BigDecimal.valueOf(f.totalDays()), 6, RoundingMode.HALF_UP));
+                    // Finalized basic is already earned basic; do not prorate it a second time.
+                    BigDecimal deltaDa = round(f.actualBasic().multiply(deltaRate).divide(HUNDRED, 6, RoundingMode.HALF_UP));
+                    BigDecimal transportArrear = transportArrear(employee, cursor, batch.getOldDaRate(), deltaRate);
 
                     BigDecimal empCpf = BigDecimal.ZERO, emprJcpf = BigDecimal.ZERO, empNps = BigDecimal.ZERO, emprNps = BigDecimal.ZERO;
                     LocalDate monthEnd = cursor.atEndOfMonth();
                     if ("NPS".equals(pensionScheme)) {
                         empNps = round(deltaDa.multiply(rate("NPS_EMP_RATE", DEFAULT_NPS_EMP_RATE, monthEnd)).divide(HUNDRED, 6, RoundingMode.HALF_UP));
-                        emprNps = round(deltaDa.multiply(rate("NPS_EMPLOYER_RATE", DEFAULT_NPS_EMPLOYER_RATE, monthEnd)).divide(HUNDRED, 6, RoundingMode.HALF_UP));
                     } else {
                         empCpf = round(deltaDa.multiply(rate("CPF_EMP_RATE", DEFAULT_CPF_EMP_RATE, monthEnd)).divide(HUNDRED, 6, RoundingMode.HALF_UP));
-                        emprJcpf = round(deltaDa.multiply(rate("CPF_EMPR_RATE", DEFAULT_CPF_EMPR_RATE, monthEnd)).divide(HUNDRED, 6, RoundingMode.HALF_UP));
                     }
+                    // Employer financial-involvement projection: both heads apply uniformly,
+                    // independently of the employee's scheme used for employee deductions.
+                    emprJcpf = round(deltaDa.multiply(PROJECTION_JCPF_RATE).divide(HUNDRED, 6, RoundingMode.HALF_UP));
+                    emprNps = round(deltaDa.multiply(PROJECTION_EMPLOYER_NPS_RATE).divide(HUNDRED, 6, RoundingMode.HALF_UP));
                     BigDecimal netMonthly = deltaDa.subtract(empCpf).subtract(empNps);
-                    BigDecimal employerCostMonthly = deltaDa.add(emprJcpf).add(emprNps);
+                    BigDecimal employerCostMonthly = deltaDa.add(transportArrear).add(emprJcpf).add(emprNps);
 
                     DaProjectionMonthlyBreakup breakup = new DaProjectionMonthlyBreakup(projectionEmployee, batch, employee,
                             cursor.getMonthValue(), cursor.getYear(), cursor.format(MONTH_LABEL_FORMAT), f.totalDays(), f.paidDays(),
@@ -260,6 +326,7 @@ public class IdaProjectionEngineService {
                     breakup.setEmployerCostMonthly(employerCostMonthly);
 
                     grossArrears = grossArrears.add(deltaDa);
+                    transportArrears = transportArrears.add(transportArrear);
                     employeeCpfArrear = employeeCpfArrear.add(empCpf);
                     employerJcpfArrear = employerJcpfArrear.add(emprJcpf);
                     employeeNpsArrear = employeeNpsArrear.add(empNps);
@@ -268,7 +335,7 @@ public class IdaProjectionEngineService {
 
                     if (cursor.equals(lastRetroMonth)) {
                         // The month immediately preceding drawal is also this employee's forward run-rate once the new rate goes live permanently.
-                        batchMonthlyGrossDelta = batchMonthlyGrossDelta.add(deltaDa);
+                        batchMonthlyGrossDelta = batchMonthlyGrossDelta.add(deltaDa).add(transportArrear);
                         batchMonthlyEmployerCostDelta = batchMonthlyEmployerCostDelta.add(employerCostMonthly);
                     }
                     pendingBreakups.add(breakup);
@@ -276,9 +343,9 @@ public class IdaProjectionEngineService {
                 cursor = cursor.plusMonths(1);
             }
 
-            BigDecimal encashmentArrear = leaveEncashmentArrear(employee, batch.getEffectiveFrom(), deltaRate);
+            BigDecimal encashmentArrear = leaveEncashmentArrear(employee, batch.getEffectiveFrom(), YearMonth.of(batch.getExpectedDrawalYear(), batch.getExpectedDrawalMonth()).minusMonths(1), deltaRate);
             BigDecimal netArrearPayable = grossArrears.subtract(employeeCpfArrear).subtract(employeeNpsArrear).add(encashmentArrear);
-            BigDecimal employerCost = grossArrears.add(employerJcpfArrear).add(employerNpsArrear);
+            BigDecimal employerCost = grossArrears.add(transportArrears).add(employerJcpfArrear).add(employerNpsArrear).add(encashmentArrear);
 
             projectionEmployee.setTotalMonthsCount(monthsCount);
             projectionEmployee.setTotalGrossArrears(grossArrears);
@@ -313,6 +380,26 @@ public class IdaProjectionEngineService {
     private record MonthFigures(BigDecimal actualBasic, int totalDays, BigDecimal paidDays) {
     }
 
+    private BigDecimal transportArrear(Employee employee, YearMonth month, BigDecimal oldRate, BigDecimal deltaRate) {
+        Optional<PayrollBatch> paidBatch = payrollBatchRepository.findBySalMonthAndSalYear(month.getMonthValue(), month.getYear())
+                .filter(b -> b.getStatus() == PayrollBatchStatus.DISBURSED);
+        if (paidBatch.isPresent()) {
+            // Head 10 includes DA on transport and already reflects paid days/eligibility.
+            return payrollMonthlyRecordRepository.findByBatch_IdAndEmployee_Id(paidBatch.get().getId(), employee.getId())
+                    .flatMap(r -> headItemRepository.findByRecord_TranIdAndHeadCount(r.getTranId(), 10))
+                    .map(h -> round(h.getAmount().multiply(deltaRate).divide(HUNDRED.add(oldRate), 10, RoundingMode.HALF_UP)))
+                    .orElse(BigDecimal.ZERO);
+        }
+        if (employee.getRegionalOffice() == null || employee.getRegionalOffice().getCityClass() == null) return BigDecimal.ZERO;
+        return regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(employee.getId())
+                .filter(f -> f.getGradeScale() != null)
+                .flatMap(f -> transportRateRepository.findByGradeScale_IdAndCityClassOrderByEffectiveFromDesc(
+                        f.getGradeScale().getId(), employee.getRegionalOffice().getCityClass().name()).stream()
+                        .filter(r -> !r.getEffectiveFrom().isAfter(month.atEndOfMonth())).findFirst())
+                .map(r -> round(r.getBaseRate().multiply(deltaRate).divide(HUNDRED, 10, RoundingMode.HALF_UP)))
+                .orElse(BigDecimal.ZERO);
+    }
+
     private Optional<MonthFigures> resolveMonthFigures(Employee employee, YearMonth month) {
         Optional<PayrollBatch> finalizedBatch = payrollBatchRepository.findBySalMonthAndSalYear(month.getMonthValue(), month.getYear())
                 .filter(b -> b.getStatus() == PayrollBatchStatus.DISBURSED);
@@ -326,30 +413,24 @@ public class IdaProjectionEngineService {
                 .map(basic -> new MonthFigures(basic, month.lengthOfMonth(), BigDecimal.valueOf(month.lengthOfMonth())));
     }
 
-    /**
-     * (basic * deltaDa% / 30) * encashedDays for every dual-approved encashment settled since
-     * effectiveFrom - "basic" here is the employee's CURRENT basic (RegularPayFixation), not the
-     * historical basic as of the encashment's own sanction date, since a settled encashment's own
-     * emoluments snapshot (LeaveEncashmentApplication.currentBasicPay-at-apply-time) isn't itself
-     * basic-pay-only-recoverable from the stored gross_amount without re-deriving the DA rate that
-     * produced it - a simplification worth flagging rather than silently getting exactly "right".
-     */
-    private BigDecimal leaveEncashmentArrear(Employee employee, LocalDate effectiveFrom, BigDecimal deltaRate) {
+    /** Historical payment-month eligibility and frozen basic/divisor used for that encashment. */
+    private BigDecimal leaveEncashmentArrear(Employee employee, LocalDate effectiveFrom, YearMonth lastRetroMonth, BigDecimal deltaRate) {
+        if (lastRetroMonth.isBefore(YearMonth.from(effectiveFrom))) return BigDecimal.ZERO;
         Instant from = effectiveFrom.atStartOfDay(IST).toInstant();
-        Instant to = Instant.now();
+        Instant to = lastRetroMonth.atEndOfMonth().atStartOfDay(IST).toInstant();
         List<LeaveEncashmentApplication> settled = encashmentRepository.findSettledInWindow(employee.getId(), from, to);
-        if (settled.isEmpty()) {
-            return BigDecimal.ZERO;
-        }
-        BigDecimal currentBasic = regularPayFixationRepository.findByEmployeeIdAndCurrentTrue(employee.getId())
-                .map(RegularPayFixation::getBasicPay)
-                .orElse(BigDecimal.ZERO);
         BigDecimal total = BigDecimal.ZERO;
         for (LeaveEncashmentApplication app : settled) {
             BigDecimal encashedDays = app.getElDaysClaimed().add(app.getHplDaysClaimed());
-            BigDecimal arrear = currentBasic.multiply(deltaRate).divide(HUNDRED, 6, RoundingMode.HALF_UP)
-                    .divide(new BigDecimal("30"), 6, RoundingMode.HALF_UP)
-                    .multiply(encashedDays);
+            BigDecimal divisor = BigDecimal.valueOf(app.getPayDivisor() != null ? app.getPayDivisor() : 30);
+            BigDecimal basic = app.getBasicPayApplied();
+            if (basic == null && app.getGrossAmount() != null && app.getDaRateApplied() != null && encashedDays.signum() > 0) {
+                basic = app.getGrossAmount().multiply(divisor).divide(encashedDays, 10, RoundingMode.HALF_UP)
+                        .divide(BigDecimal.ONE.add(app.getDaRateApplied().divide(HUNDRED, 10, RoundingMode.HALF_UP)), 10, RoundingMode.HALF_UP);
+            }
+            if (basic == null || divisor.signum() <= 0) throw new BusinessRuleViolationException("Missing historical encashment calculation snapshot for application " + app.getId());
+            BigDecimal arrear = basic.multiply(deltaRate).divide(HUNDRED, 10, RoundingMode.HALF_UP)
+                    .multiply(encashedDays).divide(divisor, 10, RoundingMode.HALF_UP);
             total = total.add(round(arrear));
         }
         return total;
@@ -387,3 +468,4 @@ public class IdaProjectionEngineService {
         return employeeRepository.findById(id).orElseThrow(() -> new EmployeeNotFoundException(id));
     }
 }
+

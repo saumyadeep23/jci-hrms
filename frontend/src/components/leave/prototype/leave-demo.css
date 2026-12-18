@@ -1,0 +1,9 @@
+@keyframes leave-demo-enter { from { opacity: 0; transform: translateX(18px) } to { opacity: 1; transform: translateX(0) } }
+.demo-panel { animation: leave-demo-enter 180ms ease-out; }
+.demo-panel button, .leave-demo button { cursor: pointer; }
+.demo-panel button:disabled, .leave-demo button:disabled { cursor: not-allowed; opacity: .5; }
+.demo-panel :focus-visible, .leave-demo :focus-visible { outline: 3px solid #0b4d2c; outline-offset: 3px; }
+.demo-icon { display: inline-flex; align-items: center; justify-content: center; padding: .5rem; border-radius: .5rem; }
+.demo-icon:hover { background: #f1f5f9; }
+.demo-button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border: 1px solid #cbd5e1; padding: .65rem 1rem; border-radius: .65rem; font-size: .875rem; font-weight: 600; background: white; color: #334155; }
+@media (prefers-reduced-motion: reduce) { .demo-panel { animation: none; } .demo-panel *, .leave-demo * { transition: none !important; scroll-behavior: auto !important; } }

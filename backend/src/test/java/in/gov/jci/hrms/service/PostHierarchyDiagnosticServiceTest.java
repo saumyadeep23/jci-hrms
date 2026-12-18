@@ -50,6 +50,9 @@ class PostHierarchyDiagnosticServiceTest {
         var dept = new in.gov.jci.hrms.entity.Department("D" + id, "Dept " + id);
         var desig = new in.gov.jci.hrms.entity.Designation("Title " + id);
         var p = new PostMaster(code, code + " Title", dept, desig, active);
+        var office = new in.gov.jci.hrms.entity.RegionalOffice("HO", "Head Office", "West Bengal", in.gov.jci.hrms.entity.CityClass.X, true);
+        ReflectionTestUtils.setField(office, "active", true);
+        p.setRegionalOffice(office);
         ReflectionTestUtils.setField(p, "id", id);
         ReflectionTestUtils.setField(p, "vacancyStatus", status);
         return p;
@@ -63,6 +66,24 @@ class PostHierarchyDiagnosticServiceTest {
         var c = Mockito.mock(PostAuthorityConfiguration.class);
         when(c.getPost()).thenReturn(p);
         return c;
+    }
+
+    @Test
+    void validReportingLinksDoNotHideMissingPostingLocation() {
+        var parent = activePost(1L, "HEAD");
+        var child = activePost(2L, "CHILD");
+        child.setOperationalReportingPost(parent);
+        child.setRegionalOffice(null);
+        when(postMasterRepository.findAllForDiagnostics()).thenReturn(List.of(parent, child));
+        var headConfig = hooConfig(parent);
+        when(authorityConfigRepository.findEffective(eq(PostAuthorityType.HEAD_OF_ORGANISATION),
+                isNull(), isNull(), isNull(), any(LocalDate.class))).thenReturn(List.of(headConfig));
+
+        var result = service.diagnose();
+
+        assertThat(result.issueCount()).isEqualTo(1);
+        assertThat(result.issues().getFirst().postId()).isEqualTo(2L);
+        assertThat(result.issues().getFirst().issueCode()).isEqualTo(PostHierarchyIssueCode.CURRENT_POSTING_NOT_RESOLVED);
     }
 
     // ---------------------------------------------------------------- no issues

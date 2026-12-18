@@ -37,7 +37,7 @@ const HALF_DAY_SESSIONS: { value: LeaveSession; label: string }[] = [
   { value: 'SECOND_HALF', label: '2nd Half' },
 ]
 
-/** EL/HPL only need a supporting document past this many debitable days (medical-grounds threshold). */
+/** Medical attachment threshold for HPL and Medical Commuted Leave. */
 const MEDICAL_ATTACHMENT_THRESHOLD_DAYS = 3
 
 function leaveSaveError(error: unknown): string {
@@ -50,8 +50,7 @@ function leaveSaveError(error: unknown): string {
 function attachmentRequiredFor(leaveType: LeaveTypeResponse | undefined, debitableDays: number | null, commutedCategory: CommutedLeaveCategory): boolean {
   if (!leaveType) return false
   if (leaveType.code === COMMUTED_LEAVE_CODE) return commutedCategory === 'MEDICAL' && (debitableDays ?? 0) > MEDICAL_ATTACHMENT_THRESHOLD_DAYS
-  if (leaveType.code === 'MATERNITY' || leaveType.code === 'PATERNITY') return true
-  if (leaveType.code === 'EL' || leaveType.code === 'HPL') {
+  if (leaveType.code === 'HPL') {
     return (debitableDays ?? 0) > MEDICAL_ATTACHMENT_THRESHOLD_DAYS
   }
   return false
@@ -476,7 +475,17 @@ export function LeaveApplicationForm({
           )}
         </div>
 
-        <div>
+        {selectedLeaveType?.code === 'PATERNITY' && (
+          <p className="text-xs text-slate-600">
+            The child’s birth certificate is the only supporting document required. Save the draft and upload the certificate under Leave policy before sanction.
+          </p>
+        )}
+        {selectedLeaveType?.code === 'MATERNITY' && (
+          <p className="text-xs text-slate-600">
+            Save the draft to upload supporting documents under Leave policy.
+          </p>
+        )}
+        {!isEl && selectedLeaveType?.code !== 'PATERNITY' && selectedLeaveType?.code !== 'MATERNITY' && <div>
           <label className="mb-1 block text-xs font-medium text-slate-600">
             Supporting Attachment {attachmentRequired && <span className="text-red-600">*</span>}
           </label>
@@ -493,7 +502,7 @@ export function LeaveApplicationForm({
                 ? 'Required before submission. The selected file is uploaded securely with the application.'
                 : 'Optional.'}
           </p>
-        </div>
+        </div>}
 
         <div className="flex flex-wrap gap-2">
           <SecondaryButton type="submit" disabled={!canSave || saveDraftMutation.isPending} className="flex-1 justify-center">
@@ -504,7 +513,7 @@ export function LeaveApplicationForm({
           </PrimaryButton>
           {mode === 'edit' && (
             <SecondaryButton type="button" onClick={() => cancelMutation.mutate()} disabled={cancelMutation.isPending}>
-              Cancel
+              Discard draft
             </SecondaryButton>
           )}
         </div>

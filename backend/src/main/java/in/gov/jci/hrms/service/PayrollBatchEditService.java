@@ -145,6 +145,9 @@ public class PayrollBatchEditService {
             throw new BusinessRuleViolationException(
                     "Payroll batch " + batchId + " is " + batch.getStatus() + " - edits are locked once finalized");
         }
+        if (batch.isHistoricalImport()) {
+            throw new BusinessRuleViolationException("Imported salary figures are read-only. Reconcile corrections in the import before certification.");
+        }
         PayrollMonthlyRecord record = loadRecordInBatch(batchId, tranId);
         Cascade cascade = computeCascade(record, dto.headCount(), dto.newAmount());
 

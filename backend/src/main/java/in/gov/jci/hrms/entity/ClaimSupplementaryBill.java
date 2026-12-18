@@ -22,6 +22,18 @@ import java.util.Map;
 @Table(name = "claim_supplementary_bills")
 @EntityListeners(AuditableEntityListener.class)
 public class ClaimSupplementaryBill implements Auditable {
+    @Column(name="parent_bill_id") private Long parentBillId;
+    @Column(name="recipient_split",nullable=false) private boolean recipientSplit;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name="payee_details",columnDefinition="jsonb") private String payeeDetails;
+    public Long getParentBillId(){return parentBillId;}
+    public void setParentBillId(Long value){parentBillId=value;}
+    public boolean isRecipientSplit(){return recipientSplit;}
+    public void setRecipientSplit(boolean value){recipientSplit=value;resetPayeeVerification();}
+    public String getPayeeDetails(){return payeeDetails;}
+    public void setPayeeDetails(String value){payeeDetails=value;resetPayeeVerification();}
+    public void resetPayeeVerification(){payeeVerificationStatus="PENDING";payeeVerifiedBy=null;payeeVerifiedAt=null;}
+    public boolean isDeceasedPayment(){return employee.getStatus()==EmployeeStatus.DECEASED || "DECEASED".equals(employmentStatusSnapshot);}
 
     public static final String TADA_REIMBURSEMENT = "TADA_REIMBURSEMENT";
     public static final String MEDICAL_REIMBURSEMENT = "MEDICAL_REIMBURSEMENT";
@@ -136,6 +148,7 @@ public class ClaimSupplementaryBill implements Auditable {
     public BigDecimal getAmount() { return amount; }
     public boolean isPayeeVerified() { return "VERIFIED".equals(payeeVerificationStatus); }
     public Employee getMaker() { return maker; }
+    public Employee getPaymentPreparer() { return payeeVerifiedBy==null?maker:payeeVerifiedBy; }
     public Employee getAuthorizer() { return authorizer; }
     public Status getStatus() { return status; }
     public String getPaymentReference() { return paymentReference; }

@@ -26,8 +26,8 @@ describe('Salary Register tab', () => {
   })
 
   it('submits the documented filter payload', async () => {
-    const query = vi.fn(() => page([]))
-    mockApi({ ...routes(), 'POST /v1/payroll/salary-register/query': (_config, body) => { query(body); return page([]) } })
+    const query = vi.fn((_body: unknown) => page([]))
+    mockApi({ ...routes(), 'POST /v1/payroll/salary-register/query': (_config: unknown, body: unknown) => { query(body); return page([]) } })
     renderTab()
     await waitFor(() => expect(query).toHaveBeenCalled())
     expect(query.mock.calls[0][0]).toMatchObject({ financial_year: expect.any(String), from_month_year: expect.any(String), to_month_year: expect.any(String), regional_office_ids: [], salary_head_components: ['ALL'], batch_status: 'DISBURSED', page: 1, limit: 50 })

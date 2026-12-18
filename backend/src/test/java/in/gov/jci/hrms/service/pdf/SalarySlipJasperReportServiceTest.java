@@ -51,6 +51,35 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class SalarySlipJasperReportServiceTest {
+    @Test
+    void novemberNumericLocationResolvesToTheZeroPaddedBusinessCode() {
+        var office = new in.gov.jci.hrms.entity.RegionalOffice("01", "Head Office Kolkata", "West Bengal",
+                in.gov.jci.hrms.entity.CityClass.X, true);
+        when(regionalOfficeRepository.findAll()).thenReturn(List.of(office));
+        assertThat((String) ReflectionTestUtils.invokeMethod(service, "resolveLocation", "1"))
+                .isEqualTo("01-Head Office Kolkata");
+        assertThat((String) ReflectionTestUtils.invokeMethod(service, "resolveLocation", " 1 "))
+                .isEqualTo("01-Head Office Kolkata");
+    }
+
+    @Test
+    void exactOctoberLocationKeepsItsFullLabel() {
+        var office = new in.gov.jci.hrms.entity.RegionalOffice("01", "Head Office Kolkata", "West Bengal",
+                in.gov.jci.hrms.entity.CityClass.X, true);
+        when(regionalOfficeRepository.findByCode("01")).thenReturn(Optional.of(office));
+        assertThat((String) ReflectionTestUtils.invokeMethod(service, "resolveLocation", "01"))
+                .isEqualTo("01-Head Office Kolkata");
+    }
+
+    @Test
+    void ambiguousNumericLocationIsNotGuessed() {
+        var first = new in.gov.jci.hrms.entity.RegionalOffice("01", "First office", "West Bengal",
+                in.gov.jci.hrms.entity.CityClass.X, true);
+        var second = new in.gov.jci.hrms.entity.RegionalOffice("001", "Another office", "West Bengal",
+                in.gov.jci.hrms.entity.CityClass.X, true);
+        when(regionalOfficeRepository.findAll()).thenReturn(List.of(first, second));
+        assertThat((String) ReflectionTestUtils.invokeMethod(service, "resolveLocation", "1")).isEqualTo("1");
+    }
 
     @Mock private PayrollQueryService payrollQueryService;
     @Mock private PayrollMonthlyRecordRepository recordRepository;
@@ -154,5 +183,74 @@ class SalarySlipJasperReportServiceTest {
                 payrollQueryService.fullHeadLines(500L));
 
         assertThat(row.get("CPF")).isEqualTo(new BigDecimal("6000"));
+    }
+
+    @Test
+    void salarySlipMapsDaArrearsWithoutChangingTheImportedGrossOrNet() {
+        var lines = new java.util.ArrayList<>(payrollQueryService.fullHeadLines(500L));
+        lines.add(new PayrollHeadLineResponse(14, "ARR_DA", "DA arrears", "EARNING", new BigDecimal("6789.12")));
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> row = ReflectionTestUtils.invokeMethod(service, "buildRow", employee, record, lines);
+        assertThat(row.get("ARR_DA")).isEqualTo(new BigDecimal("6789.12"));
+        assertThat(row.get("GROSS")).isEqualTo(new BigDecimal("65000.00"));
+        assertThat(row.get("NET_EARNING")).isEqualTo(new BigDecimal("50000.00"));
+        assertThat(record.getGrossAmount()).isEqualByComparingTo("65000");
+        assertThat(record.getNetAmount()).isEqualByComparingTo("50000");
+    }
+
+    @Test
+    void generatedPdfActuallyDisplaysImportedDaArrears() throws Exception {
+        var lines = new java.util.ArrayList<>(payrollQueryService.fullHeadLines(500L));
+        lines.add(new PayrollHeadLineResponse(14, "ARR_DA", "DA arrears", "EARNING", new BigDecimal("6789.12")));
+        when(payrollQueryService.fullHeadLines(500L)).thenReturn(lines);
+        ReflectionTestUtils.setField(record.getBatch(), "historicalImportId", 4L);
+        try (var pdf = org.apache.pdfbox.Loader.loadPDF(service.generate(1L, 500L))) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(pdf);
+            assertThat(text).contains("ARR. DA").containsPattern("6,?789\\.12");
+        }
+    }
+
+    @Test
+    void missingDaArrearsStayZeroAndDeductionHeadFourteenDoesNotBecomeAnEarning() {
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> row = ReflectionTestUtils.invokeMethod(service, "buildRow", employee, record,
+                List.of(new PayrollHeadLineResponse(14, "OTHER", "Other category", "DEDUCTION", new BigDecimal("123"))));
+        assertThat(row.get("ARR_DA")).isEqualTo(BigDecimal.ZERO);
+    }
+
+    @Test
+    void salarySlipIncludesTaCpfAndJcpfArrearsInTheirRespectiveTotals() {
+        var lines = List.of(
+                new PayrollHeadLineResponse(10, "TRANS_ALLOW", "Transport", "EARNING", new BigDecimal("3600")),
+                new PayrollHeadLineResponse(24, "ARR_TA", "Arrear TA", "EARNING", new BigDecimal("720")),
+                new PayrollHeadLineResponse(27, "CPF", "CPF", "DEDUCTION", new BigDecimal("5000")),
+                new PayrollHeadLineResponse(29, "ARR_CPF", "Arrear CPF", "DEDUCTION", new BigDecimal("600")),
+                new PayrollHeadLineResponse(3, "JCPF", "JCPF", "STATUTORY", new BigDecimal("4000")),
+                new PayrollHeadLineResponse(12, "ARR_JCPF", "Arrear JCPF", "STATUTORY", new BigDecimal("600")));
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> row = ReflectionTestUtils.invokeMethod(service, "buildRow", employee, record, lines);
+        assertThat(row.get("TRANS_ALLOW")).isEqualTo(new BigDecimal("4320"));
+        assertThat(row.get("CPF")).isEqualTo(new BigDecimal("5600"));
+        assertThat(row.get("JCPF")).isEqualTo(new BigDecimal("4600"));
+        assertThat(row.get("GROSS")).isEqualTo(record.getGrossAmount());
+        assertThat(row.get("TOT_DEDUC")).isEqualTo(record.getTotalDeductions());
+    }
+
+    @Test
+    void octoberImportedSlipMapsSpecialChargeAllowanceToHead18AndRendersIt() throws Exception {
+        ReflectionTestUtils.setField(record, "month", 10);
+        ReflectionTestUtils.setField(record.getBatch(), "historicalImportId", 4L);
+        var lines = new java.util.ArrayList<>(payrollQueryService.fullHeadLines(500L));
+        lines.add(new PayrollHeadLineResponse(18, "SPL/CHG ALLOW", "Special/Charge Allowance", "EARNING", new BigDecimal("1234.56")));
+        lines.add(new PayrollHeadLineResponse(19, "TEA_ALLOW", "Tea Allowance", "EARNING", new BigDecimal("999.99")));
+        when(payrollQueryService.fullHeadLines(500L)).thenReturn(lines);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> row = ReflectionTestUtils.invokeMethod(service, "buildRow", employee, record, lines);
+        assertThat(row.get("SPL_CHG_ALLOW")).isEqualTo(new BigDecimal("1234.56"));
+        assertThat(row.get("GROSS")).isEqualTo(record.getGrossAmount());
+        try (var pdf = org.apache.pdfbox.Loader.loadPDF(service.generate(1L, 500L))) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(pdf);
+            assertThat(text).contains("October").containsPattern("SPL\\s*/\\s*CHG ALLOW").containsPattern("1,?234\\.56");
+        }
     }
 }

@@ -16,6 +16,7 @@ export type Role =
   /** JCI Payroll Engine master screens (PayrollMasterController) - see its own @PreAuthorize. */
   | 'BILL_SUPERVISOR'
   | 'FIN_ADMIN_CPF'
+  | 'FIN_ADMIN'
   | 'FIN_MAKER_CPF'
   | 'FIN_ADMIN_DISB'
   | 'FIN_MAKER_DISB'

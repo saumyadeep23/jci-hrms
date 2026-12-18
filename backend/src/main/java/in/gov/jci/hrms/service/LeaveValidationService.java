@@ -57,6 +57,8 @@ public class LeaveValidationService {
     }
 
     /** JCI Leave Policy combination allow-lists (V118): "CL only with Special Casual Leave / Restricted Holidays". Optional so that pure unit tests keep the two-argument constructor. */
+    private LeaveWorkingCalendar workingCalendar;
+    @org.springframework.beans.factory.annotation.Autowired void setWorkingCalendar(LeaveWorkingCalendar value) { workingCalendar=value; }
     private LeavePolicyRepository policyRepository;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setPolicyRepository(LeavePolicyRepository value) { this.policyRepository = value; }
@@ -86,7 +88,7 @@ public class LeaveValidationService {
         validateEarnedLeaveSpellLimit(leaveType, startDate, endDate, details != null && Boolean.TRUE.equals(details.get("preparatoryToRetirement")));
         validateNoContiguousClAndStatutoryLeave(employee, leaveType, startDate, endDate);
 
-        return computeDebitableDays(leaveType, startDate, endDate, leaveSession);
+        return computeDebitableDays(employee, leaveType, startDate, endDate, leaveSession);
     }
 
     /** Separate from validateAndComputeDebitableDays so a dry-run preview (which doesn't have a client-supplied totalDays to check against) can skip this. */
@@ -199,11 +201,12 @@ public class LeaveValidationService {
      * the full calendar-day span. A half-day session is always exactly 0.5,
      * regardless of which weekday it falls on.
      */
-    private BigDecimal computeDebitableDays(LeaveType leaveType, LocalDate startDate, LocalDate endDate, LeaveSession leaveSession) {
+    private BigDecimal computeDebitableDays(Employee employee, LeaveType leaveType, LocalDate startDate, LocalDate endDate, LeaveSession leaveSession) {
         if (leaveSession != LeaveSession.FULL_DAY) {
             return HALF_DAY;
         }
         if ("CL".equals(leaveType.getCode())) {
+            if (workingCalendar != null) return BigDecimal.valueOf(startDate.datesUntil(endDate.plusDays(1)).filter(date -> workingCalendar.nonWorkingReason(employee,date)==null).count());
             return countExcludingWeekendsAndHolidays(startDate, endDate);
         }
         return BigDecimal.valueOf(ChronoUnit.DAYS.between(startDate, endDate) + 1);

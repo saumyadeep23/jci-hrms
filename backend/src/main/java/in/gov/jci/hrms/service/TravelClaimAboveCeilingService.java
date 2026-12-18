@@ -117,7 +117,7 @@ public class TravelClaimAboveCeilingService {
         for (TravelClaimRoadLegCalculation item : road) {
             if (!"RESOLVED".equals(item.state()) || item.eligibleAmount() == null) continue;
             TravelClaimJourneyLeg leg = legsById.get(item.legId());
-            if (leg == null || leg.getFareAmount() == null) continue;
+            if (leg == null || leg.getFareAmount() == null || (TravelRoadSettlement.isTaxiOrAuto(leg) && !leg.isActualFareClaim())) continue;
             if (leg.getFareAmount().compareTo(item.eligibleAmount()) > 0) {
                 exceedances.add(exceedanceFor(snapshot, "ROAD_LEG", leg, null, null, null,
                         leg.getFareAmount(), item.eligibleAmount()));
@@ -128,12 +128,12 @@ public class TravelClaimAboveCeilingService {
         List<TravelClaimAccommodationDayCalculation> accommodation = fromJson(snapshot.getAccommodationDetail(),
                 new TypeReference<List<TravelClaimAccommodationDayCalculation>>() {});
         for (TravelClaimOvernightStay stay : stays) {
-            if (stay.getClaimedAmount() == null || stay.getNumberOfNights() == null) continue;
+            if (stay.isOfficeProvided() || stay.getClaimedAmount() == null || stay.getNumberOfNights() == null) continue;
             LocalDate from = stay.getStayDate();
             LocalDate to = stay.getStayDate().plusDays(Math.max(0, stay.getNumberOfNights() - 1));
             BigDecimal ceilingTotal = null;
             for (TravelClaimAccommodationDayCalculation day : accommodation == null ? List.<TravelClaimAccommodationDayCalculation>of() : accommodation) {
-                if (!"RESOLVED".equals(day.state()) || day.ceilingAmount() == null) continue;
+                if (!"RESOLVED".equals(day.state()) || day.ceilingAmount() == null || (day.stayId() != null && !day.stayId().equals(stay.getId()))) continue;
                 if (!day.date().isBefore(from) && !day.date().isAfter(to)) {
                     ceilingTotal = ceilingTotal == null ? day.ceilingAmount() : ceilingTotal.add(day.ceilingAmount());
                 }
@@ -260,6 +260,33 @@ public class TravelClaimAboveCeilingService {
                 "Declared above-ceiling " + match.componentType() + ": claimed " + match.claimedAmount()
                         + " exceeds ceiling " + match.ceilingAmount());
         return TravelClaimAboveCeilingDeclarationResponse.from(declaration);
+    }
+
+    @Transactional(readOnly = true)
+    public void requireCurrentRoadCalculation(Long claimId) {
+        var legs = legRepository.findByClaim_IdOrderBySequenceNoAsc(claimId);
+        if (legs.stream().noneMatch(TravelRoadSettlement::isTaxiOrAuto)) return;
+        var snapshot = snapshotRepository.findByClaim_IdOrderBySnapshotVersionDesc(claimId).stream().findFirst()
+                .orElseThrow(() -> new BusinessRuleViolationException("Recalculate road reimbursement before submission"));
+        var context = fromJson(snapshot.getEmployeeContextSnapshot(), new TypeReference<java.util.Map<String, Object>>() {});
+        String current = TravelRoadSettlement.fingerprint(legs,
+                leg -> documentRepository.existsByClaim_IdAndCategoryAndLeg_Id(claimId, "ROAD_TICKET", leg.getId()));
+        if (context == null || !current.equals(context.get("roadInputFingerprint"))) throw new BusinessRuleViolationException(
+                "Road journey, fare request or bill evidence changed. Recalculate before submission");
+    }
+
+    @Transactional(readOnly = true)
+    public void requireCurrentAccommodationCalculation(Long claimId) {
+        var stays = stayRepository.findByClaim_IdOrderBySequenceNoAsc(claimId);
+        var latest = snapshotRepository.findByClaim_IdOrderBySnapshotVersionDesc(claimId).stream().findFirst();
+        if (latest.isEmpty() && stays.isEmpty()) return;
+        var snapshot = latest.orElseThrow(() -> new BusinessRuleViolationException("Recalculate the claim after recording accommodation before submission"));
+        var context = fromJson(snapshot.getEmployeeContextSnapshot(), new TypeReference<java.util.Map<String, Object>>() {});
+        String current = TravelAccommodationCalculator.fingerprint(stays,
+                stay -> documentRepository.existsByClaim_IdAndCategoryAndStay_Id(claimId, "ACCOMMODATION_BILL", stay.getId()));
+        if (context == null || !current.equals(context.get("accommodationInputFingerprint"))) {
+            throw new BusinessRuleViolationException("Accommodation or bill evidence changed, or the calculation predates night-based reimbursement. Recalculate before submission");
+        }
     }
 
     /** Used by {@code TravelClaimService} at submission time: any current exceedance not yet declared. */

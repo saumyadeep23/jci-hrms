@@ -1,0 +1,7 @@
+.leave-review-panel { animation: leave-review-enter 180ms ease-out; }
+@keyframes leave-review-enter { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
+.leave-review-panel :focus-visible { outline: 3px solid #0b4d2c; outline-offset: 3px; }
+.leave-review-panel button:disabled { opacity: .5; cursor: not-allowed; }
+.leave-review-icon { display: inline-flex; align-items: center; justify-content: center; padding: .5rem; border-radius: .5rem; }
+.leave-review-icon:hover { background: #f1f5f9; }
+@media (prefers-reduced-motion: reduce) { .leave-review-panel { animation: none; } }

@@ -82,7 +82,7 @@ public class TadaJourneyEntitlementAdapter {
         Optional<TadaJourneyEntitlement> rowOpt = entitlementRepository
                 .findByPolicy_IdAndGradeScale_IdAndJourneyModeAndTravelCategoryAndActiveAndApplicableForLtc(
                         policy.getId(), gradeScale.getId(),
-                        journeyMode, travelCategory, true, true);
+                        journeyMode, TravelClassMasterService.entitlementCategory(journeyMode, travelCategory), true, true);
 
         if (rowOpt.isEmpty()) {
             return LtcTadaEntitlement.unresolved(
@@ -170,7 +170,7 @@ public class TadaJourneyEntitlementAdapter {
         Optional<TadaJourneyEntitlement> rowOpt = entitlementRepository
                 .findByPolicy_IdAndGradeScale_IdAndJourneyModeAndTravelCategoryAndActiveAndApplicableForTour(
                         policy.getId(), gradeScale.getId(),
-                        journeyMode, travelCategory, true, true);
+                        journeyMode, TravelClassMasterService.entitlementCategory(journeyMode, travelCategory), true, true);
 
         if (rowOpt.isEmpty()) {
             return TadaJourneyResolution.unresolved(

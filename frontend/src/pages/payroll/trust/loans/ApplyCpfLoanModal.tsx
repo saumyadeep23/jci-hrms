@@ -155,6 +155,7 @@ export function ApplyCpfLoanModal({
     onSuccess: (data) => {
       show({ tone: 'success', message: `CPF withdrawal/loan application ${data.applicationNumber ?? ''} submitted.` })
       queryClient.invalidateQueries({ queryKey: ['cpf-loan-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['cpf-application-queue'] })
       onClose()
     },
   })

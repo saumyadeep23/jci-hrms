@@ -1,4 +1,6 @@
+import { TravelClaimHistoryEntries } from '../../components/travel/TravelClaimHistoryEntries'
 import { useState } from 'react'
+import { TravelClaimHrAssessmentModal } from '../../components/travel/TravelClaimHrAssessmentModal'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
@@ -163,22 +165,10 @@ function HistoryModal({ claimId, onClose }: { claimId: number; onClose: () => vo
     queryFn: async () => (await apiClient.get<TravelClaimActionHistoryEntry[]>(`${BASE}/claims/${claimId}/history`)).data,
   })
   return (
-    <Modal title={`Claim History - #${claimId}`} onClose={onClose}>
+    <Modal title={`Claim History - #${claimId}`} onClose={onClose} maxWidthClassName="max-w-3xl">
       {isLoading && <LoadingState label="Loading history…" />}
       {isError && <ErrorState message="Could not load claim history." />}
-      {data && data.length === 0 && <EmptyState message="No actions recorded yet." />}
-      {data && data.length > 0 && (
-        <ul className="space-y-2 text-sm text-slate-600">
-          {data.map((entry) => (
-            <li key={entry.id} className="border-t border-slate-100 pt-2 first:border-t-0 first:pt-0">
-              <span className="font-medium">{entry.actionType.replace(/_/g, ' ')}</span>
-              {entry.fromStatus && entry.toStatus && entry.fromStatus !== entry.toStatus && <span> · {entry.fromStatus} → {entry.toStatus}</span>}
-              {' · '}by {entry.actorEmployeeCode} · {formatDate(entry.actedAt)}
-              {entry.actionReason && <div className="text-xs text-slate-400">{entry.actionReason}</div>}
-            </li>
-          ))}
-        </ul>
-      )}
+      {data && <TravelClaimHistoryEntries entries={data} />}
     </Modal>
   )
 }
@@ -205,6 +195,7 @@ export function TravelClaimPhysicalBillReceiptWorkspacePage() {
   const [recordTarget, setRecordTarget] = useState<TravelClaimPhysicalBillWorkspaceItem | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<TravelClaimPhysicalBillWorkspaceItem | null>(null)
   const [historyClaimId, setHistoryClaimId] = useState<number | null>(null)
+  const [assessmentTarget, setAssessmentTarget] = useState<TravelClaimPhysicalBillWorkspaceItem | null>(null)
 
   const filters = {
     claimRef: claimRef.trim(),
@@ -240,12 +231,6 @@ export function TravelClaimPhysicalBillReceiptWorkspacePage() {
     onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not confirm the check complete.') }),
   })
 
-  const forwardMutation = useMutation({
-    mutationFn: async (claimId: number) =>
-      (await apiClient.post<TravelClaimPhysicalBillReceiptResponse>(`${BASE}/claims/${claimId}/physical-bill-receipt/forward`, {})).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Claim forwarded to Finance.' }); invalidate() },
-    onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not forward this claim to Finance.') }),
-  })
 
   async function viewBill(claimId: number) {
     try {
@@ -261,7 +246,7 @@ export function TravelClaimPhysicalBillReceiptWorkspacePage() {
     <div>
       <PageHeader
         title="HR Bill Receipt and Verification"
-        description="Record whether the employee's signed physical TA/DA Claim Bill and original invoices/tickets have reached HR Bill Section. This never approves, settles, or recalculates the claim."
+        description="Record physical bill receipt, verify journey and hotel amounts, calculate eligible DA, and submit HR recommendations to Finance for sanction."
       />
 
       <Card className="mb-4">
@@ -316,6 +301,7 @@ export function TravelClaimPhysicalBillReceiptWorkspacePage() {
               <div className="flex flex-wrap gap-2">
                 <SecondaryButton onClick={() => viewBill(item.claimId)}>View Claim Bill PDF</SecondaryButton>
                 <SecondaryButton onClick={() => setHistoryClaimId(item.claimId)}>View history</SecondaryButton>
+                {(isReceived || !isSubmitted) && <SecondaryButton onClick={() => setAssessmentTarget(item)}>{isSubmitted || item.financeBillStatus === 'RETURNED_TO_HR' ? 'Verify amounts' : 'View HR verification'}</SecondaryButton>}
                 {canRecord && isSubmitted && item.physicalBillStatus === 'PENDING' && (
                   <PrimaryButton onClick={() => setRecordTarget(item)}>Record receipt</PrimaryButton>
                 )}
@@ -328,7 +314,7 @@ export function TravelClaimPhysicalBillReceiptWorkspacePage() {
                   </PrimaryButton>
                 )}
                 {canForward && isSubmitted && isReceived && isCheckComplete && (
-                  <PrimaryButton disabled={forwardMutation.isPending} onClick={() => forwardMutation.mutate(item.claimId)}>
+                  <PrimaryButton onClick={() => setAssessmentTarget(item)}>
                     Forward to Finance
                   </PrimaryButton>
                 )}
@@ -340,6 +326,11 @@ export function TravelClaimPhysicalBillReceiptWorkspacePage() {
 
       {recordTarget && <RecordReceiptModal item={recordTarget} onClose={() => setRecordTarget(null)} />}
       {revokeTarget && <RevokeModal item={revokeTarget} onClose={() => setRevokeTarget(null)} />}
+      {assessmentTarget && <TravelClaimHrAssessmentModal claimId={assessmentTarget.claimId} claimRef={assessmentTarget.claimRef}
+        editable={(assessmentTarget.status === 'SUBMITTED' || (assessmentTarget.status === 'HR_APPROVED' && assessmentTarget.financeBillStatus === 'RETURNED_TO_HR')) && (canRecord || canConfirm || canForward)}
+        canForward={canForward && ((assessmentTarget.status === 'SUBMITTED' && assessmentTarget.physicalBillCheckCompletedAt !== null) || assessmentTarget.financeBillStatus === 'RETURNED_TO_HR')}
+        forwardEndpoint={assessmentTarget.financeBillStatus === 'RETURNED_TO_HR' ? `/v1/travel-claims/finance/${assessmentTarget.claimId}/hr-reforward` : undefined}
+        onClose={() => setAssessmentTarget(null)} onSaved={invalidate} />}
       {historyClaimId !== null && <HistoryModal claimId={historyClaimId} onClose={() => setHistoryClaimId(null)} />}
     </div>
   )

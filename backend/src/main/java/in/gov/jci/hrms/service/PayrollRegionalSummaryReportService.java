@@ -155,13 +155,15 @@ public class PayrollRegionalSummaryReportService {
             add(row, "DA", head(record, 7).add(head(record, 8)));
             add(row, "ARR_DA", head(record, 14));
             add(row, "HRA", head(record, 9));
-            add(row, "SPL_DUTY_ALLOW", head(record, 18));
-            add(row, "TRANS_ALLOW", head(record, 10));
+            // This legacy report slot mirrors the salary slip's remote-area allowance field.
+            // Special/charge allowance belongs exclusively to SPL_CHG_ALLOW below.
+            add(row, "SPL_DUTY_ALLOW", head(record, 21));
+            add(row, "TRANS_ALLOW", head(record, 10).add(head(record, 24)));
             add(row, "PROC_ALLOW", head(record, 16));
             add(row, "WASH_ALLOW", head(record, 11));
             add(row, "ENCASH_AMT", head(record, 20));
             add(row, "CEA", head(record, 22));
-            add(row, "SPL_CHG_ALLOW", head(record, 19));
+            add(row, "SPL_CHG_ALLOW", head(record, 18));
             add(row, "ADJ_EARN", head(record, 17));
             add(row, "CPF", head(record, 27).add(head(record, 29)));
             add(row, "E_NPS", head(record, 62));

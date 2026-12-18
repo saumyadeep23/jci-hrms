@@ -19,28 +19,32 @@ import java.net.URI;
 
 @RestController
 @RequestMapping("/api/reimbursements/tours")
-@PreAuthorize("hasAnyRole('EMPLOYEE', 'HR_ADMIN', 'FINANCE_ADMIN')")
+@PreAuthorize("isAuthenticated()")
 public class TourRequestController {
 
     private final TourRequestService tourRequestService;
+    private final in.gov.jci.hrms.service.TourWorkflowService workflow;
 
-    public TourRequestController(TourRequestService tourRequestService) {
+    public TourRequestController(TourRequestService tourRequestService, in.gov.jci.hrms.service.TourWorkflowService workflow) {
         this.tourRequestService = tourRequestService;
+        this.workflow = workflow;
     }
 
     @PostMapping
-    public ResponseEntity<TourRequestResponse> create(@Valid @RequestBody TourRequestRequest request) {
+    public ResponseEntity<TourRequestResponse> create(@Valid @RequestBody TourRequestRequest request, org.springframework.security.core.Authentication authentication) {
+        if (!java.util.Objects.equals(request.employeeId(), in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication))) throw new org.springframework.security.access.AccessDeniedException("Tour owner does not match current employee");
         TourRequestResponse created = tourRequestService.create(request);
         return ResponseEntity.created(URI.create("/api/reimbursements/tours/" + created.id())).body(created);
     }
 
     @GetMapping("/{id}")
-    public TourRequestResponse getById(@PathVariable Long id) {
+    public TourRequestResponse getById(@PathVariable Long id, org.springframework.security.core.Authentication authentication) {
+        workflow.get(id, in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication));
         return tourRequestService.getById(id);
     }
 
     @GetMapping
-    public Page<TourRequestResponse> list(Pageable pageable) {
-        return tourRequestService.list(pageable);
+    public Page<TourRequestResponse> list(Pageable pageable, org.springframework.security.core.Authentication authentication) {
+        return tourRequestService.listMine(pageable, in.gov.jci.hrms.security.SecurityUtils.currentEmployeeId(authentication));
     }
 }

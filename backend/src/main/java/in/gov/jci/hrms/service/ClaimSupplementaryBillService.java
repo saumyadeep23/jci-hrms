@@ -51,6 +51,7 @@ public class ClaimSupplementaryBillService {
     @Transactional
     public ClaimSupplementaryBill verifyPayee(Long id, Long actorId) {
         ClaimSupplementaryBill bill = lock(id);
+        if(bill.isDeceasedPayment() || bill.getParentBillId()!=null || bill.isRecipientSplit())throw rule("USE_REMITTANCE_RECIPIENT_VERIFICATION");
         Employee actor = actor(actorId);
         if (bill.getStatus() != ClaimSupplementaryBill.Status.PENDING_AUTHORIZATION) {
             throw rule("CLAIM_SUPPLEMENTARY_ALREADY_PROCESSED");
@@ -75,7 +76,7 @@ public class ClaimSupplementaryBillService {
         if (bill.getStatus() != ClaimSupplementaryBill.Status.PENDING_AUTHORIZATION && bill.getStatus() != ClaimSupplementaryBill.Status.FAILED) {
             throw rule("CLAIM_SUPPLEMENTARY_NOT_AUTHORIZABLE");
         }
-        if (actorId.equals(bill.getMaker().getId())) {
+        if (actorId.equals(bill.getPaymentPreparer().getId())) {
             throw rule("FINANCIAL_APPROVAL_CONFLICT");
         }
         if (!bill.isPayeeVerified()) {
@@ -102,10 +103,17 @@ public class ClaimSupplementaryBillService {
         if (bill.getStatus() != ClaimSupplementaryBill.Status.AUTHORIZED) {
             throw rule("CLAIM_SUPPLEMENTARY_NOT_AUTHORIZED");
         }
-        if (actorId.equals(bill.getMaker().getId())) {
+        if (actorId.equals(bill.getPaymentPreparer().getId())) {
             throw rule("FINANCIAL_APPROVAL_CONFLICT");
         }
         bill.paid(actor, reference, paymentDate);
+        if(bill.getParentBillId()!=null){
+            var parent=lock(bill.getParentBillId());
+            var recipients=repository.findByParentBillIdOrderByIdAsc(parent.getId()).stream().filter(r->r.getStatus()!=ClaimSupplementaryBill.Status.REVERSED && r.getStatus()!=ClaimSupplementaryBill.Status.CANCELLED).toList();
+            if(!recipients.isEmpty() && recipients.stream().allMatch(r->r.getStatus()==ClaimSupplementaryBill.Status.PAID)
+                    && recipients.stream().map(ClaimSupplementaryBill::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add).compareTo(parent.getAmount())==0)
+                parent.paid(actor,"RECIPIENT-PAYMENTS:"+parent.getId(),paymentDate);
+        }
         return bill;
     }
 
@@ -154,6 +162,8 @@ public class ClaimSupplementaryBillService {
     }
 
     private ClaimSupplementaryBill lock(Long id) {
+        var initial=repository.findById(id).orElseThrow(() -> rule("CLAIM_SUPPLEMENTARY_NOT_FOUND"));
+        if(initial.getParentBillId()!=null)repository.findForUpdate(initial.getParentBillId()).orElseThrow(()->rule("CLAIM_SUPPLEMENTARY_NOT_FOUND"));
         return repository.findForUpdate(id).orElseThrow(() -> rule("CLAIM_SUPPLEMENTARY_NOT_FOUND"));
     }
 

@@ -28,21 +28,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Combined CL+RH applications (PIMS ALMS Phase 2, Section 3): a contiguous
- * multi-day prefix/suffix (RH immediately before/after a CL span). Creates
- * two DRAFT LeaveApplication rows sharing one group_application_id - each
- * leg's own totalDays is computed independently (CL via
- * LeaveValidationService, which already excludes intervening
- * Saturdays/Sundays/Gazetted holidays from CL's own debit), so no separate
- * "sandwich rule" logic is needed: a weekend/holiday between the two legs
- * (there normally isn't one, since "contiguous" means no gap) was never
- * going to be debited by either leg's own figure.
- *
- * Submit/approve/reject/cancel of each leg still goes through
- * LeaveApplicationController/LeaveApplicationService individually - this
- * service only creates the linked DRAFT pair; deeper lockstep-lifecycle
- * changes (e.g. approving one leg auto-approving the other) are out of
- * scope for this delivery.
+ * Creates linked CL and RH drafts. Weekly offs and gazetted holidays may
+ * separate the two legs; each leg retains its independent leave debit.
+ * Submission and approval continue through the existing leave lifecycle.
  */
 @Service
 @Transactional(readOnly = true)
@@ -110,7 +98,7 @@ public class CombinedLeaveApplicationService {
         if (rhSession != LeaveSession.FULL_DAY) {
             throw new BusinessRuleViolationException("Restricted Holiday applications must be full day");
         }
-        validateCombinationShape(request, clSession, rhSession);
+        validateCombinationShape(request, clSession, rhSession, employee.getId());
         rejectIfClAdjacentToStatutoryLeave(employee, request.clStartDate(), request.clEndDate());
 
         BigDecimal clDebitableDays = leaveValidationService.validateAndComputeDebitableDays(
@@ -139,20 +127,24 @@ public class CombinedLeaveApplicationService {
         return new CombinedLeaveApplicationResponse(groupId, LeaveApplicationResponse.from(savedCl), LeaveApplicationResponse.from(savedRh));
     }
 
-    /**
-     * A contiguous multi-day span: RH is exactly one full day immediately
-     * before clStartDate or after clEndDate, and both legs are FULL_DAY.
-     */
-    private void validateCombinationShape(CombinedLeaveApplicationRequest request, LeaveSession clSession, LeaveSession rhSession) {
-        boolean rhIsPrefix = request.rhDate().equals(request.clStartDate().minusDays(1));
-        boolean rhIsSuffix = request.rhDate().equals(request.clEndDate().plusDays(1));
+    /** Full-day legs may be separated only by the employee's non-working days. */
+    private void validateCombinationShape(CombinedLeaveApplicationRequest request, LeaveSession clSession, LeaveSession rhSession, Long employeeId) {
+        boolean rhIsPrefix = request.rhDate().isBefore(request.clStartDate())
+                && request.rhDate().equals(rhDate(employeeId, request.clStartDate(), true));
+        boolean rhIsSuffix = request.rhDate().isAfter(request.clEndDate())
+                && request.rhDate().equals(rhDate(employeeId, request.clEndDate(), false));
         if (!rhIsPrefix && !rhIsSuffix) {
             throw new BusinessRuleViolationException(
-                    "RH must be immediately contiguous with the CL span (prefix or suffix)");
+                    "RH must be contiguous with the CL span; only weekly offs and gazetted holidays may intervene");
         }
         if (clSession != LeaveSession.FULL_DAY || rhSession != LeaveSession.FULL_DAY) {
             throw new BusinessRuleViolationException("A contiguous multi-day CL+RH combination must use FULL_DAY sessions on both legs");
         }
+    }
+
+    public java.time.LocalDate rhDate(Long employeeId, java.time.LocalDate boundary, boolean before) {
+        if (employeeId == null) throw new BusinessRuleViolationException("Your employee record could not be resolved");
+        return windowService.adjacentWorkingDate(employeeId, boundary, before ? -1 : 1);
     }
 
     /**

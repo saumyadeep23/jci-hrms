@@ -123,7 +123,7 @@ export function BasicPayIncrementBatchPage() {
     <BasicPayManagementLayout>
       <PageHeader
         title="Annual Increment Batch Run"
-        description="Regular increment falls due on the increment month's 1st; an employee absent that day is held-eligible from the date attendance shows they reported back."
+        description="Increment is due on the 1st. If that day is a weekly off, attendance or sanctioned leave on the next working day retains the 1st as the effective date."
       />
 
       <Card className="mb-4">

@@ -5,6 +5,7 @@ import { AppShell } from './AppShell'
 const logout = vi.hoisted(() => vi.fn())
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ roles: ['USER'], subject: null, logout, me: { name: 'Asha Kumar', photoUrl: '/profile.jpg', roles: ['USER'], permissions: [] } }) }))
 vi.mock('../../auth/useMyEmploymentCategory', () => ({ useMyEmploymentCategory: () => null }))
+vi.mock('../../auth/useLeaveApplicationLogAccess', () => ({ useLeaveApplicationLogAccess: () => ({ data: false }) }))
 vi.mock('../../auth/useSessionTimeout', () => ({ useSessionTimeout: () => ({ showWarning: false, remainingMs: 0, staySignedIn: vi.fn() }) }))
 describe('mobile account menu', () => {
   it('shows the profile picture and the same account actions in the mobile header', () => {

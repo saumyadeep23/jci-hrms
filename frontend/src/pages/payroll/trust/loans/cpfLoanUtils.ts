@@ -45,10 +45,13 @@ export const RECOVERY_STATUS_LABELS: Record<CpfLoanRecoveryStatus, string> = {
   CURRENT: 'Current',
   DUE_THIS_MONTH: 'Due This Month',
   OVERDUE: 'Overdue',
+  RECONCILIATION_REQUIRED: 'Reconciliation required',
 }
 
 export function recoveryStatusTone(status: CpfLoanRecoveryStatus): 'neutral' | 'success' | 'warning' | 'danger' {
   switch (status) {
+    case 'RECONCILIATION_REQUIRED':
+      return 'warning'
     case 'RECOVERED':
     case 'CURRENT':
       return 'success'

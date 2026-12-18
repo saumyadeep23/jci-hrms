@@ -65,6 +65,18 @@ public class RhApplicationWindowService {
         if (!result.eligible()) throw new BusinessRuleViolationException(result.reason());
     }
 
+    /** The nearest working date beyond the CL boundary, using this employee's calendar. */
+    public LocalDate adjacentWorkingDate(Long employeeId, LocalDate boundary, int direction) {
+        if (direction != -1 && direction != 1) throw new IllegalArgumentException("Direction must be -1 or 1");
+        Map<YearMonth, Set<LocalDate>> gazettedByMonth = new HashMap<>();
+        LocalDate candidate = boundary;
+        for (int checked = 0; checked < 370; checked++) {
+            candidate = candidate.plusDays(direction);
+            if (isWorkingDay(employeeId, candidate, gazettedByMonth)) return candidate;
+        }
+        throw new BusinessRuleViolationException("Unable to resolve a working date adjacent to the CL span");
+    }
+
     private boolean isWorkingDay(Long employeeId, LocalDate date,
             Map<YearMonth, Set<LocalDate>> gazettedByMonth) {
         if (shiftResolutionService.resolveShiftForEmployee(employeeId, date).weeklyOff()) return false;

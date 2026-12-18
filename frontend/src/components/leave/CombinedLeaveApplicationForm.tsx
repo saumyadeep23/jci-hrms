@@ -1,7 +1,9 @@
+import { CombinedLeavePeriodForm } from './CombinedLeavePeriodForm'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { apiClient } from '../../api/client'
+import { formatDate } from '../../lib/date'
 import { DateField } from '../common/DateField'
 import { Card, ErrorState, PrimaryButton } from '../common/ui'
 import { OutstationDetailsFields } from './OutstationDetailsFields'
@@ -9,32 +11,13 @@ import { outstationComplete, outstationPayload, type OutstationDetailsValue } fr
 import type {
   CombinedLeaveApplicationRequest,
   CombinedLeaveApplicationResponse,
-  HolidayResponse,
+  RhEligibilityResponse,
   LeaveSession,
   LeaveTypeResponse,
   Page,
 } from '../../types/api'
 
 type RhPlacement = 'prefix' | 'suffix'
-
-/**
- * Pure calendar-date arithmetic - deliberately never touches local time.
- * `new Date(iso + 'T00:00:00')` followed by `.toISOString()` is NOT safe for
- * this: it builds a LOCAL-midnight Date, and toISOString() converts that to
- * UTC, which lands on the PREVIOUS calendar day for any positive UTC offset
- * (IST is UTC+5:30) - e.g. addDays('2026-09-15', 1) silently returned
- * '2026-09-15' instead of '2026-09-16' for every browser running in IST.
- * Using Date.UTC/getUTCDate/setUTCDate throughout keeps the whole
- * computation in one timezone (UTC) so it never crosses a local/UTC
- * boundary.
- */
-function addDays(iso: string, days: number): string {
-  if (!iso) return ''
-  const [year, month, day] = iso.split('-').map(Number)
-  const date = new Date(Date.UTC(year, month - 1, day))
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
-}
 
 /**
  * ALMS Phase 3, Section 2 - dispatches to POST /api/leave-applications/combined
@@ -45,7 +28,7 @@ function addDays(iso: string, days: number): string {
  * EL/HPL/CCL application, which the backend rejects and this form surfaces
  * as an inline alert.
  */
-export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void }) {
+export function LegacyCombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void }) {
   const leaveTypesQuery = useQuery({
     queryKey: ['leave-types'],
     queryFn: async () => (await apiClient.get<Page<LeaveTypeResponse>>('/leave-types', { params: { size: 50 } })).data.content,
@@ -62,21 +45,26 @@ export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void 
   const [reason, setReason] = useState('')
   const [outstation, setOutstation] = useState<OutstationDetailsValue>({ outstationIntent: false, departureAt: '', returnAt: '', address: '', contact: '' })
 
-  const rhDate = placement === 'prefix' ? addDays(clStartDate, -1) : addDays(clEndDate, 1)
+  const clBoundary = placement === 'prefix' ? clStartDate : clEndDate
+  const rhDateQuery = useQuery({
+    queryKey: ['combined-rh-date', clBoundary, placement],
+    queryFn: async () => (await apiClient.get<{ rhDate: string }>('/leave-applications/combined/rh-date', { params: { boundary: clBoundary, before: placement === 'prefix' } })).data,
+    enabled: Boolean(clBoundary),
+  })
+  const rhDate = rhDateQuery.data?.rhDate ?? ''
   const rhSession: LeaveSession = 'FULL_DAY'
 
   const rhYear = rhDate ? Number(rhDate.slice(0, 4)) : new Date().getFullYear()
   const holidaysQuery = useQuery({
     queryKey: ['holidays-my-restricted-for-combined', rhYear],
-    // Scoped to the caller's own posting location (HolidayController.getMyRestrictedHolidays) -
-    // an unscoped /holidays fetch would return every state's own row for the same festival
-    // (e.g. Ganesh Chaturthi published once per state), showing as several duplicate-looking entries.
-    queryFn: async () => (await apiClient.get<HolidayResponse[]>('/holidays/my-restricted', { params: { year: rhYear } })).data,
+    // Use the employee-scoped eligibility result, including duplicates and application windows.
+    queryFn: async () => (await apiClient.get<RhEligibilityResponse[]>('/leave-applications/standalone-rh/eligibility', { params: { year: rhYear } })).data,
     enabled: Boolean(rhDate),
   })
   // Belt-and-braces dedup by (date, id) in case the same holiday id is ever returned twice.
   const restrictedHolidayOptions = Array.from(
-    new Map((holidaysQuery.data ?? []).map((h) => [`${h.id}-${h.holidayDate}`, h])).values(),
+    new Map((holidaysQuery.data ?? []).filter(h => h.eligible && h.holidayDate === rhDate)
+      .map(h => [`${h.holidayId}-${h.holidayDate}`, h])).values(),
   )
   const matchingHoliday = restrictedHolidayOptions.find((h) => h.holidayDate === rhDate)
 
@@ -84,7 +72,7 @@ export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void 
   // (or the loaded RH list) changes, and clear it if the new date has no match - so a stale
   // selection from a previous date never silently rides along on submit.
   useEffect(() => {
-    setRhHolidayId(matchingHoliday ? String(matchingHoliday.id) : '')
+    setRhHolidayId(matchingHoliday ? String(matchingHoliday.holidayId) : '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rhDate, holidaysQuery.data])
 
@@ -116,7 +104,7 @@ export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void 
 
   const canSubmit =
     Boolean(clType && rhType) &&
-    Boolean(rhHolidayId) &&
+    Boolean(matchingHoliday && String(matchingHoliday.holidayId) === rhHolidayId) &&
     reason.trim().length > 0 &&
     Boolean(clStartDate) && Boolean(clEndDate) &&
     outstationComplete(outstation) &&
@@ -158,12 +146,13 @@ export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void 
               ))}
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <DateField label="CL From Date" required value={clStartDate} onChange={setClStartDate} />
-              <DateField label="CL To Date" required value={clEndDate} onChange={setClEndDate} />
+              <DateField id="combined-cl-from-date" label="CL From Date" required value={clStartDate} onChange={setClStartDate} />
+              <DateField id="combined-cl-to-date" label="CL To Date" required value={clEndDate} onChange={setClEndDate} />
             </div>
-            {rhDate && <p className="text-xs text-slate-500">RH will be applied for {rhDate} ({placement === 'prefix' ? 'day before CL' : 'day after CL'}).</p>}
+            {rhDate && <p className="text-xs text-slate-500">RH will be applied for {formatDate(rhDate)} ({placement === 'prefix' ? 'before CL' : 'after CL'}; intervening weekly offs and gazetted holidays are skipped).</p>}
           </>
 
+        {rhDateQuery.isError && <ErrorState message="Could not resolve the RH date from your working calendar. Please try again." />}
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-600">Restricted Holiday Being Observed</label>
           <select
@@ -174,13 +163,13 @@ export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void 
           >
             <option value="">Select RH...</option>
             {restrictedHolidayOptions.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name} ({h.holidayDate})
+              <option key={h.holidayId} value={h.holidayId}>
+                {h.holidayName} ({formatDate(h.holidayDate)})
               </option>
             ))}
           </select>
-          {rhDate && !matchingHoliday && (
-            <p className="mt-1 text-xs text-amber-600">No restricted holiday is calendared on {rhDate} - double check the date.</p>
+          {rhDate && holidaysQuery.isSuccess && !matchingHoliday && (
+            <p className="mt-1 text-xs text-amber-600">No eligible restricted holiday is available on {formatDate(rhDate)}. Choose different CL dates.</p>
           )}
         </div>
 
@@ -213,4 +202,9 @@ export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void 
       </form>
     </Card>
   )
+}
+
+export function CombinedLeaveApplicationForm({ onSaved }: { onSaved: () => void }) {
+  const [legacy, setLegacy] = useState(false)
+  return <div className="space-y-3"><div className="flex flex-wrap gap-2"><button type="button" aria-pressed={!legacy} onClick={() => setLegacy(false)} className={`rounded-full px-3 py-2 text-xs ${!legacy ? 'bg-brand-forest text-white' : 'bg-slate-100'}`}>Entire absence period</button><button type="button" aria-pressed={legacy} onClick={() => setLegacy(true)} className={`rounded-full px-3 py-2 text-xs ${legacy ? 'bg-brand-forest text-white' : 'bg-slate-100'}`}>Classic prefix / suffix draft</button></div>{legacy ? <LegacyCombinedLeaveApplicationForm onSaved={onSaved} /> : <CombinedLeavePeriodForm onSaved={onSaved} />}</div>
 }

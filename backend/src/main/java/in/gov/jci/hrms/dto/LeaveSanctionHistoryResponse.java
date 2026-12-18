@@ -2,6 +2,7 @@ package in.gov.jci.hrms.dto;
 
 import in.gov.jci.hrms.entity.Employee;
 import in.gov.jci.hrms.entity.LeaveApplication;
+import in.gov.jci.hrms.entity.CombinedLeaveGroup;
 import in.gov.jci.hrms.entity.LeaveApplicationStatus;
 
 import java.math.BigDecimal;
@@ -28,13 +29,14 @@ public record LeaveSanctionHistoryResponse(
                 application.getId(),
                 employee.getEmployeeCode(),
                 employee.getFullName(),
-                application.getLeaveType().getCode(),
-                application.getStartDate(),
-                application.getEndDate(),
-                application.getTotalDays(),
+                CombinedLeaveGroup.code(application),
+                CombinedLeaveGroup.start(application),
+                CombinedLeaveGroup.end(application),
+                CombinedLeaveGroup.days(application),
                 forwardedByName,
                 sanctionedByName,
                 decidedAt,
                 application.getStatus());
     }
 }
+

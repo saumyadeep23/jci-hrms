@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { apiClient } from '../../api/client'
 import { apiError, mockApi } from '../../test/mockApi'
 import { renderWithProviders } from '../../test/renderWithProviders'
 import { LeaveApplicationForm } from './LeaveApplicationForm'
@@ -25,6 +26,25 @@ function setup(balance: unknown = [pool], historical: unknown = []) {
 beforeEach(() => vi.clearAllMocks())
 
 describe('EL application authoritative balance', () => {
+  it('submits EL longer than three days without an attachment or medical upload', async () => {
+    const longDraft = { ...draft, endDate: '2027-03-05' }
+    const onSaved = vi.fn()
+    mockApi({
+      'GET /leave-types': { content: [{ id: 1, code: 'EL', name: 'Earned Leave', active: true }] },
+      'GET /leave-applications/policy/eligibility': [],
+      'GET /leave-balances/mine': [pool],
+      'POST /leave-applications/preview': { valid: true, debitableDays: 5, calendarDays: 5, message: null },
+      'PUT /leave-applications/50': longDraft,
+      'POST /leave-applications/50/submit': { ...longDraft, status: 'SUBMITTED' },
+    })
+    renderWithProviders(<LeaveApplicationForm employeeId={5} mode="edit" application={longDraft} onSaved={onSaved} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit Application' })).toBeEnabled())
+    expect(screen.queryByText(/Supporting Attachment/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Application' }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(apiClient.post).toHaveBeenCalledWith('/leave-applications/50/submit')
+    expect(vi.mocked(apiClient.post).mock.calls.some(([url]) => String(url).includes('/medical-certificate'))).toBe(false)
+  })
   it('displays unified availability and permits a request within it', async () => {
     setup()
     expect(await screen.findByText('Current Balance: 164 Days')).toBeInTheDocument()

@@ -97,7 +97,7 @@ describe('BAS Log Import page', () => {
     await waitFor(() => expect(show).toHaveBeenCalledWith(expect.objectContaining({ tone: 'success' })))
   })
 
-  it('does not require remarks or a manual time for a resolution that links to an existing approved record', async () => {
+  it('requires remarks and accepts an optional reference for HR official duty', async () => {
     mockApi({
       'GET /attendance/bas-log-import/batches': [],
       'GET /attendance/bas-log-import/rows': [pendingRow()],
@@ -107,8 +107,12 @@ describe('BAS Log Import page', () => {
     renderWithProviders(<BasLogImportPage />)
     await user.click(await screen.findByRole('button', { name: 'Resolve' }))
     const dialog = within(screen.getByRole('dialog'))
-    await user.selectOptions(dialog.getByLabelText('Resolution'), 'Official duty (existing approved tour)')
+    await user.selectOptions(dialog.getByLabelText('Resolution'), 'Official duty (HR regularisation)')
     const resolveButton = dialog.getByRole('button', { name: 'Resolve BAS date' })
+    expect(resolveButton).toBeDisabled()
+    await user.type(dialog.getByLabelText(/Remarks/), 'Verified by HR')
+    expect(resolveButton).toBeEnabled()
+    await user.type(dialog.getByLabelText(/Approval\/order reference/), 'Office order 123 dated 15-09-2026')
     expect(resolveButton).toBeEnabled()
     await user.click(resolveButton)
     await waitFor(() =>
@@ -116,9 +120,28 @@ describe('BAS Log Import page', () => {
         resolutionType: 'OFFICIAL_DUTY',
         manualInTime: null,
         manualOutTime: null,
-        remarks: null,
+        remarks: 'Verified by HR',
+        approvalReference: 'Office order 123 dated 15-09-2026',
       }),
     )
+  })
+
+  it('submits HR official duty with remarks alone', async () => {
+    mockApi({
+      'GET /attendance/bas-log-import/batches': [],
+      'GET /attendance/bas-log-import/rows': [pendingRow()],
+      'POST /attendance/bas-log-import/pending/10/resolve': {},
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    await user.click(await screen.findByRole('button', { name: 'Resolve' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.selectOptions(dialog.getByLabelText('Resolution'), 'Official duty (HR regularisation)')
+    await user.type(dialog.getByLabelText(/Remarks/), 'On tour to Siliguri & Malda')
+    await user.click(dialog.getByRole('button', { name: 'Resolve BAS date' }))
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/attendance/bas-log-import/pending/10/resolve', {
+      resolutionType: 'OFFICIAL_DUTY', manualInTime: null, manualOutTime: null, remarks: 'On tour to Siliguri & Malda',
+    }))
   })
 
   it('switches to the Resolved tab and shows the resolution type, linked record and resolver', async () => {
@@ -283,6 +306,33 @@ describe('BAS Log Import page', () => {
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/attendance/bas-log-import/staged-rows/bulk-disposition', { rowIds: [88], disposition: 'PENDING_CLASSIFICATION', reason: 'Awaiting device-office verification' }))
   })
 
+  it.each(['UNDER_REVIEW', 'SUBMITTED'])('offers undo only before submission (%s)', async (workflow_status) => {
+    mockApi({
+      'GET /attendance/bas-log-import/batches/7/review-summary': { incomplete_undecided: 0 },
+      'GET /attendance/bas-log-import/batches/7/review': [
+        { id: 88, validation_status: 'INCOMPLETE', disposition: 'PENDING_CLASSIFICATION' },
+      ],
+      'GET /attendance/bas-log-import/rows': [],
+      'GET /attendance/bas-log-import/batches': [batch({ id: 7, workflow_status })],
+      'POST /attendance/bas-log-import/batches/7/revalidate': {},
+      'POST /attendance/bas-log-import/staged-rows/88/disposition': {},
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<BasLogImportPage />)
+    const batchSelect = screen.getByLabelText('Batch to review')
+    await within(batchSelect).findByRole('option', { name: /bas-oct.xlsx/ })
+    await user.selectOptions(batchSelect, '7')
+    await screen.findByText('PENDING_CLASSIFICATION')
+    if (workflow_status === 'SUBMITTED') {
+      expect(screen.queryByRole('button', { name: 'Undo decision' })).not.toBeInTheDocument()
+      return
+    }
+    await user.click(screen.getByRole('button', { name: 'Undo decision' }))
+    expect(apiClient.post).toHaveBeenCalledWith('/attendance/bas-log-import/staged-rows/88/disposition', {
+      disposition: 'UNDECIDED', reason: null,
+    })
+  })
+
   it('captures both missing punches in one correction action', async () => {
     const blankRow = {
       id: 53, batch_id: 7, employee_code: 'EMP-6', full_name: 'G H', attendance_date: '2026-09-21',
@@ -363,7 +413,7 @@ describe('BAS Log Import page', () => {
     await waitFor(() => expect(within(batchSelect).getByRole('option', { name: /bas-oct.xlsx/ })).toBeInTheDocument())
     await user.selectOptions(batchSelect, '7')
     expect(await screen.findByText(/EL — Earned Leave/)).toBeInTheDocument()
-    expect(screen.getByText('Override blocked: approved leave')).toBeInTheDocument()
+    expect(screen.getByText('Protected by approved leave - automatically skipped')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Override BAS punch' })).not.toBeInTheDocument()
   })
 

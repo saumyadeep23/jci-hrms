@@ -116,6 +116,7 @@ public class AttendanceAggregationService {
     private final Clock clock;
     /** Optional only for direct unit construction; Spring always injects the approved office-day policy overlay. */
     @Autowired(required = false) private OfficeAttendanceConcessionService officeAttendanceConcessionService;
+    @Autowired private BasOfficialDutyService basOfficialDutyService;
 
     @Autowired
     public AttendanceAggregationService(DailyAttendanceRepository dailyAttendanceRepository,
@@ -266,6 +267,15 @@ public class AttendanceAggregationService {
                         "Cannot evaluate " + date + " yet - no punches recorded for today"));
     }
 
+    /** Joins the HR resolution transaction so evidence and attendance commit or roll back together. */
+    @Transactional
+    public void evaluateRecordedOfficialDuty(Long employeeId, LocalDate date) {
+        LocalDate today = LocalDate.now(clock);
+        if (date.isAfter(today)) throw new BusinessRuleViolationException("Cannot evaluate a future date: " + date);
+        evaluateAndPersist(resolveEmployee(employeeId), date, today, "BAS_HR_OFFICIAL_DUTY")
+                .orElseThrow(() -> new BusinessRuleViolationException("Official-duty attendance could not be evaluated"));
+    }
+
     private Optional<DailyAttendanceDetailResponse> evaluateAndPersist(Employee employee, LocalDate date, LocalDate today, String reason) {
         dayLock.lock(employee.getId(), date);   // serialise this employee-day: every evaluation sees ALL committed evidence and never races the row creation
         List<AttendanceRegularizationApplication> regularizations = regularizationRepository.findByEmployeeIdAndAttendanceDate(employee.getId(), date);
@@ -340,6 +350,7 @@ public class AttendanceAggregationService {
         String source = regularizationApproved && status == AttendanceDetailStatus.PRESENT ? "REGULARIZATION"
                 : saved.getLeaveApplication() != null ? "LEAVE"
                 : saved.getTourRequest() != null ? "TOUR"
+                : status == AttendanceDetailStatus.ON_TOUR ? "HR_OFFICIAL_DUTY"
                 : status == AttendanceDetailStatus.HOLIDAY || status == AttendanceDetailStatus.WEEKOFF ? "CALENDAR"
                 : status == AttendanceDetailStatus.WORKED_HOLIDAY || status == AttendanceDetailStatus.WORKED_WEEKOFF ? "CALENDAR_WORK"
                 : result.inTime() == null && result.outTime() == null ? "NONE" : "PUNCH";
@@ -408,9 +419,15 @@ public class AttendanceAggregationService {
         // Step 1b: approved tour/official duty - also resolved regardless of
         // punches (a punch on a tour day is expected/allowed, not a
         // conflict - it just adds a "Tour + Punched" note to the remarks).
-        Optional<PipelineResult> tourResult = evaluateTour(employee, date, !punches.isEmpty());
+        Optional<PipelineResult> tourResult = evaluateTour(employee, date, firstIn, lastOut, shiftDetails, regularizations);
         if (tourResult.isPresent()) {
             return tourResult.get();
+        }
+
+        // HR-recorded official duty is attendance evidence, independent of a tour request.
+        if (basOfficialDutyService != null && basOfficialDutyService.covers(employee.getId(), date)) {
+            return new PipelineResult(AttendanceDetailStatus.ON_TOUR, "Official duty recorded by HR (BAS resolution)", null, null,
+                    firstIn.orElse(null), lastOut.orElse(null), null);
         }
 
         // Step 1c: an APPROVED regularization is the authoritative correction of the punch evidence - a later re-evaluation must never undo it.
@@ -529,7 +546,19 @@ public class AttendanceAggregationService {
             }
             return Optional.of(leave);
         }
-        return Optional.of(evaluateHalfDayLeave(application, firstIn, lastOut, shift));
+        int leaveMask = application.getLeaveSession() == LeaveSession.FIRST_HALF ? 1 : 2;
+        var matchingTours = tourRequestRepository.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                employee.getId(), TourRequestStatus.APPROVED, date, date);
+        for (TourRequest tour : matchingTours) {
+            if ((tour.sessionsOn(date) & leaveMask) == 0) {
+                return Optional.of(new PipelineResult(AttendanceDetailStatus.HALF_DAY_PRESENT,
+                    "Half-day sanctioned leave + " + tour.getRequestNumber() + " (official tour)", application, tour,
+                    firstIn.orElse(null), lastOut.orElse(null), null));
+            }
+        }
+        PipelineResult halfLeave = evaluateHalfDayLeave(application, firstIn, lastOut, shift);
+        if (!matchingTours.isEmpty()) halfLeave = halfLeave.withConflict("LEAVE_TOUR_CONFLICT");
+        return Optional.of(halfLeave);
     }
 
     /**
@@ -564,17 +593,49 @@ public class AttendanceAggregationService {
                 firstIn.orElse(null), lastOut.orElse(null), hours);
     }
 
-    private Optional<PipelineResult> evaluateTour(Employee employee, LocalDate date, boolean hasPunches) {
+    private Optional<PipelineResult> evaluateTour(Employee employee, LocalDate date,
+            Optional<Instant> firstIn, Optional<Instant> lastOut, ShiftDetails shiftDetails,
+            List<AttendanceRegularizationApplication> regularizations) {
         List<TourRequest> tours = tourRequestRepository
                 .findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
                         employee.getId(), TourRequestStatus.APPROVED, date, date);
-        if (tours.isEmpty()) {
-            return Optional.empty();
-        }
+        if (tours.isEmpty()) return Optional.empty();
         TourRequest tour = tours.get(0);
+        int mask = 0;
+        boolean overlap = false;
+        for (TourRequest t : tours) {
+            int next = t.sessionsOn(date);
+            if ((mask & next) != 0) overlap = true;
+            mask |= next;
+        }
         String remarks = "Official Tour / OD - Sanctioned to " + tour.getDestination()
-                + (hasPunches ? " (Tour + Punched)" : "");
-        return Optional.of(new PipelineResult(AttendanceDetailStatus.ON_TOUR, remarks, null, tour, null, null, null));
+                + (firstIn.isPresent() || lastOut.isPresent() ? " (Tour + Punched)" : "");
+        if (tour.getDetailsJson() != null) remarks += " [" + tour.getRequestNumber() + "]";
+        Optional<PipelineResult> calendar = evaluateCalendar(employee, date, shiftDetails);
+        if (calendar.isPresent()) {
+            PipelineResult c = calendar.get();
+            return Optional.of(new PipelineResult(c.detailStatus(), c.remarks() + "; " + remarks, null, tour,
+                    firstIn.orElse(null), lastOut.orElse(null), null));
+        }
+        long worked = workedMinutes(firstIn, lastOut);
+        AttendanceDetailStatus status = AttendanceDetailStatus.ON_TOUR;
+        if (mask != 3) {
+            ShiftMaster shift = shiftDetails.shift();
+            LocalTime windowStart = mask == 1 ? FIRST_HALF_PUNCH_WINDOW_START : shift.getStartTime();
+            LocalTime windowEnd = mask == 1 ? FIRST_HALF_PUNCH_WINDOW_END : graceCutoff(shift);
+            boolean oppositeSessionWorked = firstIn.map(this::localTime)
+                    .map(time -> !time.isBefore(windowStart) && !time.isAfter(windowEnd)).orElse(false)
+                    && worked >= halfDayMinutes(shift);
+            boolean regularized = regularizations.stream().anyMatch(r -> r.getApprovalStatus() == ApprovalStatus.APPROVED);
+            remarks += mask == 1 ? " (First Half)" : " (Second Half)";
+            if (!oppositeSessionWorked && !regularized) {
+                status = AttendanceDetailStatus.HALF_DAY_ABSENT;
+                remarks += "; other half attendance not established";
+            } else remarks += "; other half present";
+        }
+        PipelineResult result = new PipelineResult(status, remarks, null, tour,
+                firstIn.orElse(null), lastOut.orElse(null), firstIn.isPresent() && lastOut.isPresent() ? toHours(worked) : null);
+        return Optional.of(overlap ? result.withConflict("TOUR_OVERLAP") : result);
     }
 
     /**

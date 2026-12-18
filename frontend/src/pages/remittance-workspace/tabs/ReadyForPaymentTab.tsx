@@ -51,6 +51,7 @@ export function ReadyForPaymentTab() {
 
   return (
     <div className="space-y-4">
+      <p className="text-sm text-slate-600">Sanctioned claim payments awaiting payee checks are listed in Payment Preparation. {hasPermission('REMITTANCE_PREPARE') && <a className="font-medium underline" href="/remittance-workspace?tab=preparation">Open payee verification</a>}</p>
       <Card>
         <div className="flex flex-wrap items-end gap-3">
           <div>
@@ -88,7 +89,7 @@ export function ReadyForPaymentTab() {
               {filtered.map((row) => (
                 <tr key={`${row.sourceType}:${row.sourceId}`} className="border-t border-slate-100">
                   <td className="py-1.5"><Badge tone="neutral">{SOURCE_TYPE_LABELS[row.sourceType]}</Badge></td>
-                  <td className="py-1.5">{row.employeeName} <span className="text-slate-400">({row.employeeCode})</span></td>
+                  <td className="py-1.5">{row.employeeName} <span className="text-slate-400">({row.employeeCode})</span>{row.recipientName && <div>Payee: {row.recipientName}</div>}</td>
                   <td className="py-1.5 text-slate-500">{row.statusName}</td>
                   <td className="py-1.5 text-right tabular-nums font-medium">₹{row.amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
                   <td className="py-1.5 text-right">

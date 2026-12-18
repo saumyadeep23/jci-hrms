@@ -458,6 +458,10 @@ public class PayrollBatchComputationService {
                     "Payroll batch " + batchId + " must be DRAFT or CALCULATED to (re)compute but is " + batch.getStatus());
         }
 
+        if (batch.isHistoricalImport()) {
+            throw new BusinessRuleViolationException("Imported payroll figures cannot be recalculated. Review and certify the imported batch for HR finalisation.");
+        }
+
         payrollMonthlyRecordRepository.deleteByBatch_Id(batchId);
         payrollMonthlyTdsComputationRepository.deleteByPayrollBatch_IdAndBatchRunVersion(batchId, batch.getRunVersion());
         for (LeaveEncashmentApplication released : encashmentRepository.findByPayrollBatch_IdAndPayrollProcessedFalse(batchId)) {
@@ -1345,6 +1349,9 @@ public class PayrollBatchComputationService {
     public PayrollBatch finalizeBatch(Long batchId, Long finalizedByEmployeeId) {
         PayrollBatch batch = payrollBatchRepository.lockForUpdate(batchId)
                 .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
+        if (batch.isHistoricalImport()) {
+            throw new BusinessRuleViolationException("Use imported payroll certification to finalise this batch without recalculating legacy figures.");
+        }
         if (payrollBatchCalculationAttemptRepository.existsByPayrollBatch_IdAndStatusIn(batchId,
                 List.of(PayrollBatchCalculationAttemptStatus.INITIATED, PayrollBatchCalculationAttemptStatus.RUNNING))) {
             throw new CalculationInProgressException(

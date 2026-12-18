@@ -53,6 +53,25 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class IncrementProcessingServiceTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "31260.00,31260", "31260.50,31260", "31260.99,31260",
+            "31261.00,31270", "31261.01,31270", "31269.99,31270", "31270.00,31270"
+    })
+    void revisedBasicRounding_obeysOneRupeeThreshold(String raw, String expected) {
+        assertThat(IncrementProcessingService.roundToNearestTen(new BigDecimal(raw)))
+                .isEqualByComparingTo(expected);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "30350,31260", "22820,23510", "61800,63660", "30351,31270"
+    })
+    void annualIncrement_roundsFinalBasicRatherThanIncrement(String basic, String expected) {
+        assertThat(IncrementProcessingService.incrementedBasic(new BigDecimal(basic)))
+                .isEqualByComparingTo(expected);
+    }
+
     @Mock
     private JdbcTemplate jdbcTemplate;
     @Mock

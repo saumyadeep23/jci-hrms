@@ -246,6 +246,8 @@ public class PayrollBatch implements Auditable {
         return hrRemarks;
     }
 
+    public void setHrRemarks(String hrRemarks) { this.hrRemarks = hrRemarks; }
+
     public Employee getFinanceApprovedBy() {
         return financeApprovedBy;
     }
@@ -310,7 +312,7 @@ public class PayrollBatch implements Auditable {
         return updatedAt;
     }
 
-    /** Historical imports are completed records brought across from the legacy payroll system, not batches in the live HR/Finance workflow. */
+    /** Origin of the salary figures; approval and payment are tracked independently. */
     public boolean isHistoricalImport() {
         return historicalImportId != null;
     }
@@ -345,6 +347,10 @@ public class PayrollBatch implements Auditable {
         snapshot.put("totalEmployees", totalEmployees);
         snapshot.put("totalGross", totalGross);
         snapshot.put("totalNet", totalNet);
+        snapshot.put("historicalImportId", historicalImportId);
+        snapshot.put("hrFinalizedBy", hrFinalizedBy == null ? null : hrFinalizedBy.getId());
+        snapshot.put("hrFinalizedAt", hrFinalizedAt);
+        snapshot.put("hrRemarks", hrRemarks);
         return snapshot;
     }
 }

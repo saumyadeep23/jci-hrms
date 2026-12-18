@@ -153,6 +153,10 @@ public class TravelClaimJourneyLeg {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
+    @Column(name = "actual_fare_claim", nullable = false)
+    private boolean actualFareClaim;
+    public boolean isActualFareClaim() { return actualFareClaim; }
+    public void setActualFareClaim(boolean value) { actualFareClaim = value; }
     public TravelClaimJourneyLeg() {}
 
     public Long getId() { return id; }

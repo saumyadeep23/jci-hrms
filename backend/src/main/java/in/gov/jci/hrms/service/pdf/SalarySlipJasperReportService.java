@@ -55,8 +55,8 @@ import java.util.Objects;
  * <h2>Field mapping</h2>
  * The templates' field catalog is a flat legacy Oracle schema (one row per EMP_SAL_DATA month) that
  * predates several real JCI HRMS heads and several ad-hoc legacy ones that have no HRMS equivalent at
- * all (Personal Pay, Special Pay, Washing Allowance, DA Arrears, Shift Allowance proxy, Special Charge
- * Allowance, Special Earning 1, Union Subscription, Co-operative recovery, generic Adjustment Deduction,
+ * all (Personal Pay, Special Pay, Washing Allowance, Shift Allowance proxy,
+ * Special Earning 1, Union Subscription, Co-operative recovery, generic Adjustment Deduction,
  * Special Deduction 1/2) - those map to zero, which the template already renders as a blank/zero cell.
  * Two deliberate adaptations: the template has a single "IDA" field for Dearness Allowance regardless
  * of scale type, so CDA-scale DA (payroll head 7) is posted into that same field as IDA-scale DA (head
@@ -77,11 +77,14 @@ public class SalarySlipJasperReportService {
     private static final int HEAD_DA_IDA = 8;
     private static final int HEAD_HRA = 9;
     private static final int HEAD_TRANSPORT = 10;
+    private static final int HEAD_ARREAR_DA = 14;
     private static final int HEAD_PROCUREMENT_ALLOWANCE = 16;
     private static final int HEAD_ADJ_EARN = 17;
+    private static final int HEAD_SPECIAL_CHARGE_ALLOWANCE = 18;
     private static final int HEAD_ENCASHMENT = 20;
     private static final int HEAD_REMOTE_AREA = 21;
     private static final int HEAD_CEA = 22;
+    private static final int HEAD_ARREAR_TRANSPORT = 24;
     private static final int HEAD_CPF = 27;
     private static final int HEAD_ARREAR_CPF = 29;
     private static final int HEAD_CPFLOAN_PRIN = 30;
@@ -223,11 +226,10 @@ public class SalarySlipJasperReportService {
                 : "");
 
         // Legacy ad-hoc heads/columns with no current HRMS equivalent - see this class's own javadoc.
-        // None of these are actually placed on the template's canvas (confirmed against its $F{} usage),
-        // so the exact value never renders - BigDecimal.ZERO/"" are here only to match each field's own
-        // declared Java type, in case a future template revision does place one of them.
-        for (String noEquivalentAmount : List.of("PP", "SPL_PAY", "WASH_ALLOW", "OT", "ARR_DA", "SHIFTG_ALLOW",
-                "SPL_CHG_ALLOW", "SPL_EARN_1", "UNION_SUBS", "ADJ_DEDN", "SPL_DEDUC_1", "SPL_DEDUC_2",
+        // Preserve declared types for legacy fields without a mapped HRMS salary head.
+        // DA arrears and Special/Charge Allowance have real heads and are populated below.
+        for (String noEquivalentAmount : List.of("PP", "SPL_PAY", "WASH_ALLOW", "OT", "SHIFTG_ALLOW",
+                "SPL_EARN_1", "UNION_SUBS", "ADJ_DEDN", "SPL_DEDUC_1", "SPL_DEDUC_2",
                 "VPF", "SCL_MIN", "SCL_MAX")) {
             row.put(noEquivalentAmount, BigDecimal.ZERO);
         }
@@ -242,11 +244,14 @@ public class SalarySlipJasperReportService {
         BigDecimal ida = head(headLines, HEAD_DA_IDA, EARNING);
         row.put("CDA", BigDecimal.ZERO);
         row.put("IDA", cda.signum() != 0 ? cda : ida);
+        row.put("ARR_DA", head(headLines, HEAD_ARREAR_DA, EARNING));
         row.put("HRA", head(headLines, HEAD_HRA, EARNING));
         row.put("RMT_AREA_ALLOW", head(headLines, HEAD_REMOTE_AREA, EARNING));
-        row.put("TRANS_ALLOW", head(headLines, HEAD_TRANSPORT, EARNING));
+        // The template has one transport line, so include its separately posted arrear head.
+        row.put("TRANS_ALLOW", head(headLines, HEAD_TRANSPORT, EARNING).add(head(headLines, HEAD_ARREAR_TRANSPORT, EARNING)));
         row.put("PROC_ALLOW", head(headLines, HEAD_PROCUREMENT_ALLOWANCE, EARNING));
         row.put("ADJ_EARN", head(headLines, HEAD_ADJ_EARN, EARNING));
+        row.put("SPL_CHG_ALLOW", head(headLines, HEAD_SPECIAL_CHARGE_ALLOWANCE, EARNING));
         row.put("ENCASH_AMT", head(headLines, HEAD_ENCASHMENT, EARNING));
         row.put("CEA", head(headLines, HEAD_CEA, EARNING));
 
@@ -347,10 +352,25 @@ public class SalarySlipJasperReportService {
         if (locCode == null || locCode.isBlank()) {
             return "";
         }
-        return regionalOfficeRepository.findByCode(locCode)
-                .map(RegionalOffice::getName)
-                .map(name -> locCode + "-" + name)
-                .orElse(locCode);
+        String code = locCode.strip();
+        var exact = regionalOfficeRepository.findByCode(code);
+        if (exact.isPresent()) {
+            return exact.get().getCode() + "-" + exact.get().getName();
+        }
+        // Numeric legacy imports can lose leading zeros (November "1" versus master "01").
+        // Resolve business codes only, never database IDs or the employee's current posting.
+        if (code.matches("[0-9]+")) {
+            String numericCode = code.replaceFirst("^0+(?!$)", "");
+            var matches = regionalOfficeRepository.findAll().stream()
+                    .filter(office -> office.getCode() != null && office.getCode().matches("[0-9]+"))
+                    .filter(office -> office.getCode().replaceFirst("^0+(?!$)", "").equals(numericCode))
+                    .toList();
+            if (matches.size() == 1) {
+                RegionalOffice office = matches.getFirst();
+                return office.getCode() + "-" + office.getName();
+            }
+        }
+        return code;
     }
 
     private BigDecimal head(List<PayrollHeadLineResponse> lines, int headCount, String category) {

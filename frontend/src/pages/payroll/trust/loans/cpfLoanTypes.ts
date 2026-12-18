@@ -59,6 +59,7 @@ export const RECOVERY_STATUS_OPTIONS: { value: CpfLoanRecoveryStatus | ''; label
   { value: 'CURRENT', label: 'Current' },
   { value: 'DUE_THIS_MONTH', label: 'Due This Month' },
   { value: 'OVERDUE', label: 'Overdue' },
+  { value: 'RECONCILIATION_REQUIRED', label: 'Reconciliation required' },
   { value: 'RECOVERED', label: 'Recovered' },
   { value: 'NOT_APPLICABLE', label: 'Not Applicable' },
 ]

@@ -55,6 +55,8 @@ class TravelClaimCalculationServiceTest {
     @Mock private TravelClaimOvernightStayRepository stayRepository;
     @Mock private TravelClaimCalculationSnapshotRepository snapshotRepository;
     @Mock private TadaPolicyEligibilityResolver resolver;
+    @Mock private TravelClassMasterService travelClasses;
+    @Mock private in.gov.jci.hrms.repository.TravelClaimDocumentRepository documents;
 
     private TravelClaimCalculationService service;
     private GradeScaleMaster gradeScale;
@@ -62,7 +64,9 @@ class TravelClaimCalculationServiceTest {
     @BeforeEach
     void setUp() {
         service = new TravelClaimCalculationService(
-                claimRepository, legRepository, stayRepository, snapshotRepository, resolver, new ObjectMapper());
+                claimRepository, legRepository, stayRepository, snapshotRepository, resolver, new ObjectMapper(), travelClasses, documents);
+        org.mockito.Mockito.lenient().when(travelClasses.compare(any(), any(), any(), any(), any()))
+                .thenReturn(new TravelClassMasterService.Comparison("WITHIN_ENTITLEMENT", "Class checked"));
         gradeScale = new GradeScaleMaster("E5", Cadre.EXECUTIVE, 5, false, new BigDecimal("50000"), new BigDecimal("90000"));
         ReflectionTestUtils.setField(gradeScale, "id", 10L);
     }
@@ -174,6 +178,40 @@ class TravelClaimCalculationServiceTest {
         assertThat(response.totals().journeyTotal()).isEqualByComparingTo("4500.00");
         assertThat(response.hasPolicyConfigurationGap()).isFalse();
         assertThat(response.hasNonAdmissibleItem()).isFalse();
+        leg.setFareAmount(new BigDecimal("3200.00"));
+        var refreshed = service.calculateDraftAndSnapshot(CLAIM_ID, EMPLOYEE_CODE);
+        assertThat(refreshed.totals().journeyTotal()).isEqualByComparingTo("3200.00");
+        assertThat(response.totals().journeyTotal()).isEqualByComparingTo("4500.00");
+    }
+
+    @Test
+    void higherClassIsFlaggedAndExcludedFromPayableTotal() {
+        TravelClaim claim = claim(EMPLOYEE_CODE, gradeScale);
+        TravelClaimJourneyLeg leg = airLeg(LocalDate.of(2026, 3, 1), new BigDecimal("4500.00"));
+        leg.setTourNature(null); // isolate journey-leg computation from the per-day local-tour/outstation branches
+
+        when(claimRepository.findByIdForUpdate(CLAIM_ID)).thenReturn(Optional.of(claim));
+        when(legRepository.findByClaim_IdOrderBySequenceNoAsc(CLAIM_ID)).thenReturn(List.of(leg));
+        when(stayRepository.findByClaim_IdOrderBySequenceNoAsc(CLAIM_ID)).thenReturn(List.of());
+        when(resolver.resolveJourney(eq(gradeScale), eq("AIR"), eq("ECONOMY"), any()))
+                .thenReturn(TadaJourneyResolution.resolved(1L, "JCI_TADA_2017", 1, LocalDate.of(2017, 1, 1), null,
+                        100L, 10L, "E5", "AIR", "ECONOMY", "EC", "Economy", "ACTUAL", null, null, LocalDate.of(2026, 3, 1)));
+        when(snapshotRepository.findByClaim_IdOrderBySnapshotVersionDesc(CLAIM_ID)).thenReturn(List.of());
+        when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        when(travelClasses.compare(any(), any(), any(), any(), any())).thenReturn(
+                new TravelClassMasterService.Comparison("ABOVE_ENTITLED_CLASS", "Travelled Business (rank 3); entitlement Economy (rank 1)"));
+        TravelClaimCalculationResponse response = service.calculateAndSnapshot(CLAIM_ID, EMPLOYEE_CODE, "actor");
+
+        assertThat(response.journeyEligibility()).hasSize(1);
+        assertThat(response.journeyEligibility().get(0).eligibleAmount()).isNull();
+        assertThat(response.totals().journeyTotal()).isNull();
+        assertThat(response.hasIncompleteInput()).isTrue();
+        assertThat(response.journeyEligibility().get(0).state()).isEqualTo("ABOVE_ENTITLED_CLASS");
+        assertThat(response.journeyEligibility().get(0).eligibleAmount()).isNull();
+        assertThat(response.warningsAndGaps()).anyMatch(w -> w.contains("rank 3"));
+        assertThat(response.hasPolicyConfigurationGap()).isFalse();
+        assertThat(response.hasNonAdmissibleItem()).isFalse();
     }
 
     // ---- Snapshot versioning: never overwrites, always increments -----------------------
@@ -220,7 +258,7 @@ class TravelClaimCalculationServiceTest {
     // ---- Partial retention: one component deferred never blanks a sibling component -----
 
     @Test
-    void calculateAndSnapshot_accommodationDeferred_journeyStillComputed() {
+    void calculateAndSnapshot_noRecordedStay_doesNotInventAccommodation() {
         TravelClaim claim = claim(EMPLOYEE_CODE, gradeScale);
         claim.setTourNature("OUTSTATION");
         TravelClaimJourneyLeg outboundAir = airLeg(LocalDate.of(2026, 3, 1), new BigDecimal("2000.00"));
@@ -246,9 +284,72 @@ class TravelClaimCalculationServiceTest {
         TravelClaimCalculationResponse response = service.calculateAndSnapshot(CLAIM_ID, EMPLOYEE_CODE, "actor");
 
         assertThat(response.totals().journeyTotal()).isEqualByComparingTo("2000.00");
-        assertThat(response.totals().accommodationTotal()).isNull();
-        assertThat(response.hasAmountDeferredToTa3()).isTrue();
+        assertThat(response.totals().accommodationTotal()).isEqualByComparingTo("0");
+        assertThat(response.hasAmountDeferredToTa3()).isFalse();
         assertThat(response.totals().daTotal()).isEqualByComparingTo("500.00"); // 500 * 100% (full day, 180 min... see note below
         assertThat(response.totals().grandTotal()).isEqualByComparingTo("2500.00"); // journey + DA only; accommodation excluded, not zeroed
     }
+    @Test
+    void oneRecordedNightProducesOneAccommodationPaymentAndTwoDaysDa() {
+        TravelClaim c = claim(EMPLOYEE_CODE, gradeScale); c.setTourNature("OUTSTATION");
+        var leg = airLeg(LocalDate.of(2026, 11, 26), BigDecimal.ZERO);
+        leg.setOfficeArranged(true); leg.setArrivalDate(LocalDate.of(2026, 11, 27)); leg.setArrivalTime(LocalTime.of(23, 50));
+        leg.setTourLocation(tourLocation("OTHERS"));
+        var stay = new in.gov.jci.hrms.entity.TravelClaimOvernightStay();
+        ReflectionTestUtils.setField(stay, "id", 55L);
+        stay.setSequenceNo(1); stay.setStayDate(LocalDate.of(2026, 11, 26)); stay.setNumberOfNights(1);
+        stay.setCheckInDateTime(java.time.LocalDateTime.of(2026, 11, 26, 23, 30));
+        stay.setCheckOutDateTime(java.time.LocalDateTime.of(2026, 11, 27, 10, 0));
+        stay.setAccommodationType("HOTEL"); stay.setTourLocation(leg.getTourLocation()); stay.setClaimedAmount(new BigDecimal("1500"));
+        when(claimRepository.findByIdForUpdate(CLAIM_ID)).thenReturn(Optional.of(c));
+        when(legRepository.findByClaim_IdOrderBySequenceNoAsc(CLAIM_ID)).thenReturn(List.of(leg));
+        when(stayRepository.findByClaim_IdOrderBySequenceNoAsc(CLAIM_ID)).thenReturn(List.of(stay));
+        when(documents.existsByClaim_IdAndCategoryAndStay_Id(CLAIM_ID, "ACCOMMODATION_BILL", 55L)).thenReturn(true);
+        when(resolver.resolveOutstation(eq(gradeScale), eq("OTHERS"), any())).thenReturn(
+                TadaOutstationResolution.resolved(1L, "JCI_TADA_2017", 1, LocalDate.of(2017, 1, 1), null,
+                        70L, 10L, "E5", "OTHERS", "CEILING", new BigDecimal("2000"), "FIXED", new BigDecimal("560"), null, LocalDate.of(2026, 11, 26)));
+        when(resolver.resolveDaDuration(org.mockito.ArgumentMatchers.anyInt(), eq("OUTSTATION"), any())).thenReturn(
+                TadaDaDurationResolution.resolved(1L, "JCI_TADA_2017", 1, LocalDate.of(2017, 1, 1), null,
+                        90L, "OUTSTATION", 0, true, 1440, true, new BigDecimal("100"), "full day", 180, LocalDate.of(2026, 11, 26)));
+        when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        var response = service.calculateAndSnapshot(CLAIM_ID, EMPLOYEE_CODE, "actor");
+        assertThat(response.accommodation()).hasSize(1);
+        assertThat(response.accommodation().getFirst().date()).isEqualTo(LocalDate.of(2026, 11, 26));
+        assertThat(response.totals().accommodationTotal()).isEqualByComparingTo("1500");
+        assertThat(response.totals().daTotal()).isEqualByComparingTo("1120");
+        assertThat(response.totals().grandTotal()).isEqualByComparingTo("2620");
+    }
+
+    @Test
+    void ownCarUsesConfiguredTaxiMileageInsteadOfRequiringASeparatePerKmEntitlement() {
+        TravelClaim c = claim(EMPLOYEE_CODE, gradeScale);
+        var leg = airLeg(LocalDate.of(2026, 11, 27), null);
+        leg.setJourneyMode("ROAD"); leg.setRoadVehicleType("CAR"); leg.setSelfVehicleMileageClaim(true); leg.setDistanceKm(new BigDecimal("15"));
+        when(claimRepository.findByIdForUpdate(CLAIM_ID)).thenReturn(Optional.of(c));
+        when(legRepository.findByClaim_IdOrderBySequenceNoAsc(CLAIM_ID)).thenReturn(List.of(leg));
+        when(stayRepository.findByClaim_IdOrderBySequenceNoAsc(CLAIM_ID)).thenReturn(List.of());
+        when(resolver.resolveRoad(eq(gradeScale), eq("CAR"), any())).thenReturn(
+                in.gov.jci.hrms.dto.TadaRoadResolution.resolved(1L, "JCI_TADA_2017", 1, LocalDate.of(2017, 4, 1), null,
+                        1L, 10L, "E5", "TAXI", "ACTUAL_UP_TO_RATE_CEILING", new BigDecimal("16"), null, null, LocalDate.of(2026, 11, 27)));
+        when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        var result = service.calculateAndSnapshot(CLAIM_ID, EMPLOYEE_CODE, "actor");
+        assertThat(result.roadEligibility().getFirst().state()).isEqualTo("RESOLVED");
+        assertThat(result.totals().roadTotal()).isEqualByComparingTo("240");
+        verify(documents, never()).existsByClaim_IdAndCategoryAndLeg_Id(any(), any(), any());
+    }
+
+    @Test void automaticDraftCalculationReplacesOldResultsEvenWithMissingBoundaryTime() {
+        TravelClaim claim = claim(EMPLOYEE_CODE, gradeScale);
+        var leg = airLeg(LocalDate.of(2026, 3, 1), BigDecimal.TEN);
+        leg.setDepartureTime(null);
+        when(claimRepository.findByIdForUpdate(CLAIM_ID)).thenReturn(Optional.of(claim));
+        when(legRepository.findByClaim_IdOrderBySequenceNoAsc(CLAIM_ID)).thenReturn(List.of(leg));
+        when(resolver.resolveJourney(any(), any(), any(), any()))
+                .thenReturn(TadaJourneyResolution.unresolved("Draft entitlement incomplete", LocalDate.of(2026, 3, 1)));
+        when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        var result = service.calculateDraftAndSnapshot(CLAIM_ID, EMPLOYEE_CODE);
+        assertThat(result.hasIncompleteInput()).isTrue();
+        verify(snapshotRepository).save(any());
+    }
+
 }

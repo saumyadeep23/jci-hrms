@@ -23,7 +23,9 @@ import java.util.Set;
 public class RemittanceEligibilityService {
 
     public record ReadyItem(String sourceType, Long sourceId, Long employeeId, String employeeCode,
-                             String employeeName, Long officeId, BigDecimal amount, String statusName) {}
+                             String employeeName, Long officeId, BigDecimal amount, String statusName,String recipientName) {
+        public ReadyItem(String type,Long sourceId,Long employeeId,String code,String name,Long officeId,BigDecimal amount,String status){this(type,sourceId,employeeId,code,name,officeId,amount,status,null);}
+    }
 
     private final PayrollBatchRepository payrollBatches;
     private final PayrollMonthlyRecordRepository payrollMonthlyRecords;
@@ -31,6 +33,13 @@ public class RemittanceEligibilityService {
     private final SupplementaryDisbursementRepository supplementaryDisbursements;
     private final TerminalSettlementBeneficiaryRepository terminalSettlementBeneficiaries;
     private final RemittanceAllocationRepository allocations;
+    private EmployeeBankAccountRepository bankAccounts;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RemittanceEligibilityService(PayrollBatchRepository payroll,PayrollMonthlyRecordRepository records,ClaimSupplementaryBillRepository claims,
+            SupplementaryDisbursementRepository leave,TerminalSettlementBeneficiaryRepository terminal,RemittanceAllocationRepository allocations,EmployeeBankAccountRepository banks){
+        this(payroll,records,claims,leave,terminal,allocations);this.bankAccounts=banks;
+    }
 
     public RemittanceEligibilityService(PayrollBatchRepository payrollBatches, PayrollMonthlyRecordRepository payrollMonthlyRecords,
                                          ClaimSupplementaryBillRepository claimSupplementaryBills,
@@ -52,6 +61,7 @@ public class RemittanceEligibilityService {
         List<ReadyItem> result = new ArrayList<>();
         Set<Long> allocatedPayroll = Set.copyOf(allocations.findReservedSourceIds(RemittanceItem.PAYROLL_NET));
         for (PayrollBatch batch : payrollBatches.findByStatus(PayrollBatchStatus.FINANCE_APPROVED)) {
+            if (batch.getPaymentStatus() == PayrollBatchPaymentStatus.PAID || batch.getDisbursedAt() != null) continue;
             for (PayrollMonthlyRecord r : payrollMonthlyRecords.findByBatch_Id(batch.getId())) {
                 if (r.getNetAmount().signum() <= 0 || r.isSalaryHeld() || allocatedPayroll.contains(r.getTranId())) {
                     continue;
@@ -60,11 +70,13 @@ public class RemittanceEligibilityService {
             }
         }
         Set<Long> allocatedBills = Set.copyOf(allocations.findReservedSourceIds(RemittanceItem.CLAIM_SUPPLEMENTARY_BILL));
-        for (ClaimSupplementaryBill b : claimSupplementaryBills.findByStatusInOrderByIdDesc(List.of(ClaimSupplementaryBill.Status.PENDING_AUTHORIZATION))) {
-            if (!b.isPayeeVerified() || allocatedBills.contains(b.getId())) {
+        for (ClaimSupplementaryBill b : claimSupplementaryBills.findByStatusInOrderByIdDesc(List.of(ClaimSupplementaryBill.Status.PENDING_AUTHORIZATION,ClaimSupplementaryBill.Status.FAILED))) {
+            if (!b.isPayeeVerified() || b.isRecipientSplit() || (b.isDeceasedPayment() && b.getParentBillId()==null) || allocatedBills.contains(b.getId())) {
                 continue;
             }
-            addIfInScope(result, access, RemittanceItem.CLAIM_SUPPLEMENTARY_BILL, b.getId(), b.getEmployee(), b.getAmount(), b.getStatus().name());
+            if(b.getParentBillId()==null && b.getPayeeDetails()!=null && (bankAccounts==null || !in.gov.jci.hrms.dto.RemittancePayeeBankSnapshot.matches(b,bankAccounts.findByEmployeeIdAndPrimaryDisbursalTrueAndStatus(b.getEmployee().getId(),BankAccountStatus.ACTIVE).orElse(null))))continue;
+            var recipient=in.gov.jci.hrms.dto.RemittancePayeeProfile.read(b.getPayeeDetails());
+            addIfInScope(result, access, RemittanceItem.CLAIM_SUPPLEMENTARY_BILL, b.getId(), b.getEmployee(), b.getAmount(), b.getStatus().name(),recipient==null?null:recipient.name());
         }
         Set<Long> allocatedDisbursements = Set.copyOf(allocations.findReservedSourceIds(RemittanceItem.LEAVE_SUPPLEMENTARY_DISBURSEMENT));
         for (SupplementaryDisbursement d : supplementaryDisbursements.findByStatusInOrderByIdDesc(List.of(SupplementaryDisbursement.Status.PENDING_AUTHORIZATION))) {
@@ -86,10 +98,13 @@ public class RemittanceEligibilityService {
     }
 
     private void addIfInScope(List<ReadyItem> result, ScopedAccess access, String sourceType, Long sourceId, Employee employee, BigDecimal amount, String statusName) {
+        addIfInScope(result,access,sourceType,sourceId,employee,amount,statusName,null);
+    }
+    private void addIfInScope(List<ReadyItem> result, ScopedAccess access, String sourceType, Long sourceId, Employee employee, BigDecimal amount, String statusName,String recipient) {
         Long officeId = employee.getRegionalOffice() != null ? employee.getRegionalOffice().getId() : null;
         if (access instanceof ScopedAccess.Offices scoped && (officeId == null || !scoped.officeIds().contains(officeId))) {
             return;
         }
-        result.add(new ReadyItem(sourceType, sourceId, employee.getId(), employee.getEmployeeCode(), employee.getFullName(), officeId, amount, statusName));
+        result.add(new ReadyItem(sourceType, sourceId, employee.getId(), employee.getEmployeeCode(), employee.getFullName(), officeId, amount, statusName,recipient));
     }
 }

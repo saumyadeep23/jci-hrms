@@ -254,14 +254,9 @@ public class CpfTrustMemberDirectoryService {
         BigDecimal vpf = orZero((BigDecimal) row.get("running_vpf_balance"));
         BigDecimal cpfBalance = ee.add(er).add(vpf);
 
-        BigDecimal accruedInterest = BigDecimal.ZERO;
-        if (baseRate != null) {
-            try {
-                accruedInterest = passbookService.currentFyAccruedInterest(employeeId, currentFinYear, baseRate);
-            } catch (RuntimeException ignored) {
-                // No posted ledger activity yet for this FY, or a resolution edge case - accrued interest simply shows as 0 rather than failing the whole list.
-            }
-        }
+        // A failed calculation must never be presented as a valid zero-interest balance.
+        if (baseRate == null) throw new BusinessRuleViolationException("CPF interest rate unavailable for " + currentFinYear);
+        BigDecimal accruedInterest = passbookService.currentFyAccruedInterest(employeeId, currentFinYear, baseRate);
         BigDecimal totalPayable = cpfBalance.add(accruedInterest);
 
         String employeeCode = (String) row.get("employee_code");

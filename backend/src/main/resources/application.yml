@@ -203,5 +203,7 @@ payroll:
 # CpfTrustPolicyProperties javadoc. Override once the real numbers are known.
 cpf:
   trust:
+    # Enabled during backlog preparation; disable to enforce the server action date.
+    backlog-sanction-date-enabled: ${HRMS_CPF_BACKLOG_SANCTION_DATE_ENABLED:true}
     settlement-due-days: 30
     eps-minimum-pensionable-service-years: 10

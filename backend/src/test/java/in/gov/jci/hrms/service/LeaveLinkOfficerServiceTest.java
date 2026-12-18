@@ -165,8 +165,8 @@ class LeaveLinkOfficerServiceTest {
             if (p == null) continue;
             assertThat(p.value()).as(m.getName()).doesNotContain("SYSTEM_ADMIN").doesNotContain("SUPER_ADMIN");
             switch (m.getName()) {
-                case "inbox", "counts" -> assertThat(p.value()).contains("LEAVE_APPROVE");
-                case "candidates", "select" -> assertThat(p.value()).contains("LEAVE_APPROVE").contains("isCurrentAssignee");
+                case "inbox", "counts" -> assertThat(p.value()).isEqualTo("isAuthenticated()");
+                case "candidates", "select" -> assertThat(p.value()).contains("isCurrentAssignee");
                 case "current", "history" -> assertThat(p.value()).contains("isSelf").contains("isCurrentAssignee");
                 case "mine", "acknowledge" -> assertThat(p.value()).isEqualTo("isAuthenticated()");   // identity is resolved from the principal; ownership is enforced in the service
                 default -> { }
@@ -174,3 +174,4 @@ class LeaveLinkOfficerServiceTest {
         }
     }
 }
+

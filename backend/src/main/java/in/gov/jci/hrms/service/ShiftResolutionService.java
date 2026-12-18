@@ -94,6 +94,26 @@ public class ShiftResolutionService {
         return defaultResolution(employee, date, false);
     }
 
+    /** Request-scoped calendar: one roster query, no per-day employee or shift queries. */
+    public java.util.function.BiPredicate<Employee, LocalDate> weeklyOffCalendar(
+            java.util.Collection<Employee> employees, LocalDate from, LocalDate to) {
+        record Key(Long employeeId, LocalDate date) {}
+        var overrides = new java.util.HashMap<Key, Boolean>();
+        if (!employees.isEmpty()) {
+            for (var row : employeeShiftScheduleRepository.findByEmployeeIdInAndScheduleDateBetween(
+                    employees.stream().map(Employee::getId).distinct().toList(), from, to)) {
+                overrides.put(new Key(row.getEmployee().getId(), row.getScheduleDate()), row.getShift() == null);
+            }
+        }
+        return (employee, date) -> {
+            if (date.isBefore(from) || date.isAfter(to)) throw new IllegalArgumentException("Date outside loaded roster calendar");
+            Boolean explicit = overrides.get(new Key(employee.getId(), date));
+            if (explicit != null) return explicit;
+            return date.getDayOfWeek() == DayOfWeek.SUNDAY
+                    || (resolveOfficeCategory(employee) != OfficeCategory.DPC && date.getDayOfWeek() == DayOfWeek.SATURDAY);
+        };
+    }
+
     private ShiftDetails defaultResolution(Employee employee, LocalDate date, boolean forceWeeklyOff) {
         OfficeCategory category = resolveOfficeCategory(employee);
         DayOfWeek dayOfWeek = date.getDayOfWeek();

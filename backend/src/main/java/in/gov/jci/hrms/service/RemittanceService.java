@@ -86,7 +86,9 @@ public class RemittanceService {
      * (PAID/REVERSED/CANCELLED).
      */
     private record SourceState(Employee employee, BigDecimal amount, String statusName, String signature,
-                                boolean eligibleForAllocation, boolean stillActionable) {}
+                                boolean eligibleForAllocation, boolean stillActionable, in.gov.jci.hrms.dto.RemittancePayeeProfile recipient) {
+        SourceState(Employee employee,BigDecimal amount,String statusName,String signature,boolean eligible,boolean actionable){this(employee,amount,statusName,signature,eligible,actionable,null);}
+    }
 
     private record BeneficiarySnapshot(Long bankAccountId, Long bankAccountVersion, String accountNo, String ifsc, String name) {}
 
@@ -95,6 +97,7 @@ public class RemittanceService {
             case RemittanceItem.PAYROLL_NET -> {
                 PayrollMonthlyRecord r = payrollMonthlyRecords.findById(sourceId).orElseThrow(() -> rule("PAYROLL_RECORD_NOT_FOUND"));
                 boolean eligible = r.getBatch().getStatus() == PayrollBatchStatus.FINANCE_APPROVED
+                        && r.getBatch().getPaymentStatus() != PayrollBatchPaymentStatus.PAID && r.getBatch().getDisbursedAt() == null
                         && r.getNetAmount().signum() > 0 && !r.isSalaryHeld();
                 String signature = r.getNetAmount() + "|" + r.isSalaryHeld();
                 // No Remittance-driven status progression for payroll - actionable == allocation-eligible.
@@ -102,6 +105,9 @@ public class RemittanceService {
             }
             case RemittanceItem.CLAIM_SUPPLEMENTARY_BILL -> {
                 ClaimSupplementaryBill b = claimSupplementaryBills.findById(sourceId).orElseThrow(() -> rule("CLAIM_SUPPLEMENTARY_BILL_NOT_FOUND"));
+                if(b.isRecipientSplit() || (b.isDeceasedPayment() && b.getParentBillId()==null))
+                    throw rule("PAYMENT_REQUIRES_VERIFIED_RECIPIENT_ALLOCATION");
+                if(b.getParentBillId()==null && b.getPayeeDetails()!=null && !in.gov.jci.hrms.dto.RemittancePayeeBankSnapshot.matches(b,bankAccounts.findByEmployeeIdAndPrimaryDisbursalTrueAndStatus(b.getEmployee().getId(),BankAccountStatus.ACTIVE).orElse(null)))throw rule("PAYEE_BANK_DETAILS_CHANGED_REVERIFY");
                 // FAILED is eligible too (not just PENDING_AUTHORIZATION) - a fresh allocation created
                 // after a clean release of an earlier, cleanly-failed attempt starts from here; a bill
                 // is never re-allocatable once PAID or REVERSED/CANCELLED.
@@ -110,8 +116,9 @@ public class RemittanceService {
                 // Also actionable while AUTHORIZED - that's Remittance's OWN prior authorize() call
                 // having advanced it, not a dead end; only PAID/REVERSED/CANCELLED are dead ends.
                 boolean actionable = eligible || (b.getStatus() == ClaimSupplementaryBill.Status.AUTHORIZED && b.isPayeeVerified());
-                String signature = b.getAmount() + "|" + b.getStatus() + "|" + b.getUpdatedAt();
-                return new SourceState(b.getEmployee(), b.getAmount(), b.getStatus().name(), signature, eligible, actionable);
+                String signature = b.getAmount() + "|" + b.getStatus() + "|" + b.getUpdatedAt()+(b.getPayeeDetails()==null?"":"|"+in.gov.jci.hrms.dto.RemittancePayeeBankSnapshot.fingerprint(b.getPayeeDetails()));
+                return new SourceState(b.getEmployee(), b.getAmount(), b.getStatus().name(), signature, eligible, actionable,
+                    b.getParentBillId()==null?null:in.gov.jci.hrms.dto.RemittancePayeeProfile.read(b.getPayeeDetails()));
             }
             case RemittanceItem.LEAVE_SUPPLEMENTARY_DISBURSEMENT -> {
                 SupplementaryDisbursement d = supplementaryDisbursements.findById(sourceId).orElseThrow(() -> rule("SUPPLEMENTARY_DISBURSEMENT_NOT_FOUND"));
@@ -136,6 +143,15 @@ public class RemittanceService {
     }
 
     private BeneficiarySnapshot loadBeneficiarySnapshot(String sourceType, Long sourceId, Employee employee) {
+        if(sourceType.equals(RemittanceItem.CLAIM_SUPPLEMENTARY_BILL)){
+            var bill=claimSupplementaryBills.findById(sourceId).orElseThrow(()->rule("CLAIM_SUPPLEMENTARY_BILL_NOT_FOUND"));
+            if(bill.getParentBillId()!=null){
+                var recipient=in.gov.jci.hrms.dto.RemittancePayeeProfile.read(bill.getPayeeDetails());
+                if(recipient==null || !recipient.complete() || recipient.hrVerifiedBy()==null || !bill.isPayeeVerified())throw rule("RECIPIENT_VERIFICATION_REQUIRED");
+                return new BeneficiarySnapshot(null,null,recipient.accountNo(),recipient.ifsc(),recipient.accountHolder());
+            }
+            if(bill.isDeceasedPayment() || bill.isRecipientSplit())throw rule("DECEASED_EMPLOYEE_ACCOUNT_NOT_PAYABLE");
+        }
         if (sourceType.equals(RemittanceItem.TERMINAL_SETTLEMENT_BENEFICIARY)) {
             TerminalSettlementBeneficiary ben = terminalSettlementBeneficiaries.findById(sourceId).orElseThrow(() -> rule("TERMINAL_BENEFICIARY_NOT_FOUND"));
             return new BeneficiarySnapshot(null, null, ben.getBankAccountNo(), ben.getBankIfsc(), ben.getBeneficiaryName());
@@ -620,7 +636,11 @@ public class RemittanceService {
      * (amount/status), exactly as before.
      */
     private boolean materialSignatureMatches(String sourceType, SourceState state, RemittanceItemInstructionRevision revision) {
-        if (!sourceType.equals(RemittanceItem.TERMINAL_SETTLEMENT_BENEFICIARY) && !beneficiaryBankAccountMatches(state, revision)) {
+        if(state.recipient()!=null){
+            var p=state.recipient();
+            if(!java.util.Objects.equals(p.accountNo(),revision.getBeneficiaryAccountNo()) || !java.util.Objects.equals(p.ifsc(),revision.getBeneficiaryIfsc())
+                    || !java.util.Objects.equals(p.accountHolder(),revision.getBeneficiaryName()) || p.hrVerifiedBy()==null) return false;
+        } else if (!sourceType.equals(RemittanceItem.TERMINAL_SETTLEMENT_BENEFICIARY) && !beneficiaryBankAccountMatches(state, revision)) {
             return false;
         }
         if (sourceType.equals(RemittanceItem.PAYROLL_NET) || sourceType.equals(RemittanceItem.TERMINAL_SETTLEMENT_BENEFICIARY)) {

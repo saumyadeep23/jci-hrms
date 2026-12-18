@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { apiClient } from '../../api/client'
-import { mockApi } from '../../test/mockApi'
+import { mockApi as configureMockApi } from '../../test/mockApi'
 import { renderWithProviders } from '../../test/renderWithProviders'
 import { TravelClaimPortalPage } from './TravelClaimPortalPage'
 
@@ -16,6 +16,17 @@ vi.mock('../../auth/AuthContext', () => ({
 vi.mock('../../components/common/ToastProvider', () => ({ useToast: () => ({ show: vi.fn() }) }))
 
 const BASE = '/v1/travel-claims/portal/employee/EMP-001'
+function mockApi(routes: Parameters<typeof configureMockApi>[0]) {
+  configureMockApi({ 'GET /v1/master/travel-classes': [
+    { id: 1, journeyMode: 'RAIL', travelCategory: 'SLEEPER', classCode: '3AC', classLabel: 'AC III Tier (3AC)', eligibilityRank: 3 },
+    { id: 2, journeyMode: 'RAIL', travelCategory: 'SLEEPER', classCode: '2AC', classLabel: 'AC II Tier (2AC)', eligibilityRank: 4 },
+    { id: 3, journeyMode: 'RAIL', travelCategory: 'CHAIR_CAR', classCode: 'CC', classLabel: 'AC Chair Car (CC)', eligibilityRank: 3 },
+    { id: 4, journeyMode: 'AIR', travelCategory: 'STANDARD', classCode: 'ECONOMY', classLabel: 'Economy Class', eligibilityRank: 1 },
+  ], 'GET /v1/master/states': [
+    { stateCode: 'DL', stateName: 'Delhi' }, { stateCode: 'RJ', stateName: 'Rajasthan' },
+    { stateCode: 'WB', stateName: 'West Bengal' },
+  ], ...routes })
+}
 
 beforeEach(() => { vi.clearAllMocks(); permissions = ['TRAVEL_CLAIM_SUBMIT'] })
 
@@ -85,12 +96,12 @@ const tourLocation = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-function renderPage() {
+function renderPage(url = '/self-service/travel-claims') {
   return renderWithProviders(
     <Routes>
       <Route path="/self-service/travel-claims" element={<TravelClaimPortalPage />} />
     </Routes>,
-    '/self-service/travel-claims',
+    url,
   )
 }
 
@@ -141,6 +152,23 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(`${BASE}/claims`, expect.objectContaining({ priorApprovalReference: 'APP-99' })))
   })
 
+  it('reopens the selected draft from the calculation page link', async () => {
+    mockApi({
+      [`GET ${BASE}/claims/10/legs`]: [],
+      [`GET ${BASE}/claims/10/overnight-stays`]: [],
+      [`GET ${BASE}/claims/10/documents`]: [],
+      [`GET ${BASE}/claims/10/above-ceiling/exceedances`]: [],
+      [`GET ${BASE}/claims/10/da-claim-lines`]: [],
+      [`GET ${BASE}/claims/10/tour-locations`]: [],
+      [`GET ${BASE}/cities`]: [],
+      [`GET ${BASE}/claims`]: [claim()],
+    })
+    renderPage('/self-service/travel-claims?claimId=10')
+    expect(await screen.findByRole('button', { name: 'Save Corrections' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Purpose of Tour')).toHaveValue('Official visit')
+    expect(screen.getByRole('heading', { name: 'Journey Event Log' })).toBeInTheDocument()
+  })
+
   it('edits an existing DRAFT claim via PUT, scoped to the claim id and employee code', async () => {
     const user = userEvent.setup()
     mockApi({
@@ -174,7 +202,7 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
     await screen.findByText('SUBMITTED')
     const row = screen.getByText('TADA-CLAIM/2026/03/000001').closest('article') as HTMLElement
     expect(within(row).queryByRole('button', { name: 'Edit' })).toBeNull()
-    expect(within(row).queryByRole('button', { name: /Submit/ })).toBeNull()
+    expect(within(row).queryByRole('button', { name: 'Submit to HR' })).toBeNull()
     expect(within(row).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
   })
 
@@ -314,7 +342,9 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
     const user = userEvent.setup()
     mockApi({
       [`GET ${BASE}/claims/10/history`]: [
-        { id: 1, actionType: 'CREATE', actorEmployeeId: 1, actorEmployeeCode: 'EMP-001', fromStatus: null, toStatus: 'DRAFT', actionReason: null, supplementaryData: null, actedAt: '2026-02-01T10:00:00Z' },
+        { id: 1, actionType: 'CREATE', actedAt: '2026-02-01T10:00:00Z' },
+        { id: 3, actionType: 'HR_APPROVE', actorFullName: 'Anita Roy', actorDesignation: 'Manager (HR)', actedAt: '2026-02-02T12:00:00Z' },
+        { id: 2, actionType: 'SUBMIT', actorFullName: 'Saumyadeep Ghosh', actorDesignation: 'Manager (IT)', actedAt: '2026-02-02T10:00:00Z' },
       ],
       [`GET ${BASE}/claims`]: [claim()],
     })
@@ -322,8 +352,17 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
 
     await screen.findByText('TADA-CLAIM/2026/03/000001')
     await user.click(screen.getByRole('button', { name: 'View history' }))
-    expect(await screen.findByText('CREATE')).toBeInTheDocument()
-    expect(screen.getByText('Claimant Action History')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Submission')).toBeInTheDocument()
+    expect(within(dialog).queryByText('CREATE')).toBeNull()
+    expect(within(dialog).getAllByRole('listitem')[0]).toHaveTextContent('Submission')
+    expect(within(dialog).getByText('Saumyadeep Ghosh')).toBeInTheDocument()
+    expect(within(dialog).getByText('Manager (IT)')).toBeInTheDocument()
+    expect(within(dialog).getByText('Anita Roy')).toBeInTheDocument()
+    expect(within(dialog).getByText('Manager (HR)')).toBeInTheDocument()
+    expect(dialog.querySelector('time[datetime="2026-02-02T10:00:00Z"]')).toHaveTextContent('15:30 IST')
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('links an eligible saved claim to the TA2 policy calculation preview as provisional only', async () => {
@@ -505,6 +544,35 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(`${BASE}/claims/10/da-claim-lines`, { tourDate: '2026-03-02', claimedAmount: 700 }))
   })
 
+  it('loads rail and air class options from the master endpoint', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      [`GET ${BASE}/claims/10/legs`]: [],
+      [`GET ${BASE}/claims/10/overnight-stays`]: [],
+      [`GET ${BASE}/claims/10/documents`]: [],
+      [`GET ${BASE}/claims/10/tour-locations`]: [],
+      [`GET ${BASE}/claims/10/above-ceiling/exceedances`]: [],
+      [`GET ${BASE}/claims/10/da-claim-lines`]: [],
+      [`GET ${BASE}/cities`]: [],
+      [`GET ${BASE}/claims`]: [claim()],
+      'GET /v1/master/travel-classes': [
+        { id: 10, journeyMode: 'RAIL', travelCategory: 'SLEEPER', classCode: 'CUSTOM_CLASS', classLabel: 'Configured Rail Class', eligibilityRank: 2 },
+        { id: 11, journeyMode: 'AIR', travelCategory: 'STANDARD', classCode: 'FIRST', classLabel: 'Configured First Class', eligibilityRank: 4 },
+      ],
+    })
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    const section = (await screen.findByText('Add Journey Leg')).closest('div') as HTMLElement
+    await user.selectOptions(within(section).getByLabelText('Travel Category'), 'SLEEPER')
+    expect(within(section).getByRole('option', { name: 'Configured Rail Class' })).toBeInTheDocument()
+    expect(within(section).queryByRole('option', { name: '2AC' })).toBeNull()
+    await user.selectOptions(within(section).getByLabelText('Travel Class'), 'CUSTOM_CLASS')
+    await user.selectOptions(within(section).getByLabelText('Mode'), 'AIR')
+    expect(within(section).getByLabelText('Travel Class')).toHaveValue('')
+    expect(within(section).getByRole('option', { name: 'Configured First Class' })).toBeInTheDocument()
+    expect(within(section).queryByRole('option', { name: 'Configured Rail Class' })).toBeNull()
+  })
+
   // ---- V215: Tour Locations ----------------------------------------------------
 
   const cityDelhi = { cityId: 1, cityName: 'Delhi', stateCode: 'DL', tadaCityClass: 'X_CITY' }
@@ -525,7 +593,7 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
     renderPage()
 
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
-    expect(await screen.findByText('1. Delhi, DL')).toBeInTheDocument()
+    expect(await screen.findByText('1. Delhi, Delhi')).toBeInTheDocument()
     expect(screen.getByText('X City')).toBeInTheDocument()
     expect(screen.getByText(/Effective arrival: 2026-03-01 09:00/)).toBeInTheDocument()
   })
@@ -548,17 +616,58 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
     const addSection = (await screen.findByText('Add Tour Location')).closest('div') as HTMLElement
 
-    await user.type(within(addSection).getByLabelText('City / State'), 'Jaipur')
+    await user.selectOptions(within(addSection).getByLabelText('State / UT'), 'RJ')
     const citySelect = within(addSection).getByLabelText('Select City') as HTMLSelectElement
     expect(within(citySelect).queryByText('Delhi, DL')).toBeNull()
     await user.selectOptions(citySelect, '2')
-    expect(within(addSection).getByLabelText('Derived Class')).toHaveValue('Others')
+    expect(within(addSection).getByLabelText('Derived Class')).toHaveValue('Non-X')
     fireEvent.change(within(addSection).getByLabelText('Effective Arrival'), { target: { value: '2026-03-02T10:00' } })
     await user.click(within(addSection).getByRole('button', { name: '+ Add Tour Location' }))
 
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
-      `${BASE}/claims/10/tour-locations`, { cityId: 2, arrivalDateTime: '2026-03-02T10:00' },
+      `${BASE}/claims/10/tour-locations`, { cityId: 2, arrivalDateTime: '2026-03-02T10:00', stateCode: 'RJ' },
     ))
+  })
+
+  it('saves an Other destination as Non-X and resets the city when state changes', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      [`GET ${BASE}/claims/10/legs`]: [],
+      [`GET ${BASE}/claims/10/overnight-stays`]: [],
+      [`GET ${BASE}/claims/10/documents`]: [],
+      [`GET ${BASE}/claims/10/above-ceiling/exceedances`]: [],
+      [`GET ${BASE}/claims/10/da-claim-lines`]: [],
+      [`GET ${BASE}/claims/10/tour-locations`]: [],
+      [`GET ${BASE}/cities`]: [cityDelhi, cityJaipur],
+      [`GET ${BASE}/claims`]: [claim()],
+      [`POST ${BASE}/claims/10/tour-locations`]: tourLocation({ cityId: null, cityName: 'Siliguri', stateCode: 'WB', tadaCityClass: 'OTHERS' }),
+    })
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    const section = (await screen.findByText('Add Tour Location')).closest('div') as HTMLElement
+    const add = within(section).getByRole('button', { name: '+ Add Tour Location' })
+    expect(add).toBeDisabled()
+    await user.selectOptions(within(section).getByLabelText('State / UT'), 'WB')
+    await user.selectOptions(within(section).getByLabelText('Select City'), 'OTHER')
+    const classification = within(section).getByLabelText('Derived Class')
+    expect(within(classification).getAllByRole('option')).toHaveLength(1)
+    expect(within(classification).getByRole('option', { name: 'Non-X' })).toBeInTheDocument()
+    fireEvent.change(within(section).getByLabelText('Effective Arrival'), { target: { value: '2026-03-02T13:00' } })
+    expect(add).toBeDisabled()
+    await user.type(within(section).getByLabelText('Other City / Town'), ' Siliguri ')
+    expect(add).toBeEnabled()
+    await user.click(add)
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(`${BASE}/claims/10/tour-locations`, {
+      cityId: null, stateCode: 'WB', otherCityName: 'Siliguri', tadaCityClass: 'OTHERS', arrivalDateTime: '2026-03-02T13:00',
+    }))
+    await waitFor(() => expect(within(section).getByLabelText('State / UT')).toHaveValue(''))
+    await user.selectOptions(within(section).getByLabelText('State / UT'), 'DL')
+    await user.selectOptions(within(section).getByLabelText('Select City'), '1')
+    expect(within(section).getByLabelText('Derived Class')).toHaveValue('X City')
+    await user.selectOptions(within(section).getByLabelText('State / UT'), 'WB')
+    expect(within(section).getByLabelText('Select City')).toHaveValue('')
+    expect(within(section).getByLabelText('Derived Class')).toHaveValue('')
+    expect(add).toBeDisabled()
   })
 
   it('removes a Tour Location', async () => {
@@ -577,7 +686,7 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
     renderPage()
 
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
-    await screen.findByText('1. Delhi, DL')
+    await screen.findByText('1. Delhi, Delhi')
     await user.click(screen.getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(apiClient.delete).toHaveBeenCalledWith(`${BASE}/claims/10/tour-locations/1`))
@@ -651,4 +760,68 @@ describe('TA1 TA/DA Travel Claims employee portal', () => {
     await user.selectOptions(within(addStaySection).getByLabelText('Tour Location', { exact: false }), '1')
     expect(addButton).toBeEnabled()
   })
+  it('records office-paid accommodation with zero employee reimbursement', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      [`GET ${BASE}/claims/10/legs`]: [leg()],
+      [`GET ${BASE}/claims/10/overnight-stays`]: [],
+      [`GET ${BASE}/claims/10/documents`]: [],
+      [`GET ${BASE}/claims/10/above-ceiling/exceedances`]: [],
+      [`GET ${BASE}/claims/10/da-claim-lines`]: [],
+      [`GET ${BASE}/claims/10/tour-locations`]: [tourLocation()],
+      [`GET ${BASE}/cities`]: [cityDelhi],
+      [`GET ${BASE}/claims`]: [claim()],
+      [`POST ${BASE}/claims/10/overnight-stays`]: [],
+    })
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    const section = screen.getByText('Add Overnight Stay').closest('div') as HTMLElement
+    fireEvent.change(section.querySelector('input[type="date"]')!, { target: { value: '2026-03-01' } })
+    await user.type(within(section).getByLabelText('City / Location'), 'Malda')
+    const times = section.querySelectorAll('input[type="datetime-local"]')
+    fireEvent.change(times[0], { target: { value: '2026-03-01T23:30' } })
+    fireEvent.change(times[1], { target: { value: '2026-03-02T10:00' } })
+    await user.type(within(section).getByLabelText('Number of Nights'), '1')
+    await user.selectOptions(within(section).getByLabelText('Accommodation Type'), 'HOTEL')
+    await user.selectOptions(within(section).getByLabelText('Tour Location', { exact: false }), '1')
+    const amount = within(section).getByLabelText(/Accommodation Bill Amount/)
+    await user.type(amount, '3000')
+    await user.click(within(section).getByLabelText('Accommodation arranged / paid by office'))
+    expect(amount).toBeDisabled()
+    await user.click(within(section).getByRole('button', { name: '+ Add Overnight Stay' }))
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(`${BASE}/claims/10/overnight-stays`,
+      expect.objectContaining({ officeArranged: true, claimedAmount: 0, numberOfNights: 1 })))
+  })
+
+  it('saves Own Car mileage without a fare bill and offers actual claims only for Taxi/Auto', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      [`GET ${BASE}/claims/10/legs`]: [], [`GET ${BASE}/claims/10/overnight-stays`]: [],
+      [`GET ${BASE}/claims/10/documents`]: [], [`GET ${BASE}/claims/10/tour-locations`]: [],
+      [`GET ${BASE}/claims/10/above-ceiling/exceedances`]: [], [`GET ${BASE}/claims/10/da-claim-lines`]: [],
+      [`GET ${BASE}/cities`]: [], [`GET ${BASE}/claims`]: [claim()],
+      [`POST ${BASE}/claims/10/legs`]: [],
+    })
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    const section = screen.getByText('Add Journey Leg').closest('div') as HTMLElement
+    await user.selectOptions(within(section).getByLabelText('Mode'), 'ROAD')
+    await user.selectOptions(within(section).getByLabelText('Road Vehicle Type'), 'CAR')
+    expect(within(section).queryByLabelText(/Fare Amount/)).toBeNull()
+    expect(within(section).queryByLabelText(/Request actual Taxi/)).toBeNull()
+    await user.type(within(section).getByLabelText('Departure Station'), 'Howrah')
+    await user.type(within(section).getByLabelText('Arrival Station'), 'Konnagar')
+    const dates = section.querySelectorAll('input[type="date"]')
+    fireEvent.change(dates[0], { target: { value: '2026-03-01' } }); fireEvent.change(dates[1], { target: { value: '2026-03-01' } })
+    const times = section.querySelectorAll('input[type="time"]')
+    fireEvent.change(times[0], { target: { value: '10:00' } }); fireEvent.change(times[1], { target: { value: '11:00' } })
+    await user.type(within(section).getByLabelText('Distance (km)'), '15')
+    await user.click(within(section).getByRole('button', { name: '+ Add Journey Leg' }))
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(`${BASE}/claims/10/legs`,
+      expect.objectContaining({ roadVehicleType: 'CAR', selfVehicleMileageClaim: true, actualFareClaim: false, fareAmount: null, distanceKm: 15 })))
+    await user.selectOptions(within(section).getByLabelText('Mode'), 'ROAD')
+    await user.selectOptions(within(section).getByLabelText('Road Vehicle Type'), 'TAXI')
+    expect(within(section).getByLabelText(/Request actual Taxi/)).toBeInTheDocument()
+  })
+
 })

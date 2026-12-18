@@ -1,13 +1,14 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../api/client'
 import { describeApiError } from '../../lib/apiError'
 import { formatDate } from '../../lib/date'
+import { LeaveApprovalDrawer } from '../../components/leave/LeaveApprovalDrawer'
+import { LeaveWorkbenchCalendar } from '../../components/leave/LeaveWorkbenchCalendar'
 import { LeaveRoutingModal } from '../../components/leave/LeaveRoutingModal'
 import { LinkOfficerDialog } from '../../components/leave/LinkOfficerDialog'
 import { LeaveConversionInbox } from '../../components/leave/LeaveConversion'
-import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, PrimaryButton, SecondaryButton } from '../../components/common/ui'
-import { Modal } from '../../components/common/Modal'
+import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, SecondaryButton } from '../../components/common/ui'
 import type { LeaveSanctionHistoryResponse, Page, WorkbenchInboxCounts, WorkbenchInboxItem, WorkbenchOutboxItem } from '../../types/api'
 
 const STATUS_TONE: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
@@ -41,93 +42,13 @@ const MONTH_NAMES = [
 
 type Tab = 'pending' | 'outbox' | 'history'
 
-/** Minimal shape the action dialogs need - satisfied by a Workbench inbox row. */
-interface ActionTarget { id: number; applicationType: 'LEAVE' | 'STATION_LEAVE'; applicantCode: string; leaveTypeCode: string; startDate: string; endDate: string; totalDays: number }
-
-function invalidateWorkbench(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ['leave-workbench-inbox'] })
-  queryClient.invalidateQueries({ queryKey: ['leave-workbench-counts'] })
-}
-
-/**
- * Recommend/Forward. The next desk is ALWAYS the next authority of the frozen proper-channel route (resolved server-side) - it is not chosen here, so there is no
- * employee picker. Leave of more than 3 days must have a designated Link Officer first (the server enforces this; the row also shows it).
- */
-function ForwardModal({ application, onClose }: { application: ActionTarget; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const [remarks, setRemarks] = useState('')
-  const forward = useMutation({
-    mutationFn: async () => (await apiClient.post(application.applicationType === 'STATION_LEAVE' ? `/station-leave/${application.id}/recommend` : `/v1/leaves/${application.id}/forward`, { remarks: remarks.trim() || null })).data,
-    onSuccess: () => { invalidateWorkbench(queryClient); onClose() },
-  })
-  return (
-    <Modal title={`Forward / Recommend - App #${application.id}`} onClose={onClose}>
-      <div className="space-y-3">
-        <p className="text-sm text-slate-600">
-          {application.applicantCode} · {application.leaveTypeCode} · {formatDate(application.startDate)} to {formatDate(application.endDate)} ({application.totalDays} days)
-        </p>
-        <p className="rounded bg-slate-50 p-2 text-xs text-slate-600">This recommends the application to the next authority in its frozen proper-channel route. Use &quot;View History&quot; to see the route.</p>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Remarks</label>
-          <textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={3} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Optional remarks for the next desk..." />
-        </div>
-        {forward.isError && <ErrorState message={describeApiError(forward.error, 'Could not forward this application.')} />}
-        <div className="flex justify-end gap-2">
-          <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
-          <PrimaryButton onClick={() => forward.mutate()} disabled={forward.isPending}>Forward</PrimaryButton>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
-/** Shared by Sanction (remarks optional) and Reject (remarks mandatory, enforced both here and server-side). */
-function DecisionModal({ application, action, onClose }: { application: ActionTarget; action: 'sanction' | 'reject'; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const [remarks, setRemarks] = useState('')
-  const remarksRequired = action === 'reject'
-
-  const decide = useMutation({
-    mutationFn: async () => (await apiClient.post(application.applicationType === 'STATION_LEAVE' ? `/station-leave/${application.id}/${action}` : `/v1/leaves/${application.id}/${action}`, { remarks: remarks.trim() || null })).data,
-    onSuccess: () => { invalidateWorkbench(queryClient); onClose() },
-  })
-
-  return (
-    <Modal title={`${action === 'sanction' ? 'Sanction' : 'Reject'} - App #${application.id}`} onClose={onClose}>
-      <div className="space-y-3">
-        <p className="text-sm text-slate-600">
-          {application.applicantCode} · {application.leaveTypeCode} · {formatDate(application.startDate)} to {formatDate(application.endDate)} ({application.totalDays} days)
-        </p>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">
-            Remarks {remarksRequired && <span className="text-rose-600">*</span>}
-          </label>
-          <textarea
-            value={remarks}
-            onChange={(e) => setRemarks(e.target.value)}
-            rows={3}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-            placeholder={remarksRequired ? 'Reason for rejection (mandatory)...' : 'Optional remarks...'}
-          />
-        </div>
-        {decide.isError && <ErrorState message={describeApiError(decide.error, `Could not ${action} this application.`)} />}
-        <div className="flex justify-end gap-2">
-          <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
-          <PrimaryButton onClick={() => decide.mutate()} disabled={(remarksRequired && !remarks.trim()) || decide.isPending}>
-            {action === 'sanction' ? 'Sanction' : 'Reject'}
-          </PrimaryButton>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
 /**
  * Sanction / Forwarding Inbox: the applications the signed-in officer CURRENTLY HOLDS (Workbench backend, current assignee only). Replaces the older
  * "list every pending application" view; Forward / Sanction / Reject keep their existing endpoints. Link Officer readiness is shown per row and is display-only
  * with respect to routing.
  */
-function PendingSanctionsTab({ onReview }: { onReview: (id: number) => void }) {
+function PendingSanctionsTab() {
+  const [reviewTarget, setReviewTarget] = useState<{ item: WorkbenchInboxItem } | null>(null)
   const [search, setSearch] = useState('')
   const [leaveType, setLeaveType] = useState('')
   const [missingOnly, setMissingOnly] = useState(false)
@@ -144,10 +65,7 @@ function PendingSanctionsTab({ onReview }: { onReview: (id: number) => void }) {
     queryFn: async () => (await apiClient.get<WorkbenchInboxCounts>('/v1/leave-workbench/inbox/counts')).data,
   })
 
-  const [forwardTarget, setForwardTarget] = useState<WorkbenchInboxItem | null>(null)
-  const [decisionTarget, setDecisionTarget] = useState<{ application: WorkbenchInboxItem; action: 'sanction' | 'reject' } | null>(null)
   const [linkTarget, setLinkTarget] = useState<WorkbenchInboxItem | null>(null)
-  const [stationDetails, setStationDetails] = useState<WorkbenchInboxItem | null>(null)
 
   const rows = inbox.data?.content ?? []
   return (
@@ -169,7 +87,6 @@ function PendingSanctionsTab({ onReview }: { onReview: (id: number) => void }) {
       <div className="space-y-3">
         {rows.map((application) => {
           const lo = application.linkOfficer
-          const blocked = lo.blockedReason !== null
           return (
             <Card key={application.id} className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -189,11 +106,8 @@ function PendingSanctionsTab({ onReview }: { onReview: (id: number) => void }) {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={LINK_OFFICER_TONE[lo.state] ?? 'neutral'}>{lo.state === 'NOT_REQUIRED' ? 'NO LINK OFFICER NEEDED' : `LINK OFFICER ${lo.state.replace(/_/g, ' ')}`}</Badge>
                 <Badge tone={WORKFLOW_STAGE_TONE[application.workflowStage] ?? 'neutral'}>{application.workflowStage.replace(/_/g, ' ')}</Badge>
-                <SecondaryButton onClick={() => application.applicationType === 'LEAVE' ? onReview(application.id) : setStationDetails(application)}>View details</SecondaryButton>
+                <SecondaryButton onClick={() => setReviewTarget({ item: application })}>View details</SecondaryButton>
                 {application.applicationType === 'LEAVE' && <SecondaryButton onClick={() => setLinkTarget(application)}>{lo.state === 'ACTIVE' ? 'Change Link Officer' : 'Link Officer'}</SecondaryButton>}
-                <SecondaryButton onClick={() => setForwardTarget(application)} disabled={blocked || !application.canForward}>Forward</SecondaryButton>
-                <SecondaryButton onClick={() => setDecisionTarget({ application, action: 'reject' })} disabled={!application.canReject}>Reject</SecondaryButton>
-                <PrimaryButton onClick={() => setDecisionTarget({ application, action: 'sanction' })} disabled={blocked || !application.canSanction}>Sanction</PrimaryButton>
               </div>
             </Card>
           )
@@ -209,8 +123,7 @@ function PendingSanctionsTab({ onReview }: { onReview: (id: number) => void }) {
         </div>
       )}
 
-      {forwardTarget && <ForwardModal application={forwardTarget} onClose={() => setForwardTarget(null)} />}
-      {decisionTarget && <DecisionModal application={decisionTarget.application} action={decisionTarget.action} onClose={() => setDecisionTarget(null)} />}
+      {reviewTarget && <LeaveApprovalDrawer key={reviewTarget.item.id} item={rows.find(row => row.id === reviewTarget.item.id && row.applicationType === reviewTarget.item.applicationType) ?? reviewTarget.item} onClose={() => setReviewTarget(null)} />}
       {linkTarget && (
         <LinkOfficerDialog
           application={{ id: linkTarget.id, applicantName: linkTarget.applicantName, applicantCode: linkTarget.applicantCode, startDate: linkTarget.startDate, endDate: linkTarget.endDate, totalDays: linkTarget.totalDays }}
@@ -218,7 +131,6 @@ function PendingSanctionsTab({ onReview }: { onReview: (id: number) => void }) {
           onClose={() => setLinkTarget(null)}
         />
       )}
-      {stationDetails && <Modal title={`Station Leave details — ${stationDetails.applicationNumber}`} onClose={() => setStationDetails(null)}><div className="space-y-3 text-sm"><p>{stationDetails.applicantName} · {formatDate(stationDetails.startDate)} to {formatDate(stationDetails.endDate)}</p><p><b>Destination/address:</b> {stationDetails.stationAddress}</p><p><b>Contact:</b> {stationDetails.stationContact}</p><p><b>Purpose:</b> {stationDetails.reason}</p>{stationDetails.linkedLeaveApplicationId && <p>Linked leave application: #{stationDetails.linkedLeaveApplicationId}</p>}<div><b>Frozen route</b>{stationDetails.frozenRoute.map(step => <p key={step.sequence} className="text-xs">{step.sequence}. {step.name} · {step.designation ?? '—'} · {step.post ?? '—'} ({step.stepType})</p>)}</div><p className="text-xs text-slate-500">Link Officer: not applicable to Station Leave.</p></div></Modal>}
     </>
   )
 }
@@ -344,7 +256,6 @@ function MyOutboxTab({ onReview }: { onReview: (id: number) => void }) {
 export function LeaveSanctionQueuePage() {
   const [tab, setTab] = useState<Tab>('pending')
   const [routingModalId, setRoutingModalId] = useState<number | null>(null)
-  const [reviewId, setReviewId] = useState<number | null>(null)
   // The organisation-wide register and conversion-decision queue still use their dedicated permission model.
   const canViewOrganisationRegister = false
 
@@ -368,16 +279,18 @@ export function LeaveSanctionQueuePage() {
         ))}
       </div>
 
+      {(tab === 'pending' || tab === 'outbox') && <LeaveWorkbenchCalendar />}
       {tab === 'pending' ? (
-        <PendingSanctionsTab onReview={setReviewId} />
+        <PendingSanctionsTab />
       ) : tab === 'outbox' ? (
         <MyOutboxTab onReview={setRoutingModalId} />
       ) : canViewOrganisationRegister ? (
         <SanctionHistoryTab onViewHistory={setRoutingModalId} />
       ) : null}
 
-      {reviewId !== null && <LeaveRoutingModal applicationId={reviewId} decisionSupport onClose={() => setReviewId(null)} />}
       {routingModalId !== null && <LeaveRoutingModal applicationId={routingModalId} onClose={() => setRoutingModalId(null)} />}
     </div>
   )
 }
+
+

@@ -1,0 +1,10 @@
+[
+  {
+    "path": "correct-cpf-2811-20261217.sql",
+    "sha256": "4a13e81844786fd1a4edb8fc9114d15d67a0f9ef087fcfb2d61919ded1079cac"
+  },
+  {
+    "path": "audit-cpf-interest-all-members-20261217.sql",
+    "sha256": "2f20c4f59106a1e8eec9856ac6703d4dad8e2f2a97f816618f57dd96297fd714"
+  }
+]

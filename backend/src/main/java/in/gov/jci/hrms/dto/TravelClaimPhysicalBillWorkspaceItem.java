@@ -17,5 +17,7 @@ public record TravelClaimPhysicalBillWorkspaceItem(
         Instant createdAt,
         Instant submittedAt,
         Instant physicalBillStatusAt,
-        Instant physicalBillCheckCompletedAt
+        Instant physicalBillCheckCompletedAt,
+        String financeBillStatus,
+        String financeReturnReason
 ) {}

@@ -11,6 +11,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -56,6 +64,45 @@ class LeaveSanctionAuthorityDiagnosticsServiceTest {
         when(resolver.preview(1L,date)).thenThrow(new IllegalStateException("bug"));
         assertThatThrownBy(()->new LeaveSanctionAuthorityDiagnosticsService(incumbencies,resolver,rbac)
                 .validateActiveEmployees(authentication,date)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test void configurationGapThroughTransactionalProxy_doesNotRollbackBulkResults() throws Exception {
+        Employee a=employee(1,"1001"), b=employee(2,"1002"), c=employee(3,"1003");
+        when(incumbencies.findActiveEmployeesWithEffectiveAssignment(AssignmentType.SUBSTANTIVE,date))
+                .thenReturn(List.of(a,b,c));
+        for (long id=1; id<=3; id++) {
+            when(rbac.hasPermissionInScope(authentication,"LEAVE_AUTHORITY_RULE_VIEW",id)).thenReturn(true);
+        }
+        // A real Spring transaction interceptor is essential: a plain mocked resolver hides
+        // the rollback-only flag that caused the production 500.
+        LeaveSanctionAuthorityResolver target=spy(new LeaveSanctionAuthorityResolver(
+                null,null,null,null,null,null,null,null));
+        doReturn(preview("1001")).when(target).preview(1L,date);
+        doThrow(new LeaveRouteConfigurationException("SANCTION_POLICY_NOT_CONFIGURED",
+                "No matching rule.","SANCTION_RULE")).when(target).preview(2L,date);
+        doReturn(preview("1003")).when(target).preview(3L,date);
+
+        DataSource source=mock(DataSource.class);
+        Connection connection=mock(Connection.class);
+        when(source.getConnection()).thenReturn(connection);
+        when(connection.getAutoCommit()).thenReturn(true);
+        var manager=new DataSourceTransactionManager(source);
+        var factory=new ProxyFactory(target);
+        factory.setProxyTargetClass(true);
+        factory.addAdvice(new TransactionInterceptor(manager,new AnnotationTransactionAttributeSource()));
+        var proxied=(LeaveSanctionAuthorityResolver)factory.getProxy();
+        var diagnostics=new LeaveSanctionAuthorityDiagnosticsService(incumbencies,proxied,rbac);
+        var transaction=new TransactionTemplate(manager);
+        transaction.setReadOnly(true);
+
+        var result=transaction.execute(status -> diagnostics.validateActiveEmployees(authentication,date));
+
+        assertThat(result.totalChecked()).isEqualTo(3);
+        assertThat(result.resolvedCount()).isEqualTo(2);
+        assertThat(result.unresolvedCount()).isEqualTo(1);
+        assertThat(result.unresolved().get(0).employeeCode()).isEqualTo("1002");
+        verify(connection).commit();
+        verify(connection,never()).rollback();
     }
 
     private Employee employee(long id,String code){

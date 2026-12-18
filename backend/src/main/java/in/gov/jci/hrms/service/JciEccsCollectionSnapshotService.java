@@ -56,6 +56,8 @@ public class JciEccsCollectionSnapshotService {
     private final JciEccsLoanScheduleRepository scheduleRepository;
     private final CycleResolverService cycleResolverService;
     private final JciEccsLifecycleEventService lifecycleEventService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private JciEccsNovember2026DemandException november2026Exception;
 
     public JciEccsCollectionSnapshotService(JciEccsCollectionBatchRepository batchRepository,
                                              JciEccsCollectionDetailRepository detailRepository, JciEccsMemberRepository memberRepository,
@@ -148,13 +150,17 @@ public class JciEccsCollectionSnapshotService {
     public JciEccsMonthlyDemandPreviewResponse submitMonthlyDemand(int salaryYear, int salaryMonth, Long performedByEmployeeId) {
         HrmsPayrollCycle currentCycle = cycleResolverService.resolveForDate(LocalDate.now());
         HrmsPayrollCycle requestedCycle = cycleResolverService.resolveForYearMonth(salaryYear, salaryMonth);
-        if (!currentCycle.getCycleCode().equals(requestedCycle.getCycleCode())) {
+        boolean exceptional = !currentCycle.getCycleCode().equals(requestedCycle.getCycleCode())
+                && november2026Exception != null && november2026Exception.applies(salaryYear, salaryMonth);
+        if (!currentCycle.getCycleCode().equals(requestedCycle.getCycleCode()) && !exceptional) {
             throw new in.gov.jci.hrms.exception.BusinessRuleViolationException(
                     "JCIECCS demand can only be submitted for the current salary cycle " + currentCycle.getCycleCode());
         }
+        if (exceptional) november2026Exception.lock(salaryYear, salaryMonth);
         if (batchRepository.findBySalaryYearAndSalaryMonth(salaryYear, salaryMonth).isPresent()) {
             return previewMonthlyDemand(salaryYear, salaryMonth);
         }
+        if (exceptional) november2026Exception.validateUnusedAndUnrun();
 
         List<CalculatedDemandLine> lines = calculateDemandLines(requestedCycle);
         String demandKey = String.format("DEMAND-%04d-%02d", salaryYear, salaryMonth);
@@ -168,6 +174,11 @@ public class JciEccsCollectionSnapshotService {
         }
         lifecycleEventService.record("JCIECCS_COLLECTION_BATCH", batch.getId(), "MONTHLY_DEMAND_LOCKED", null,
                 toResponse(batch), demandKey, performedByEmployeeId, "Monthly demand locked for cycle " + requestedCycle.getCycleCode());
+        if (exceptional) {
+            lifecycleEventService.record("JCIECCS_COLLECTION_BATCH", batch.getId(), "NOV2026_EXCEPTION_USED", null,
+                    toResponse(batch), JciEccsNovember2026DemandException.REFERENCE, performedByEmployeeId,
+                    "One-time November 2026 UAT demand submission authorised by user on 08-12-2026. Untouched DRAFT or historical batch 2402/import 4 only; historical payroll figures unchanged. Exception consumed; withdrawal does not reset it.");
+        }
         return new JciEccsMonthlyDemandPreviewResponse(salaryYear, salaryMonth, requestedCycle.getCycleCode(), true,
                 batch.getTotalExpectedAmount(), detailsFor(batch));
     }

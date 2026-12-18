@@ -1,6 +1,7 @@
 import type { NavItem } from '../layout/nav-config'
 
 const MODULES = {
+  ipr: { label: 'Immovable Property Return', color: 'border-emerald-200 bg-emerald-50 text-emerald-900', iconColor: 'bg-emerald-100 text-emerald-800' },
   attendance: { label: 'Attendance & Shifts', color: 'border-cyan-200 bg-cyan-50 text-cyan-900', iconColor: 'bg-cyan-100 text-cyan-800' },
   claims: { label: 'Employee Claims & Reimbursements', color: 'border-orange-200 bg-orange-50 text-orange-900', iconColor: 'bg-orange-100 text-orange-800' },
   cpf: { label: 'CPF Trust', color: 'border-teal-200 bg-teal-50 text-teal-900', iconColor: 'bg-teal-100 text-teal-800' },
@@ -18,6 +19,7 @@ const MODULES = {
 
 type ModuleKey = keyof typeof MODULES
 function moduleFor(path: string): ModuleKey {
+  if (/^\/(self-service\/ipr|hr\/ipr|vigilance\/ipr)(\/|$)/.test(path)) return 'ipr'
   if (/^\/(tds-workspace|form16|self-service\/tax-regime-declaration)(\/|$)/.test(path)) return 'tds'
   if (/^\/(payroll\/trust|admin\/cpf|pf-statement)(\/|$)/.test(path)) return 'cpf'
   if (path.startsWith('/jcieccs')) return 'coop'

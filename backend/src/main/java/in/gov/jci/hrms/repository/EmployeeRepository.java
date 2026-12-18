@@ -19,6 +19,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSpecificationExecutor<Employee> {
+    @EntityGraph(attributePaths = {"department", "regionalOffice", "departmentalPurchaseCentre"})
+    List<Employee> findByDepartmentIdAndStatusIn(Long departmentId, Collection<EmployeeStatus> statuses);
+
 
     /** Birthday wall: only current employees whose month/day falls in the rolling window. */
     @EntityGraph(attributePaths = {"designation", "regionalOffice", "departmentalPurchaseCentre"})
@@ -137,3 +140,4 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
     List<Employee> findLinkOfficerPool(@Param("applicantId") Long applicantId, @Param("departmentId") Long departmentId, @Param("officeId") Long officeId,
             @Param("statuses") java.util.Collection<in.gov.jci.hrms.entity.EmployeeStatus> statuses);
 }
+

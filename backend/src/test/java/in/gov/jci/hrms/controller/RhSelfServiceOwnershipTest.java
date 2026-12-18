@@ -39,6 +39,8 @@ class RhSelfServiceOwnershipTest {
                 false, null, null, null, null);
         new CombinedLeaveController(combinedService).create(combined, authentication);
         verify(combinedService).create(combined, 8L);
+        new CombinedLeaveController(combinedService).rhDate(LocalDate.of(2026, 11, 6), false, authentication);
+        verify(combinedService).rhDate(8L, LocalDate.of(2026, 11, 6), false);
 
         StationLeaveRequestDto station = new StationLeaveRequestDto(Instant.parse("2026-10-19T12:00:00Z"),
                 Instant.parse("2026-10-21T12:00:00Z"), "Delhi", "9999999999", "Travel");

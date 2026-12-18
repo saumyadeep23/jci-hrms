@@ -8,6 +8,7 @@ import in.gov.jci.hrms.entity.PayrollBatchCalculationAttemptRecipient;
 import in.gov.jci.hrms.entity.PayrollBatchCalculationAttemptStatus;
 import in.gov.jci.hrms.entity.PayrollBatchStatus;
 import in.gov.jci.hrms.exception.CalculationInProgressException;
+import in.gov.jci.hrms.exception.BusinessRuleViolationException;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.exception.RerunConfirmationRequiredException;
 import in.gov.jci.hrms.repository.ApplicationUserRepository;
@@ -79,6 +80,10 @@ public class PayrollBatchCalculationAttemptService {
 
         PayrollBatch batch = payrollBatchRepository.lockForUpdate(batchId)
                 .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
+
+        if (batch.isHistoricalImport()) {
+            throw new BusinessRuleViolationException("Imported payroll figures cannot be recalculated. Review and certify the imported batch instead.");
+        }
 
         if (attemptRepository.existsByPayrollBatch_IdAndStatusIn(batchId,
                 List.of(PayrollBatchCalculationAttemptStatus.INITIATED, PayrollBatchCalculationAttemptStatus.RUNNING))) {

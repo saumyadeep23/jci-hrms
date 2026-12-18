@@ -95,13 +95,21 @@ public class TravelClaimService {
     @Transactional(readOnly = true)
     public List<TravelClaimActionHistoryEntry> getHistory(Long claimId) {
         requireClaim(claimId);
-        return actionRepository.findByClaim_IdOrderByActedAtAsc(claimId).stream()
-                .map(a -> new TravelClaimActionHistoryEntry(
-                        a.getId(), a.getActionType().name(), a.getActorEmployeeId(), a.getActorEmployeeCode(),
-                        a.getFromStatus() != null ? a.getFromStatus().name() : null,
-                        a.getToStatus() != null ? a.getToStatus().name() : null,
-                        a.getActionReason(), a.getSupplementaryData(), a.getActedAt()))
-                .toList();
+        var actions = actionRepository.findByClaim_IdOrderByActedAtAsc(claimId);
+        var actorIds = actions.stream().map(TravelClaimAction::getActorEmployeeId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        var actors = employeeRepository.findAllById(actorIds).stream()
+                .collect(java.util.stream.Collectors.toMap(Employee::getId, java.util.function.Function.identity()));
+        return actions.stream().map(a -> {
+            Employee actor = actors.get(a.getActorEmployeeId());
+            return new TravelClaimActionHistoryEntry(
+                    a.getId(), a.getActionType().name(), a.getActorEmployeeId(), a.getActorEmployeeCode(),
+                    a.getFromStatus() != null ? a.getFromStatus().name() : null,
+                    a.getToStatus() != null ? a.getToStatus().name() : null,
+                    a.getActionReason(), a.getSupplementaryData(), a.getActedAt(),
+                    actor != null ? actor.getFullName() : null,
+                    actor != null && actor.getDesignation() != null ? actor.getDesignation().getTitle() : null);
+        }).toList();
     }
 
     // ---- Create draft ---------------------------------------------------------
@@ -161,6 +169,8 @@ public class TravelClaimService {
         }
 
         validateForSubmit(claim);
+        aboveCeilingService.requireCurrentAccommodationCalculation(claimId);
+        aboveCeilingService.requireCurrentRoadCalculation(claimId);
         TravelClaimStatus prev = claim.getStatus();
 
         if (claim.getClaimRef() == null) {
@@ -215,7 +225,7 @@ public class TravelClaimService {
         if (!"LOCAL_TOUR".equals(claim.getTourNature()) && !"OUTSTATION".equals(claim.getTourNature())) {
             throw new BusinessRuleViolationException("tourNature must be LOCAL_TOUR or OUTSTATION before submission");
         }
-        if ("LOCAL_TOUR".equals(claim.getTourNature()) && !claim.getTourStartDate().equals(claim.getTourEndDate())) {
+        if (claim.getTourRequestId() == null && "LOCAL_TOUR".equals(claim.getTourNature()) && !claim.getTourStartDate().equals(claim.getTourEndDate())) {
             throw new BusinessRuleViolationException("LOCAL_TOUR requires tourStartDate and tourEndDate to be the same date");
         }
         validateNoOvernightStaysForLocalTour(claim);
@@ -238,7 +248,7 @@ public class TravelClaimService {
         Long claimId = claim.getId();
         List<String> missing = new ArrayList<>();
 
-        if (!documentRepository.existsByClaim_IdAndCategory(claimId, "TOUR_PRIOR_APPROVAL")) {
+        if (claim.getTourRequestId() == null && !documentRepository.existsByClaim_IdAndCategory(claimId, "TOUR_PRIOR_APPROVAL")) {
             missing.add("tour/prior approval evidence (reference " + claim.getPriorApprovalReference() + ")");
         }
 
@@ -262,7 +272,8 @@ public class TravelClaimService {
                     }
                 }
                 case "ROAD" -> {
-                    boolean exempt = leg.isOfficeArranged() || leg.isSelfVehicleMileageClaim();
+                    boolean exempt = leg.isOfficeArranged() || leg.isSelfVehicleMileageClaim()
+                            || (TravelRoadSettlement.isTaxiOrAuto(leg) && !leg.isActualFareClaim());
                     if (!exempt && !documentRepository.existsByClaim_IdAndCategoryAndLeg_Id(claimId, "ROAD_TICKET", leg.getId())) {
                         missing.add("Road ticket/receipt for leg " + leg.getSequenceNo()
                                 + " (" + leg.getDepartureStation() + " -> " + leg.getArrivalStation() + ")");
@@ -273,9 +284,10 @@ public class TravelClaimService {
         }
 
         for (TravelClaimOvernightStay stay : stayRepository.findByClaim_IdOrderBySequenceNoAsc(claimId)) {
-            if ("OFFICIAL_ACCOMMODATION".equals(stay.getAccommodationType())) {
+            if (stay.isOfficeProvided()) {
                 continue;
             }
+            if (stay.getClaimedAmount() == null) missing.add("Claimed accommodation amount for overnight stay " + stay.getSequenceNo());
             if (!documentRepository.existsByClaim_IdAndCategoryAndStay_Id(claimId, "ACCOMMODATION_BILL", stay.getId())) {
                 missing.add("Accommodation bill for overnight stay " + stay.getSequenceNo()
                         + " (" + stay.getCityOrLocation() + " on " + stay.getStayDate() + ")");
@@ -340,6 +352,18 @@ public class TravelClaimService {
     }
 
     private void applyDraftFields(TravelClaim claim, TravelClaimRequest req) {
+        if (claim.getTourRequestId() != null) {
+            // Preserve the sanctioned period/purpose/reference. Actual journey facts remain in journey legs.
+            if ((req.priorApprovalReference() != null && !req.priorApprovalReference().equals(claim.getPriorApprovalReference()))
+                || (req.priorApprovalDate() != null && !req.priorApprovalDate().equals(claim.getPriorApprovalDate()))
+                || (req.approvalParticulars() != null && !req.approvalParticulars().equals(claim.getApprovalParticulars()))
+                || (req.purpose() != null && !req.purpose().equals(claim.getPurpose()))
+                || (req.tourStartDate() != null && !req.tourStartDate().equals(claim.getTourStartDate()))
+                || (req.tourEndDate() != null && !req.tourEndDate().equals(claim.getTourEndDate()))
+                || (req.tourNature() != null && !req.tourNature().equals(claim.getTourNature()))) {
+                throw new BusinessRuleViolationException("This claim is linked to an approved tour. Sanction details cannot be changed in the claim.");
+            }
+        }
         if (req.priorApprovalReference() != null) claim.setPriorApprovalReference(req.priorApprovalReference());
         if (req.priorApprovalDate() != null) claim.setPriorApprovalDate(req.priorApprovalDate());
         if (req.purpose() != null) claim.setPurpose(req.purpose());
@@ -383,7 +407,7 @@ public class TravelClaimService {
                 claim.getAdvanceReceived(), claim.getClaimRemarks(),
                 claim.getCreatedAt(), claim.getSubmittedAt(), claim.getVersion(),
                 claim.getPhysicalBillStatus().name(), claim.getPhysicalBillStatusAt(),
-                financeStageLabel(claim));
+                financeStageLabel(claim), claim.getTourRequestId());
     }
 
     /**

@@ -100,6 +100,12 @@ public class TravelClaimOvernightStay {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
+    @Column(name = "office_arranged", nullable = false)
+    private boolean officeArranged;
+    public boolean isOfficeArranged() { return officeArranged; }
+    public void setOfficeArranged(boolean value) { officeArranged = value; }
+    public boolean isOfficeProvided() { return officeArranged || "OFFICIAL_ACCOMMODATION".equals(accommodationType); }
+
     public TravelClaimOvernightStay() {}
 
     public Long getId() { return id; }

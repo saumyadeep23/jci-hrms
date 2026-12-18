@@ -69,6 +69,9 @@ public class TravelClaimFinanceApprovalService {
     private final ClaimSupplementaryBillService supplementaryBillService;
     private final EmployeeRepository employeeRepository;
     private final ObjectMapper objectMapper;
+    private final TravelClaimHrAssessmentService hrAssessments;
+    private final in.gov.jci.hrms.repository.TravelClaimJourneyLegRepository legRepository;
+    private final in.gov.jci.hrms.repository.TravelClaimDocumentRepository documentRepository;
 
     public TravelClaimFinanceApprovalService(
             TravelClaimRepository claimRepository,
@@ -77,7 +80,11 @@ public class TravelClaimFinanceApprovalService {
             ClaimSupplementaryBillRepository supplementaryBillRepository,
             ClaimSupplementaryBillService supplementaryBillService,
             EmployeeRepository employeeRepository,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            in.gov.jci.hrms.repository.TravelClaimJourneyLegRepository legRepository,
+            in.gov.jci.hrms.repository.TravelClaimDocumentRepository documentRepository,
+            TravelClaimHrAssessmentService hrAssessments) {
+        this.hrAssessments = hrAssessments;
         this.claimRepository = claimRepository;
         this.actionRepository = actionRepository;
         this.snapshotRepository = snapshotRepository;
@@ -85,6 +92,8 @@ public class TravelClaimFinanceApprovalService {
         this.supplementaryBillService = supplementaryBillService;
         this.employeeRepository = employeeRepository;
         this.objectMapper = objectMapper;
+        this.legRepository = legRepository;
+        this.documentRepository = documentRepository;
     }
 
     // ---- Read -----------------------------------------------------------------
@@ -142,8 +151,7 @@ public class TravelClaimFinanceApprovalService {
         if (reason == null || reason.isBlank()) {
             throw new BusinessRuleViolationException("A reason is required to return a claim to HR");
         }
-        // requireFinanceActionable already rejects a FINANCIALLY_APPROVED claim (status check), so
-        // financeBillStatus can never be APPROVED here - the two fields are only ever set together.
+        if (reason.length() > 4000) throw new BusinessRuleViolationException("Return comments must not exceed 4000 characters");
         TravelClaim claim = requireClaimForUpdate(claimId);
         requireFinanceActionable(claim);
         if (claim.getFinanceBillStatus() == TravelClaimFinanceBillStatus.RETURNED_TO_HR) {
@@ -174,6 +182,7 @@ public class TravelClaimFinanceApprovalService {
         }
         Employee actor = requireEmployee(actorEmployeeId);
 
+        hrAssessments.requireCurrent(claim);
         claim.setFinanceBillStatus(TravelClaimFinanceBillStatus.PENDING_EXAMINATION);
         claim.setFinanceBillStatusAt(Instant.now());
         claim.setFinanceBillStatusByEmployee(actor);
@@ -183,12 +192,48 @@ public class TravelClaimFinanceApprovalService {
         return toDetailResponse(claim);
     }
 
+    @Transactional
+    public TravelClaimFinanceDetailResponse sanction(Long claimId, Long actorEmployeeId,
+            in.gov.jci.hrms.dto.TravelClaimFinanceSanction.Request request) {
+        TravelClaim claim = requireClaimForUpdate(claimId);
+        requireFinanceActionable(claim);
+        if (claim.getFinanceBillStatus() == TravelClaimFinanceBillStatus.RETURNED_TO_HR)
+            throw new BusinessRuleViolationException("The bill is with HR; it must be re-forwarded before Finance sanction");
+        hrAssessments.requireCurrent(claim);
+        var hr = hrAssessments.decode(claim.getHrAssessment());
+        var ledger = TravelClaimFinanceSanctionValidator.validate(hr, actualRoadOptions(claimId), request, actorEmployeeId, Instant.now());
+        claim.setFinanceSanctionDetail(toJson(ledger));
+        var actualIds = ledger.lines().stream().filter(l -> l.actualFareSanctioned())
+                .map(l -> Long.valueOf(l.key().substring("LEG:".length()))).toList();
+        return approve(claimId, actorEmployeeId, ledger.netBeforeDeduction(),
+                ledger.deductionAmount(), ledger.deductionReason(), ledger.remarks(), actualIds);
+    }
+
+    @Transactional(readOnly = true)
+    public in.gov.jci.hrms.dto.TravelClaimFinanceSanction getSanctionDetail(Long claimId) {
+        TravelClaim claim = requireClaim(claimId);
+        if (!WORKSPACE_VISIBLE.contains(claim.getStatus())) throw new BusinessRuleViolationException("Bill is not in the Finance workspace");
+        return claim.getFinanceSanctionDetail() == null ? null : sanctionLedger(claim);
+    }
+
+    private in.gov.jci.hrms.dto.TravelClaimFinanceSanction sanctionLedger(TravelClaim claim) {
+        try { return objectMapper.readValue(claim.getFinanceSanctionDetail(), in.gov.jci.hrms.dto.TravelClaimFinanceSanction.class); }
+        catch (Exception ex) { throw new BusinessRuleViolationException("Finance line-wise sanction could not be read"); }
+    }
+
     // ---- Approve (checker only) ---------------------------------------------------
 
     @Transactional
     public TravelClaimFinanceDetailResponse approve(Long claimId, Long actorEmployeeId,
                                                       BigDecimal approvedNetClaim, BigDecimal deductionAmount,
                                                       String deductionReason, String remarks) {
+        return approve(claimId, actorEmployeeId, approvedNetClaim, deductionAmount, deductionReason, remarks, List.of());
+    }
+
+    @Transactional
+    public TravelClaimFinanceDetailResponse approve(Long claimId, Long actorEmployeeId,
+            BigDecimal approvedNetClaim, BigDecimal deductionAmount, String deductionReason, String remarks,
+            List<Long> actualRoadLegIds) {
         if (approvedNetClaim == null || approvedNetClaim.signum() < 0) {
             throw new BusinessRuleViolationException("approvedNetClaim is required and cannot be negative");
         }
@@ -211,8 +256,38 @@ public class TravelClaimFinanceApprovalService {
             throw new BusinessRuleViolationException(
                     "Claim " + claimId + " is currently returned to HR and cannot be approved until HR re-forwards it");
         }
+        List<TravelRoadSettlement.ActualOption> options = actualRoadOptions(claimId);
+        var selected = actualRoadLegIds == null ? List.<Long>of() : actualRoadLegIds;
+        BigDecimal authorizedNet = null;
+        if (!options.isEmpty() || !selected.isEmpty() || claim.getHrAssessment() != null) {
+            if (claim.getHrAssessment() != null) hrAssessments.requireCurrent(claim);
+            TravelClaimCalculationSnapshot snapshot = snapshotRepository.findByClaim_IdOrderBySnapshotVersionDesc(claimId).stream().findFirst()
+                    .orElseThrow(() -> new BusinessRuleViolationException("A current calculation is required before road settlement approval"));
+            if (snapshot.isHasIncompleteInput() || snapshot.isHasPolicyConfigurationGap() || snapshot.isHasNonAdmissibleItem()) {
+                throw new BusinessRuleViolationException("Resolve calculation issues before Finance approval");
+            }
+            try {
+                String currentRoad = TravelRoadSettlement.fingerprint(legRepository.findByClaim_IdOrderBySequenceNoAsc(claimId),
+                        leg -> documentRepository.existsByClaim_IdAndCategoryAndLeg_Id(claimId, "ROAD_TICKET", leg.getId()));
+                var context = objectMapper.readTree(snapshot.getEmployeeContextSnapshot());
+                if (context == null || !currentRoad.equals(context.path("roadInputFingerprint").asText())) throw new BusinessRuleViolationException("Road calculation is stale; return to HR for correction and recalculation");
+            } catch (BusinessRuleViolationException e) { throw e; }
+            catch (Exception e) { throw new BusinessRuleViolationException("Current road calculation evidence is unavailable; return to HR"); }
+            BigDecimal baseline = claim.getHrAssessment() == null ? suggestedNetClaim(claim, snapshot.getGrandTotal())
+                    : hrAssessments.decode(claim.getHrAssessment()).totals().netRecommended();
+            authorizedNet = TravelRoadSettlement.authorizedNet(baseline, options, selected);
+            if (claim.getHrAssessment() != null) {
+                authorizedNet = authorizedNet.setScale(0, java.math.RoundingMode.HALF_UP);
+                if (claim.getFinanceSanctionDetail() == null && approvedNetClaim.stripTrailingZeros().scale() > 0) throw new BusinessRuleViolationException("Finance sanctioned amount must be in whole rupees");
+            }
+            if (claim.getFinanceSanctionDetail() != null) authorizedNet = sanctionLedger(claim).netBeforeDeduction();
+            if (approvedNetClaim.compareTo(authorizedNet) > 0) throw new BusinessRuleViolationException(
+                    "Approved amount exceeds the ceiling-based net claim plus explicitly approved, bill-supported actual road fares");
+        }
         Employee actor = requireEmployee(actorEmployeeId);
         BigDecimal netPayable = approvedNetClaim.subtract(deduction);
+        if (claim.getHrAssessment() != null) netPayable = netPayable.setScale(0, java.math.RoundingMode.HALF_UP);
+        if (claim.getFinanceSanctionDetail() != null) netPayable = sanctionLedger(claim).netPayable();
         TravelClaimStatus prev = claim.getStatus();
 
         claim.setFinanceBillStatus(TravelClaimFinanceBillStatus.APPROVED);
@@ -227,20 +302,52 @@ public class TravelClaimFinanceApprovalService {
 
         Map<String, Object> approvalData = new LinkedHashMap<>();
         approvalData.put("approvedNetClaim", approvedNetClaim);
+        approvalData.put("lineWiseSanction", claim.getFinanceSanctionDetail() == null ? null : sanctionLedger(claim));
+        approvalData.put("hrVerification", claim.getHrAssessment() == null ? null : hrAssessments.decode(claim.getHrAssessment()));
+        approvalData.put("actualRoadApprovals", options.stream().filter(o -> selected.contains(o.legId())).toList());
+        approvalData.put("authorizedNetAfterActualRoadApprovals", authorizedNet);
         approvalData.put("deductionAmount", deduction);
         approvalData.put("deductionReason", deductionReason);
         approvalData.put("netPayableAmount", netPayable);
         recordAction(claim, TravelClaimActionType.FINANCIAL_APPROVE, actor, prev, TravelClaimStatus.FINANCIALLY_APPROVED,
                 remarks, toJson(approvalData));
 
-        ClaimSupplementaryBill bill = supplementaryBillService.createFor(
-                ClaimSupplementaryBill.TADA_REIMBURSEMENT, claim.getId(), claim.getClaimRef(),
-                claim.getEmployee(), netPayable, actor);
-        recordAction(claim, TravelClaimActionType.FINANCE_PAYMENT_RECORD_CREATED, actor,
-                TravelClaimStatus.FINANCIALLY_APPROVED, TravelClaimStatus.FINANCIALLY_APPROVED,
-                null, toJson(Map.of("supplementaryBillId", bill.getId())));
+        if (netPayable.signum() > 0) {
+            ClaimSupplementaryBill bill = supplementaryBillService.createFor(
+                    ClaimSupplementaryBill.TADA_REIMBURSEMENT, claim.getId(), claim.getClaimRef(),
+                    claim.getEmployee(), netPayable, actor);
+            recordAction(claim, TravelClaimActionType.FINANCE_PAYMENT_RECORD_CREATED, actor,
+                    TravelClaimStatus.FINANCIALLY_APPROVED, TravelClaimStatus.FINANCIALLY_APPROVED,
+                    null, toJson(Map.of("supplementaryBillId", bill.getId())));
+        }
 
         return toDetailResponse(claim);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TravelRoadSettlement.ActualOption> actualRoadOptions(Long claimId) {
+        TravelClaim claim = requireClaim(claimId);
+        if (!WORKSPACE_VISIBLE.contains(claim.getStatus())) throw new BusinessRuleViolationException("Claim is not in the Finance workspace");
+        var snapshot = snapshotRepository.findByClaim_IdOrderBySnapshotVersionDesc(claimId).stream().findFirst();
+        in.gov.jci.hrms.dto.TravelClaimRoadLocalTourDetail detail = null;
+        if (snapshot.isPresent() && snapshot.get().getRoadLocalTourDetail() != null) {
+            try { detail = objectMapper.readValue(snapshot.get().getRoadLocalTourDetail(), in.gov.jci.hrms.dto.TravelClaimRoadLocalTourDetail.class); }
+            catch (Exception ignored) { /* Missing/legacy detail cannot authorize actual fare. */ }
+        }
+        var rows = detail == null || detail.road() == null ? List.<in.gov.jci.hrms.dto.TravelClaimRoadLegCalculation>of() : detail.road();
+        final var roadRows = rows;
+        return legRepository.findByClaim_IdOrderBySequenceNoAsc(claimId).stream()
+                .filter(leg -> TravelRoadSettlement.isTaxiOrAuto(leg) && !leg.isOfficeArranged())
+                .map(leg -> {
+                    var row = roadRows.stream().filter(r -> leg.getId().equals(r.legId()) && "RESOLVED".equals(r.state())).findFirst();
+                    BigDecimal ceiling = row.map(r -> r.ceilingAmount() != null ? r.ceilingAmount() : r.eligibleAmount()).orElse(null);
+                    return new TravelRoadSettlement.ActualOption(leg.getId(), leg.getSequenceNo(), leg.getRoadVehicleType(), ceiling,
+                            leg.getFareAmount(), leg.isActualFareClaim() && !leg.isSelfVehicleMileageClaim(),
+                            documentRepository.existsByClaim_IdAndCategoryAndLeg_Id(claimId, "ROAD_TICKET", leg.getId()),
+                            claim.getHrAssessment() == null ? row.map(r -> r.eligibleAmount()).orElse(null)
+                                    : hrAssessments.decode(claim.getHrAssessment()).lines().stream()
+                                        .filter(l -> ("LEG:" + leg.getId()).equals(l.key())).map(l -> l.recommendedAmount()).findFirst().orElse(null));
+                }).toList();
     }
 
     // ---- Helpers ----------------------------------------------------------------
@@ -285,7 +392,7 @@ public class TravelClaimFinanceApprovalService {
         actionRepository.save(action);
     }
 
-    private String toJson(Map<String, Object> data) {
+    private String toJson(Object data) {
         try {
             return objectMapper.writeValueAsString(data);
         } catch (Exception e) {
@@ -304,6 +411,8 @@ public class TravelClaimFinanceApprovalService {
     }
 
     private BigDecimal suggestedNetClaim(TravelClaim claim, BigDecimal grandTotal) {
+        if (claim.getHrAssessment() != null) return hrAssessments.decode(claim.getHrAssessment()).totals()
+                .netRecommended().setScale(0, java.math.RoundingMode.HALF_UP);
         if (grandTotal == null) {
             return null;
         }
@@ -319,7 +428,7 @@ public class TravelClaimFinanceApprovalService {
         ClaimSupplementaryBill b = bill.get();
         return new TravelClaimFinancePaymentStatus(
                 b.getId(), b.getStatus().name(), b.isPayeeVerified(),
-                b.getMaker().getEmployeeCode(),
+                b.getPaymentPreparer().getEmployeeCode(),
                 b.getAuthorizer() != null ? b.getAuthorizer().getEmployeeCode() : null,
                 b.getPaymentReference(), b.getPaymentDate(), b.getFailureReason(),
                 b.getCorrectionReference(), b.getUpdatedAt());

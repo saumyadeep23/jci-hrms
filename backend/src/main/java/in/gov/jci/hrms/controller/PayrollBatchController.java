@@ -206,8 +206,8 @@ public class PayrollBatchController {
     @PostMapping("/{batchId}/finance-approve")
     @PreAuthorize(FINANCE_APPROVE)
     public PayrollBatchResponse financeApprove(@PathVariable Long batchId, @RequestParam(required = false) Long approvedByEmployeeId,
-                                                @RequestParam(required = false) String remarks) {
-        return PayrollBatchResponse.from(cpfLedgerSyncService.financeApprove(batchId, approvedByEmployeeId, remarks));
+                                                @RequestParam(required = false) String remarks, Authentication authentication) {
+        return PayrollBatchResponse.from(cpfLedgerSyncService.financeApprove(batchId, SecurityUtils.currentEmployeeId(authentication), remarks));
     }
 
     // /disburse is RETIRED (Payments & Remittance Workspace) - CpfLedgerSyncService.disburse() is now

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { useToast } from '../../components/common/ToastProvider'
@@ -15,7 +15,7 @@ function formatInr(amount: number | null): string {
 function stateTone(state: string): 'success' | 'warning' | 'danger' | 'neutral' {
   if (state === 'RESOLVED') return 'success'
   if (state === 'NON_ADMISSIBLE') return 'danger'
-  if (state === 'POLICY_CONFIGURATION_GAP' || state === 'UNRESOLVED' || state === 'NOT_CONFIGURED') return 'warning'
+  if (state === 'BILL_REQUIRED' || state === 'CLAIM_AMOUNT_REQUIRED' || state === 'ABOVE_ENTITLED_CLASS' || state === 'POLICY_CONFIGURATION_GAP' || state === 'UNRESOLVED' || state === 'NOT_CONFIGURED') return 'warning'
   return 'neutral'
 }
 
@@ -69,7 +69,10 @@ export function TravelClaimCalculationPage() {
         description="System-calculated eligibility and ceilings for this travel claim, resolved exclusively from the five authoritative TA/DA policy tables. This is a read-only preview - it does not sanction or approve any amount."
       />
 
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <Link to={`/self-service/travel-claims?claimId=${claimId}`} className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+          Back to draft bill
+        </Link>
         <button
           type="button"
           onClick={() => recalculateMutation.mutate()}
@@ -153,7 +156,7 @@ export function TravelClaimCalculationPage() {
                     <tr key={`road-${row.legId}`} className="border-t border-slate-100">
                       <td className="p-2">Road leg #{row.sequenceNo} ({row.roadVehicleType ?? '-'})</td>
                       <td className="p-2">{row.fareBasis ?? '-'}</td>
-                      <td className="p-2"><Badge tone={stateTone(row.state)}>{row.state}</Badge>{row.reason && <div className="mt-1 text-xs text-slate-400">{row.reason}</div>}</td>
+                      <td className="p-2"><Badge tone={stateTone(row.state)}>{row.state}</Badge>{row.reason && <div className="mt-1 text-xs text-slate-400">{row.reason}</div>}{row.actualFareClaim && <div className="text-xs text-amber-700">Actual fare requested: {formatInr(row.claimedActualAmount ?? null)}; subject to explicit Finance approval.</div>}</td>
                       <td className="p-2 font-semibold">{formatInr(row.eligibleAmount)}</td>
                     </tr>
                   ))}
@@ -171,22 +174,25 @@ export function TravelClaimCalculationPage() {
           </Card>
 
           <Card>
-            <h2 className="mb-3 text-sm font-semibold text-slate-700">Overnight Stay Accommodation Ceiling</h2>
+            <h2 className="mb-3 text-sm font-semibold text-slate-700">Overnight Stay Accommodation Reimbursement</h2>
+            {latest.accommodation.some((row) => row.stayId == null) && <p className="mb-2 text-sm text-amber-700">Historical ceiling-only calculation. Recalculate to assess actual nights, bill evidence and office-paid accommodation.</p>}
             {latest.accommodation.length === 0 ? (
-              <EmptyState message="No outstation days on this claim." />
+              <EmptyState message="No overnight stays recorded on this claim." />
             ) : (
               <table className="min-w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr><th className="p-2">Date</th><th className="p-2">City Category</th><th className="p-2">Basis</th><th className="p-2">State</th><th className="p-2">Ceiling</th></tr>
+                  <tr><th className="p-2">Night starting</th><th className="p-2">City Category</th><th className="p-2">Basis</th><th className="p-2">State</th><th className="p-2">Ceiling / night</th><th className="p-2">Claimed / night</th><th className="p-2">Eligible reimbursement</th></tr>
                 </thead>
                 <tbody>
                   {latest.accommodation.map((row) => (
-                    <tr key={row.date} className="border-t border-slate-100">
+                    <tr key={`${row.stayId ?? 'legacy'}-${row.date}`} className="border-t border-slate-100">
                       <td className="p-2">{row.date}</td>
                       <td className="p-2">{row.cityCategory ?? '-'}</td>
                       <td className="p-2">{row.roomRentBasis ?? '-'}</td>
                       <td className="p-2"><Badge tone={row.amountDeferredToTa3 ? 'neutral' : stateTone(row.state)}>{row.amountDeferredToTa3 ? 'Pending TA3' : row.state}</Badge>{row.reason && <div className="mt-1 text-xs text-slate-400">{row.reason}</div>}</td>
-                      <td className="p-2 font-semibold">{formatInr(row.ceilingAmount)}</td>
+                      <td className="p-2">{formatInr(row.ceilingAmount)}</td>
+                      <td className="p-2">{formatInr(row.claimedAmount ?? null)}</td>
+                      <td className="p-2 font-semibold">{formatInr(row.eligibleAmount ?? null)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -233,6 +239,11 @@ export function TravelClaimCalculationPage() {
           )}
         </div>
       )}
+      <div className="mt-6">
+        <Link to={`/self-service/travel-claims?claimId=${claimId}`} className="inline-flex rounded-md bg-brand-forest px-4 py-2 text-sm font-medium text-white">
+          Continue to draft bill
+        </Link>
+      </div>
     </div>
   )
 }

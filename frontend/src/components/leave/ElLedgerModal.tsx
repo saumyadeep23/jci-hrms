@@ -69,7 +69,9 @@ export function ElLedgerModal({ employeeId, employeeLabel, onClose, self = false
     enabled: self,
     queryFn: async () => (await apiClient.get<LeaveBalanceResponse[]>('/leave-balances/mine', { params: { year } })).data,
   })
-  const pool = poolQuery.data?.find((b) => b.leaveTypeCode === leaveType)
+  // A disabled query can still expose cached /mine data from the parent page.
+  // Only self-service may use that pool; reviewers must use the target employee's balances.
+  const pool = self ? poolQuery.data?.find((b) => b.leaveTypeCode === leaveType) : undefined
   const unified = pool?.authorityState === 'UNIFIED_ACTIVE'
 
   const balanceQuery = useQuery({

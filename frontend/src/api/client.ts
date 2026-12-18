@@ -25,6 +25,7 @@ export function shouldAttachLegacyBearer(requestUrl: string | undefined): boolea
     path === '/public/feedback'
     || path === '/auth/login'
     || path === '/auth/logout'
+    || path === '/public/activation'
     || path.startsWith('/public/password/')
   )
 }

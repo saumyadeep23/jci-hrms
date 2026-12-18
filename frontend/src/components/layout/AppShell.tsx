@@ -6,6 +6,7 @@ import { UserProfileMenu } from './UserProfileMenu'
 import { SessionTimeoutWarningModal } from '../common/SessionTimeoutWarningModal'
 import { useAuth } from '../../auth/AuthContext'
 import { useMyEmploymentCategory } from '../../auth/useMyEmploymentCategory'
+import { useLeaveApplicationLogAccess } from '../../auth/useLeaveApplicationLogAccess'
 import { useSessionTimeout } from '../../auth/useSessionTimeout'
 import { isNavGroup, navEntriesForRoles, primaryNavItemsForRoles, type NavEntry, type NavGroup } from './nav-config'
 import { PIMS_GROUPS } from '../pims/pims-navigation'
@@ -110,6 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { showWarning, remainingMs, staySignedIn } = useSessionTimeout()
   const greetingName = me?.name ?? subject ?? 'user'
   const employmentCategory = useMyEmploymentCategory()
+  const leaveLogAccess = useLeaveApplicationLogAccess()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
@@ -120,7 +122,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // legacy fictional values (SUPER_ADMIN, FINANCE_ADMIN, ...) just never matches - no worse than
   // today for those, strictly better for the overlapping ones.
   const effectiveRoles = [...roles, ...((me?.roles ?? []) as typeof roles)]
-  const permissions = me?.permissions ?? []
+  const permissions = [...(me?.permissions ?? []), ...(leaveLogAccess.data === true ? ['LEAVE_APPLICATION_LOG_VIEW'] : [])]
   const entries = navEntriesForRoles(effectiveRoles, employmentCategory, permissions)
   const primaryItems = primaryNavItemsForRoles(effectiveRoles, employmentCategory, permissions).slice(0, 5)
 

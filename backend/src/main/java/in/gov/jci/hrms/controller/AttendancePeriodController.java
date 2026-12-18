@@ -37,11 +37,24 @@ public class AttendancePeriodController {
     }
 
     private final AttendancePeriodService periodService;
+    private final in.gov.jci.hrms.service.AttendanceApprovalAuditService approvalAudit;
     private final in.gov.jci.hrms.service.AttendancePeriodCheckJobService checkJobs;
 
-    public AttendancePeriodController(AttendancePeriodService periodService, in.gov.jci.hrms.service.AttendancePeriodCheckJobService checkJobs) {
+    public AttendancePeriodController(AttendancePeriodService periodService, in.gov.jci.hrms.service.AttendancePeriodCheckJobService checkJobs,
+                                      in.gov.jci.hrms.service.AttendanceApprovalAuditService approvalAudit) {
         this.periodService = periodService;
+        this.approvalAudit = approvalAudit;
         this.checkJobs = checkJobs;
+    }
+
+    @GetMapping("/{year}/{month}/approval-audit")
+    @PreAuthorize("@rbac.hasPermission(authentication, 'ATTENDANCE_PERIOD_VIEW')")
+    public List<in.gov.jci.hrms.service.AttendanceApprovalAuditService.Request> approvalAudit(
+            @PathVariable int year, @PathVariable int month,
+            @org.springframework.web.bind.annotation.RequestParam String employeeCode,
+            @org.springframework.web.bind.annotation.RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) LocalDate date,
+            @org.springframework.web.bind.annotation.RequestParam String type) {
+        return approvalAudit.history(year, month, employeeCode, date, type);
     }
 
     @GetMapping("/{year}/{month}")

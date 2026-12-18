@@ -84,6 +84,8 @@ class CombinedLeaveApplicationServiceTest {
         rhHoliday = new Holiday(LocalDate.of(2026, 3, 10), "Some Restricted Holiday", HolidayType.RESTRICTED);
         ReflectionTestUtils.setField(rhHoliday, "id", 500L);
 
+        lenient().when(windowService.adjacentWorkingDate(anyLong(), any(LocalDate.class), anyInt()))
+                .thenAnswer(inv -> ((LocalDate) inv.getArgument(1)).plusDays((Integer) inv.getArgument(2)));
         lenient().when(employeeRepository.findById(1L)).thenReturn(Optional.of(employee));
         lenient().when(leaveTypeRepository.findById(100L)).thenReturn(Optional.of(clType));
         lenient().when(leaveTypeRepository.findById(101L)).thenReturn(Optional.of(rhType));
@@ -132,6 +134,17 @@ class CombinedLeaveApplicationServiceTest {
         CombinedLeaveApplicationResponse response = service.create(request, 1L);
 
         assertThat(response.rhApplication().startDate()).isEqualTo(LocalDate.of(2026, 3, 10));
+    }
+
+    @Test
+    void create_allowsRhAcrossCalendarVerifiedNonWorkingDays() {
+        when(windowService.adjacentWorkingDate(1L, LocalDate.of(2026, 3, 6), 1))
+                .thenReturn(LocalDate.of(2026, 3, 10));
+        var request = new CombinedLeaveApplicationRequest(100L,
+                LocalDate.of(2026, 3, 6), LocalDate.of(2026, 3, 6), LeaveSession.FULL_DAY,
+                101L, LocalDate.of(2026, 3, 10), LeaveSession.FULL_DAY, 500L, "Holiday bridge",
+                false, null, null, null, null);
+        assertThat(service.create(request, 1L).rhApplication().startDate()).isEqualTo(LocalDate.of(2026, 3, 10));
     }
 
     @Test

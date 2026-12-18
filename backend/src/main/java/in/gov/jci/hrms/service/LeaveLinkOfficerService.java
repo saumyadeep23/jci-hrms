@@ -47,7 +47,7 @@ public class LeaveLinkOfficerService {
         this.assignments = assignments; this.events = events; this.leaves = leaves; this.employees = employees; this.incumbencies = incumbencies; this.email = email;
     }
 
-    public static boolean isRequiredFor(LeaveApplication a) { return a.getTotalDays() != null && a.getTotalDays().compareTo(THRESHOLD_DAYS) > 0; }
+    public static boolean isRequiredFor(LeaveApplication a) { return a.getTotalDays() != null && CombinedLeaveGroup.days(a).compareTo(THRESHOLD_DAYS) > 0; }
 
     // ---- candidates (read-only, never selects) ---------------------------------------------------------------
 
@@ -61,9 +61,9 @@ public class LeaveLinkOfficerService {
         pool = pool.stream().filter(e -> !e.getId().equals(actorEmployeeId)).toList();   // the selecting officer cannot be their own delegate
         if (pool.isEmpty()) return List.of();
         List<Long> ids = pool.stream().map(Employee::getId).toList();
-        Map<Long, List<LeaveApplication>> leaveByEmp = leaves.findConflictingForEmployees(ids, a.getStartDate(), a.getEndDate(), OPEN).stream()
+        Map<Long, List<LeaveApplication>> leaveByEmp = leaves.findConflictingForEmployees(ids, CombinedLeaveGroup.start(a), CombinedLeaveGroup.end(a), OPEN).stream()
                 .collect(Collectors.groupingBy(l -> l.getEmployee().getId()));
-        Map<Long, List<LeaveLinkOfficerAssignment>> loByEmp = assignments.findLiveOverlapping(ids, a.getStartDate(), a.getEndDate(), a.getId()).stream()
+        Map<Long, List<LeaveLinkOfficerAssignment>> loByEmp = assignments.findLiveOverlapping(ids, CombinedLeaveGroup.start(a), CombinedLeaveGroup.end(a), a.getId()).stream()
                 .collect(Collectors.groupingBy(x -> x.getLinkOfficer().getId()));
         Map<Long, String> postByEmp = incumbencies.findActiveByEmployeeIds(ids).stream()
                 .collect(Collectors.toMap(i -> i.getEmployee().getId(), i -> i.getPost().getTitle(), (x, y) -> x));
@@ -102,7 +102,7 @@ public class LeaveLinkOfficerService {
 
         Optional<LeaveLinkOfficerAssignment> live = assignments.findLiveByLeave(applicationId);
         if (live.isPresent() && live.get().getStatus() == LeaveLinkOfficerAssignment.Status.ACTIVE && live.get().getLinkOfficer().getId().equals(linkOfficerEmployeeId)
-                && live.get().getEffectiveFrom().equals(a.getStartDate()) && live.get().getEffectiveTo().equals(a.getEndDate())) return live.get();   // idempotent retry
+                && live.get().getEffectiveFrom().equals(CombinedLeaveGroup.start(a)) && live.get().getEffectiveTo().equals(CombinedLeaveGroup.end(a))) return live.get();   // idempotent retry
         String summary = c.warnings().isEmpty() ? null : String.join(",", c.warnings());
         return create(a, officer, actor, remarks, acceptWarnings && summary != null, summary, live.orElse(null), "replaced by the Reporting/Forwarding Officer");
     }
@@ -111,10 +111,10 @@ public class LeaveLinkOfficerService {
     private LeaveLinkOfficerAssignment create(LeaveApplication a, Employee officer, Employee actor, String remarks, boolean warningsAccepted, String summary,
                                               LeaveLinkOfficerAssignment previous, String supersedeReason) {
         if (previous != null) { previous.supersede(actor, supersedeReason); assignments.saveAndFlush(previous); }
-        LeaveLinkOfficerAssignment n = assignments.saveAndFlush(new LeaveLinkOfficerAssignment(a, officer, actor, a.getStartDate(), a.getEndDate(), remarks, warningsAccepted, summary,
+        LeaveLinkOfficerAssignment n = assignments.saveAndFlush(new LeaveLinkOfficerAssignment(a, officer, actor, CombinedLeaveGroup.start(a), CombinedLeaveGroup.end(a), remarks, warningsAccepted, summary,
                 previous == null ? null : previous.getId()));
         if (previous != null) { previous.linkSuccessor(n.getId()); assignments.saveAndFlush(previous); audit(previous.getId(), "SUPERSEDED", actor.getId(), supersedeReason + " by assignment " + n.getId()); }
-        audit(n.getId(), "ASSIGNED", actor.getId(), "Link Officer " + officer.getEmployeeCode() + " for " + a.getStartDate() + ".." + a.getEndDate());
+        audit(n.getId(), "ASSIGNED", actor.getId(), "Link Officer " + officer.getEmployeeCode() + " for " + CombinedLeaveGroup.start(a) + ".." + CombinedLeaveGroup.end(a));
         intimate(n, a);
         return n;
     }
@@ -152,17 +152,17 @@ public class LeaveLinkOfficerService {
     /** Forwarding / sanction stage: leave > 3 days needs a valid (ACTIVE, covering the leave period) Link Officer. Acknowledgement is NOT required. */
     public void requireValidForLeave(LeaveApplication a) {
         if (!isRequiredFor(a)) return;
-        var live = assignments.findLiveByLeave(a.getId());
+        var live = assignments.findLiveByLeave(CombinedLeaveGroup.leaderId(a));
         if (live.isEmpty()) throw rule("LINK_OFFICER_REQUIRED");
         LeaveLinkOfficerAssignment n = live.get();
         if (n.getStatus() != LeaveLinkOfficerAssignment.Status.ACTIVE) throw rule("LINK_OFFICER_REVALIDATION_REQUIRED");
-        if (n.getEffectiveFrom().isAfter(a.getStartDate()) || n.getEffectiveTo().isBefore(a.getEndDate())) throw rule("LINK_OFFICER_REVALIDATION_REQUIRED");
+        if (n.getEffectiveFrom().isAfter(CombinedLeaveGroup.start(a)) || n.getEffectiveTo().isBefore(CombinedLeaveGroup.end(a))) throw rule("LINK_OFFICER_REVALIDATION_REQUIRED");
     }
 
     /** Rejection / cancellation of the leave: the live assignment is CANCELLED (history kept). Idempotent. */
     @Transactional
     public void onLeaveEnded(LeaveApplication a, Employee actor, String reason) {
-        assignments.findLiveByLeave(a.getId()).ifPresent(n -> {
+        assignments.findLiveByLeave(CombinedLeaveGroup.leaderId(a)).ifPresent(n -> {
             n.cancel(actor, reason); assignments.saveAndFlush(n);
             audit(n.getId(), "CANCELLED", actor == null ? null : actor.getId(), reason);
         });
@@ -175,23 +175,23 @@ public class LeaveLinkOfficerService {
      */
     @Transactional
     public void onLeavePeriodChanged(LeaveApplication a, Employee actor) {
-        var live = assignments.findLiveByLeave(a.getId());
+        var live = assignments.findLiveByLeave(CombinedLeaveGroup.leaderId(a));
         if (live.isEmpty()) return;
         LeaveLinkOfficerAssignment old = live.get();
         if (a.getStatus() == LeaveApplicationStatus.REJECTED || a.getStatus() == LeaveApplicationStatus.CANCELLED) { onLeaveEnded(a, actor, "leave " + a.getStatus()); return; }
-        if (old.getEffectiveFrom().equals(a.getStartDate()) && old.getEffectiveTo().equals(a.getEndDate())) return;
-        boolean curtailed = !a.getStartDate().isBefore(old.getEffectiveFrom()) && !a.getEndDate().isAfter(old.getEffectiveTo());
+        if (old.getEffectiveFrom().equals(CombinedLeaveGroup.start(a)) && old.getEffectiveTo().equals(CombinedLeaveGroup.end(a))) return;
+        boolean curtailed = !CombinedLeaveGroup.start(a).isBefore(old.getEffectiveFrom()) && !CombinedLeaveGroup.end(a).isAfter(old.getEffectiveTo());
         Employee officer = old.getLinkOfficer();
         if (curtailed) {
             LeaveLinkOfficerAssignment n = create(a, officer, old.getSelectedBy(), old.getSelectedBy() == null ? null : "period curtailed", false, null, old, "leave period curtailed");
             n.carryAcknowledgement(old); assignments.saveAndFlush(n);
             return;
         }
-        boolean stillAvailable = leaves.findConflictingForEmployees(List.of(officer.getId()), a.getStartDate(), a.getEndDate(), List.of(LeaveApplicationStatus.APPROVED)).isEmpty()
+        boolean stillAvailable = leaves.findConflictingForEmployees(List.of(officer.getId()), CombinedLeaveGroup.start(a), CombinedLeaveGroup.end(a), List.of(LeaveApplicationStatus.APPROVED)).isEmpty()
                 && SupplementaryDisbursementService.isPayrollActive(officer);
         if (stillAvailable) create(a, officer, old.getSelectedBy(), "period extended - revalidated", false, null, old, "leave period extended/shifted; officer revalidated");
         else { old.requireRevalidation("leave period extended/shifted; officer no longer available"); assignments.saveAndFlush(old);
-               audit(old.getId(), "REVALIDATION_REQUIRED", actor == null ? null : actor.getId(), "period " + a.getStartDate() + ".." + a.getEndDate()); }
+               audit(old.getId(), "REVALIDATION_REQUIRED", actor == null ? null : actor.getId(), "period " + CombinedLeaveGroup.start(a) + ".." + CombinedLeaveGroup.end(a)); }
     }
 
     // ---- views -----------------------------------------------------------------------------------------------
@@ -215,3 +215,4 @@ public class LeaveLinkOfficerService {
     private static Collection<EmployeeStatus> inServiceStatuses() { return EnumSet.of(EmployeeStatus.ACTIVE, EmployeeStatus.ON_PROBATION); }
     private BusinessRuleViolationException rule(String code) { return new BusinessRuleViolationException(code); }
 }
+

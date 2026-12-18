@@ -22,6 +22,7 @@ beforeEach(() => {
   permissions = []
   mockApi({
     'GET /v1/remittance/ready-for-payment': [],
+    'GET /v1/remittance/payees': [],
     'GET /v1/remittance/batches': [],
     'GET /v1/remittance/exceptions': [],
     'GET /v1/remittance/lookups/offices': { allJci: false, offices: [{ id: 1, label: 'Authorized office' }] },
@@ -29,6 +30,14 @@ beforeEach(() => {
 })
 
 describe('Payments & Remittance Workspace - tab visibility (permission-gated here AND on the backend)', () => {
+  it('lets HR entitlement reviewers reach the payee queue without batch-making or authorization rights', async () => {
+    permissions = ['REMITTANCE_PAYEE_ENTITLEMENT_VERIFY']
+    renderWithProviders(<RemittanceWorkspacePage />)
+    expect(await screen.findByRole('button', { name: 'Payment Preparation' })).toBeInTheDocument()
+    expect(await screen.findByText('Awaiting payee verification')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Authorization' })).toBeNull()
+    expect(screen.queryByText('Create draft batch')).toBeNull()
+  })
   it('shows nothing (not even Overview) for a user with no REMITTANCE_* permission at all', async () => {
     renderWithProviders(<RemittanceWorkspacePage />)
     expect(await screen.findByText('You do not have access to this workspace.')).toBeInTheDocument()

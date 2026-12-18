@@ -31,6 +31,10 @@ public class AbsenceConflictService {
             StationLeaveStatus.PENDING_VERIFICATION, StationLeaveStatus.BALANCE_HELD,
             StationLeaveStatus.SANCTIONED, StationLeaveStatus.RETURN_CONFIRMED);
 
+    private in.gov.jci.hrms.repository.TourRequestRepository tours;
+    @org.springframework.beans.factory.annotation.Autowired
+    void setTours(in.gov.jci.hrms.repository.TourRequestRepository tours) { this.tours=tours; }
+
     private final EmployeeRepository employees;
     private final LeaveApplicationRepository leaves;
     private final StationLeaveRequestRepository stationLeaves;
@@ -44,6 +48,20 @@ public class AbsenceConflictService {
 
     public void assertLeaveMayReserve(Long employeeId, LocalDate start, LocalDate end, Long ownLeaveId) {
         lock(employeeId);
+        if(tours!=null) {
+            var session = ownLeaveId == null ? in.gov.jci.hrms.entity.LeaveSession.FULL_DAY
+                : leaves.findById(ownLeaveId).map(in.gov.jci.hrms.entity.LeaveApplication::getLeaveSession)
+                    .orElse(in.gov.jci.hrms.entity.LeaveSession.FULL_DAY);
+            int mask = session == in.gov.jci.hrms.entity.LeaveSession.FIRST_HALF ? 1
+                : session == in.gov.jci.hrms.entity.LeaveSession.SECOND_HALF ? 2 : 3;
+            for(var tour : tours.findByEmployeeIdOrderByCreatedAtDesc(employeeId)) {
+                if(tour.getStatus()!=in.gov.jci.hrms.entity.TourRequestStatus.APPROVED && tour.getStatus()!=in.gov.jci.hrms.entity.TourRequestStatus.PENDING_APPROVAL) continue;
+                LocalDate from = start.isAfter(tour.getStartDate()) ? start : tour.getStartDate();
+                LocalDate to = end.isBefore(tour.getEndDate()) ? end : tour.getEndDate();
+                for(LocalDate date=from;!date.isAfter(to);date=date.plusDays(1))
+                    if((tour.sessionsOn(date)&mask)!=0) throw new BusinessRuleViolationException("An approved or pending tour already covers this leave session: "+tour.getRequestNumber());
+            }
+        }
         boolean leaveConflict = leaves.findConflicting(employeeId, start, end, ACTIVE_LEAVE).stream()
                 .anyMatch(a -> ownLeaveId == null || !ownLeaveId.equals(a.getId()));
         Instant from = start.atStartOfDay(IST).toInstant();

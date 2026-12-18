@@ -14,6 +14,7 @@ import java.util.Optional;
 
 public interface ClaimSupplementaryBillRepository extends JpaRepository<ClaimSupplementaryBill, Long>, JpaSpecificationExecutor<ClaimSupplementaryBill> {
     Optional<ClaimSupplementaryBill> findByIdempotencyKey(String key);
+    List<ClaimSupplementaryBill> findByParentBillIdOrderByIdAsc(Long parentBillId);
     List<ClaimSupplementaryBill> findBySourceTypeAndSourceId(String sourceType, Long sourceId);
     List<ClaimSupplementaryBill> findByStatusInOrderByIdDesc(Collection<ClaimSupplementaryBill.Status> statuses);
 

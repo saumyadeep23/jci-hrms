@@ -35,7 +35,8 @@ public record TravelClaimJourneyLegResponse(
         String roadVehicleType,
         String tourLocationCityCategory,
         boolean selfVehicleMileageClaim,
-        Long tourLocationId
+        Long tourLocationId,
+        boolean actualFareClaim
 ) {
     public static TravelClaimJourneyLegResponse from(TravelClaimJourneyLeg leg) {
         return new TravelClaimJourneyLegResponse(
@@ -50,6 +51,6 @@ public record TravelClaimJourneyLegResponse(
                 leg.getPurpose(), leg.getRemarks(),
                 leg.getTourNature(), leg.getTravelCategory(), leg.getRoadVehicleType(), leg.getTourLocationCityCategory(),
                 leg.isSelfVehicleMileageClaim(),
-                leg.getTourLocation() == null ? null : leg.getTourLocation().getId());
+                leg.getTourLocation() == null ? null : leg.getTourLocation().getId(), leg.isActualFareClaim());
     }
 }

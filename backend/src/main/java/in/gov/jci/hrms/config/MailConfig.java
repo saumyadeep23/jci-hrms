@@ -40,6 +40,9 @@ public class MailConfig {
         mailProperties.put("mail.smtp.auth", "true");
         mailProperties.put("mail.smtp.starttls.enable", "true");
         mailProperties.put("mail.smtp.starttls.required", "true");
+        mailProperties.put("mail.smtp.connectiontimeout", "10000");
+        mailProperties.put("mail.smtp.timeout", "10000");
+        mailProperties.put("mail.smtp.writetimeout", "10000");
         return sender;
     }
 }

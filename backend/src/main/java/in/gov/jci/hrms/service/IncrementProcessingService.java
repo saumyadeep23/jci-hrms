@@ -57,9 +57,8 @@ public class IncrementProcessingService implements PimsReportExportSource {
     // fallback link now - same join V60 put in vw_jci_employee_master_360)
     // only for the rare REGULAR employee somehow missing a current fixation
     // row - see Manpower4TierReportService's identical COALESCE reasoning.
-    // "Increment Month" filters on the employee's date-of-joining month,
-    // since that anniversary is what actually determines when an individual
-    // REGULAR employee's annual increment falls due.
+    // Use the recorded increment cycle; joining month is a legacy fallback
+    // only when there is no current fixation with a recorded cycle.
     // Hard superannuation guard: a REGULAR employee whose
     // employee_superannuation_details.superannuation_date has already
     // passed is excluded outright, never merely flagged - a retired
@@ -84,7 +83,10 @@ public class IncrementProcessingService implements PimsReportExportSource {
                     + "  AND COALESCE(rpf.basic_pay, cat.regular_basic_pay) IS NOT NULL "
                     + "  AND NOT (sup.superannuation_date IS NOT NULL AND sup.superannuation_date <= CURRENT_DATE) "
                     + "  AND (CAST(? AS BIGINT) IS NULL OR e.department_id = CAST(? AS BIGINT)) "
-                    + "  AND (CAST(? AS INTEGER) IS NULL OR EXTRACT(MONTH FROM e.date_of_joining) = CAST(? AS INTEGER)) "
+                    + "  AND (CAST(? AS INTEGER) IS NULL OR COALESCE(array_position("
+                    + "ARRAY['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST',"
+                    + "'SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER']::text[], rpf.increment_cycle), "
+                    + "EXTRACT(MONTH FROM e.date_of_joining)::int) = CAST(? AS INTEGER)) "
                     + "ORDER BY e.employee_code";
 
     private final JdbcTemplate jdbcTemplate;
@@ -114,8 +116,8 @@ public class IncrementProcessingService implements PimsReportExportSource {
         return jdbcTemplate.query(DUE_LIST_SQL, (rs, i) -> {
             BigDecimal currentBasic = rs.getBigDecimal("current_basic_pay");
             BigDecimal maxBasic = rs.getBigDecimal("maximum_basic");
-            BigDecimal increment = roundToNearestTen(currentBasic.multiply(IDA_INCREMENT_RATE));
-            BigDecimal newBasic = currentBasic.add(increment);
+            BigDecimal newBasic = incrementedBasic(currentBasic);
+            BigDecimal increment = newBasic.subtract(currentBasic);
             boolean atCeiling = maxBasic != null && newBasic.compareTo(maxBasic) > 0;
             if (atCeiling) {
                 newBasic = maxBasic;
@@ -129,20 +131,16 @@ public class IncrementProcessingService implements PimsReportExportSource {
         }, filter.departmentId(), filter.departmentId(), filter.incrementMonth(), filter.incrementMonth());
     }
 
-    /**
-     * 3% CPSE increment, rounded UP to the next higher multiple of Rs. 10 -
-     * DPE rules round an increment in the employee's favor, never down to
-     * the nearest 10 (HALF_UP would silently understate it - e.g. Rs.
-     * 22,820 x 3% = 684.60 must become Rs. 690, not Rs. 680 from rounding
-     * 68.46 down to 68). NOTE this intentionally diverges from
-     * MovementOrderService.roundToNearestTen's HALF_UP promotion-increment
-     * rounding - that's a separate, pre-existing convention this fix does
-     * not touch since no promotion-specific bug was reported.
-     */
-    static BigDecimal roundToNearestTen(BigDecimal amount) {
-        return amount.divide(ROUNDING_UNIT, 0, RoundingMode.CEILING).multiply(ROUNDING_UNIT);
+    /** Round the final 3% revised basic down when less than Rs. 1 above a ten, otherwise up. */
+    static BigDecimal incrementedBasic(BigDecimal basic) {
+        return roundToNearestTen(basic.multiply(BigDecimal.ONE.add(IDA_INCREMENT_RATE)));
     }
 
+    static BigDecimal roundToNearestTen(BigDecimal amount) {
+        BigDecimal lowerTen = amount.divide(ROUNDING_UNIT, 0, RoundingMode.FLOOR).multiply(ROUNDING_UNIT);
+        return amount.subtract(lowerTen).compareTo(BigDecimal.ONE) < 0
+                ? lowerTen : lowerTen.add(ROUNDING_UNIT);
+    }
     /** POST /api/v1/increments/process-batch - recomputes each increment server-side; never trusts a client-supplied amount. */
     @Transactional
     public IncrementBatchProcessResponse processBatch(IncrementBatchProcessRequest request) {

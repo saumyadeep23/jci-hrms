@@ -38,6 +38,18 @@ import java.util.Map;
 @EntityListeners(AuditableEntityListener.class)
 public class CpfLoanApplication implements Auditable {
 
+    @Column(name = "recovery_start_date")
+    private LocalDate recoveryStartDate;
+
+    public LocalDate getRecoveryStartDate() { return recoveryStartDate; }
+
+    public void setRecoveryStartDate(LocalDate recoveryStartDate) { this.recoveryStartDate = recoveryStartDate; }
+
+    public LocalDate getEffectiveRecoveryStartDate() {
+        if (recoveryStartDate != null) return recoveryStartDate;
+        return disbursedAt == null ? null : java.time.YearMonth.from(disbursedAt.atZone(java.time.ZoneId.systemDefault())).plusMonths(1).atDay(1);
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -478,6 +490,8 @@ public class CpfLoanApplication implements Auditable {
         snapshot.put("isPreclosed", preclosed);
         snapshot.put("status", status);
         snapshot.put("cpfApplicationId", cpfApplicationId);
+        snapshot.put("sanctionDate", sanctionDate);
+        snapshot.put("recoveryStartDate", recoveryStartDate);
         snapshot.put("applicantEmployeeId", applicantEmployeeId);
         snapshot.put("sanctionedByEmployeeId", sanctionedByEmployeeId);
         snapshot.put("disbursedByEmployeeId", disbursedByEmployeeId);

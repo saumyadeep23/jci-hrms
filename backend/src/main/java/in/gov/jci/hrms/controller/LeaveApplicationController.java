@@ -197,15 +197,16 @@ public class LeaveApplicationController {
         record Row(EssApplicationHistoryItemResponse item, Instant order) { }
         List<Row> rows = new java.util.ArrayList<>();
         leaveApplicationRepository.findByEmployeeId(employeeId).forEach(a -> {
-            // Drafts are private work-in-progress and cancelled applications are no longer actionable;
-            // keep the employee history focused on live/decided leave requests.
-            if (a.getStatus() == LeaveApplicationStatus.DRAFT || a.getStatus() == LeaveApplicationStatus.CANCELLED) return;
+            if (!in.gov.jci.hrms.entity.CombinedLeaveGroup.leader(a)) return;
+            // Include the caller's drafts so they can resume or withdraw requests that
+            // already reserve a date (in particular standalone RH applications).
+            if (a.getStatus() == LeaveApplicationStatus.CANCELLED) return;
             if (year != null && a.getStartDate().getYear() != year) return;
-            if (type != null && !type.isBlank() && !a.getLeaveType().getCode().equalsIgnoreCase(type)) return;
+            if (type != null && !type.isBlank() && !(a.getLeaveType().getCode().equalsIgnoreCase(type) || (in.gov.jci.hrms.entity.CombinedLeaveGroup.managed(a) && ("CL".equalsIgnoreCase(type)||"RH".equalsIgnoreCase(type)||"CL+RH".equalsIgnoreCase(type))))) return;
             if (status != null && !status.isBlank() && !a.getStatus().name().equalsIgnoreCase(status)) return;
             var assignee = a.getCurrentAssignedTo();
-            rows.add(new Row(new EssApplicationHistoryItemResponse("LV-" + a.getId(), a.getLeaveType().getCode(),
-                    a.getStartDate(), a.getEndDate(), a.getCreatedAt(), a.getStatus().name(),
+            rows.add(new Row(new EssApplicationHistoryItemResponse("LV-" + a.getId(), in.gov.jci.hrms.entity.CombinedLeaveGroup.code(a),
+                    in.gov.jci.hrms.entity.CombinedLeaveGroup.start(a), in.gov.jci.hrms.entity.CombinedLeaveGroup.end(a), a.getCreatedAt(), a.getStatus().name(),
                     assignee == null ? null : assignee.getFullName(),
                     assignee == null || assignee.getDesignation() == null ? null : assignee.getDesignation().getTitle(),
                     false, a.getStatus() == LeaveApplicationStatus.DRAFT || a.getStatus() == LeaveApplicationStatus.PENDING_APPROVAL,
@@ -254,3 +255,4 @@ public class LeaveApplicationController {
         return leaveApplicationService.cancel(id);
     }
 }
+

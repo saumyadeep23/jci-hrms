@@ -19,5 +19,16 @@ public record TravelClaimOvernightStayRequest(
         String remarks,
         String tourLocationCityCategory,
         BigDecimal claimedAmount,
-        Long tourLocationId
-) {}
+        Long tourLocationId,
+        Boolean officeArranged
+) {
+    public TravelClaimOvernightStayRequest(LocalDate stayDate, String cityOrLocation, String hotelOrGuestHouseName,
+            LocalDateTime checkInDateTime, LocalDateTime checkOutDateTime, Integer numberOfNights,
+            String accommodationType, String intimationReference, Boolean outOfTourException,
+            String outOfTourExceptionReason, String remarks, String tourLocationCityCategory,
+            BigDecimal claimedAmount, Long tourLocationId) {
+        this(stayDate, cityOrLocation, hotelOrGuestHouseName, checkInDateTime, checkOutDateTime, numberOfNights,
+                accommodationType, intimationReference, outOfTourException, outOfTourExceptionReason, remarks,
+                tourLocationCityCategory, claimedAmount, tourLocationId, false);
+    }
+}

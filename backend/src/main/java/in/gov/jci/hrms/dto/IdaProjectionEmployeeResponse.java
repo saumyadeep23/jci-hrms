@@ -23,6 +23,11 @@ public record IdaProjectionEmployeeResponse(
         BigDecimal totalEmployerCost,
         List<IdaProjectionMonthlyBreakupResponse> monthlyBreakups
 ) {
+    @com.fasterxml.jackson.annotation.JsonProperty
+    public BigDecimal totalTransportArrear() {
+        return monthlyBreakups.stream().map(IdaProjectionMonthlyBreakupResponse::transportArrear)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
     public static IdaProjectionEmployeeResponse from(DaProjectionEmployee pe, List<IdaProjectionMonthlyBreakupResponse> monthlyBreakups) {
         return new IdaProjectionEmployeeResponse(
                 pe.getEmployee().getId(),

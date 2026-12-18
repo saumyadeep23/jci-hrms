@@ -1,0 +1,15 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { TourRequestsPage } from './TourRequestsPage'
+import { apiClient } from '../../api/client'
+import type { TourView } from '../../components/tours/types'
+vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ employeeId: 2, me: { employeeId: 2 } }) }))
+const pending: TourView = { id: 10, reference: 'TOUR/2026/1000', employeeId: 1, employeeCode: 'E1', employeeName: 'Applicant', designation: 'Officer', status: 'PENDING_APPROVAL', postFacto: false, version: 4, currentAssigneeId: 2, routePosition: 0, submittedAt: null, approvedAt: null, travelClaimId: null, history: [], documents: [], route: [{ employeeId: 2, name: 'Reporting Officer', designation: 'Manager', type: 'REPORTING_AUTHORITY' }, { employeeId: 3, name: 'Final Authority', designation: 'Director', type: 'SANCTIONING_AUTHORITY' }], form: { tourType: 'LOCAL', duration: 'FULL_DAY', startDate: '2026-12-11', endDate: '2026-12-11', startSession: 'FIRST_HALF', endSession: 'SECOND_HALF', origin: 'Kolkata', destination: 'Regional Office', purpose: 'Official review', delayedReason: '', remarks: '', officeVehicleRequired: false, journeys: [], vehicles: [] } }
+function mount() { return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><TourRequestsPage approval /></MemoryRouter></QueryClientProvider>) }
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(apiClient.get).mockImplementation(async url => ({ data: url === '/tours/inbox' ? [pending] : pending })); vi.mocked(apiClient.post).mockResolvedValue({ data: { ...pending, currentAssigneeId: 3, routePosition: 1 } }) })
+it('forwards only after review and explicit confirmation with the current revision', async () => { mount(); await userEvent.click(await screen.findByRole('button', { name: 'Review' })); await userEvent.click(await screen.findByRole('button', { name: 'Recommend & Forward' })); expect(apiClient.post).not.toHaveBeenCalled(); await userEvent.click(screen.getByRole('button', { name: 'Confirm' })); await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/tours/10/decision', { action: 'FORWARD', remarks: '', version: 4 })) })
+it('requires remarks before return or rejection is available', async () => { mount(); await userEvent.click(await screen.findByRole('button', { name: 'Review' })); expect(await screen.findByRole('button', { name: 'Return for Correction' })).toBeDisabled(); await userEvent.type(screen.getByLabelText('Remarks (mandatory for return or rejection)'), 'Correct the destination'); expect(screen.getByRole('button', { name: 'Return for Correction' })).toBeEnabled(); expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled() })

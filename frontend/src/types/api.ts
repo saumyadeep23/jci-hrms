@@ -1249,6 +1249,7 @@ export interface PostCreationRequestResponse {
 
 // --- POST-07 / Release 3: Hierarchy Diagnostics ---
 export type PostHierarchyIssueCode =
+  | 'CURRENT_POSTING_NOT_RESOLVED'
   | 'MISSING_OP_REPORTING'
   | 'HOO_HAS_PARENT'
   | 'SELF_REFERENCE_OP'
@@ -2698,6 +2699,7 @@ export interface IdaProjectionSummaryResponse {
 }
 
 export interface IdaProjectionMonthlyBreakupResponse {
+  transportArrear: number
   salMonth: number
   salYear: number
   monthLabel: string
@@ -2718,6 +2720,7 @@ export interface IdaProjectionMonthlyBreakupResponse {
 export type PensionScheme = 'CPF' | 'NPS'
 
 export interface IdaProjectionEmployeeResponse {
+  totalTransportArrear: number
   employeeId: number
   employeeCode: string
   fullName: string
@@ -4672,7 +4675,7 @@ export type CpfLoanRecoveryPhase = 'PRINCIPAL' | 'INTEREST' | 'CLOSED'
 export const CPF_LOAN_PURPOSES = ['HOUSING', 'MEDICAL', 'MARRIAGE', 'EDUCATION', 'SPECIAL'] as const
 export type CpfLoanPurpose = (typeof CPF_LOAN_PURPOSES)[number]
 /** Derived server-side in CpfLoanApplicationResponse.from() - see CpfLoanRecoveryStatus's own javadoc for the calendar-months-elapsed-vs-recovered formula (loan-level health, not a month-by-month reconciliation). */
-export type CpfLoanRecoveryStatus = 'NOT_APPLICABLE' | 'RECOVERED' | 'CURRENT' | 'DUE_THIS_MONTH' | 'OVERDUE'
+export type CpfLoanRecoveryStatus = 'NOT_APPLICABLE' | 'RECOVERED' | 'CURRENT' | 'DUE_THIS_MONTH' | 'OVERDUE' | 'RECONCILIATION_REQUIRED'
 
 export interface CpfLoanEligibilityResponse {
   employeeId: number
@@ -4708,6 +4711,7 @@ export interface CpfLoanSanctionRequest {
 }
 
 export interface CpfLoanApplicationResponse {
+  recoveryCommencementPeriod?: string | null
   id: number
   loanApplicationNo: string
   employeeId: number
@@ -4929,6 +4933,8 @@ export interface CpfApplicationRequest {
 export type CpfApplicationStatus = 'APPLIED' | 'SANCTIONED' | 'DISBURSED' | 'REJECTED' | 'CLOSED'
 
 export interface CpfApplicationResponse {
+  recoveryCommencementPeriod?: string | null
+  sanctionDate?: string | null
   id: string
   applicationNumber: string
   employeeCode: string
@@ -4951,6 +4957,8 @@ export interface CpfApplicationResponse {
 }
 
 export interface CpfApplicationSanctionRequest {
+  headDebits?: Record<string, number> | null
+  sanctionDate?: string | null
   sanctionedAmount: number
   tenureMonths?: number | null
   basicPlusDa?: number | null
@@ -5214,6 +5222,8 @@ export interface CpfApplicationEligibilityResponse {
 }
 
 export interface CpfApplicationResponse {
+  recoveryCommencementPeriod?: string | null
+  sanctionDate?: string | null
   id: string
   applicationNumber: string
   employeeCode: string
@@ -5427,6 +5437,7 @@ export interface JciEccsCollectionDetailResponse {
   memberId: number
   employeeCode: string | null
   employeeName: string | null
+  membershipCode: string | null
   thriftAmount: number
   termLoanId: number | null
   termPrincipal: number
@@ -6689,6 +6700,15 @@ export type TravelClaimTadaCityClass = 'X_CITY' | 'OTHERS'
 
 // ---- V215: Tour Locations - canonical city picker shared by legs/stays within one claim ----
 
+export interface TravelClassOption {
+  id: number
+  journeyMode: 'RAIL' | 'AIR'
+  travelCategory: string
+  classCode: string
+  classLabel: string
+  eligibilityRank: number | null
+}
+
 export interface TravelClaimCityLookupResponse {
   cityId: number
   cityName: string
@@ -6697,13 +6717,16 @@ export interface TravelClaimCityLookupResponse {
 }
 
 export interface TravelClaimTourLocationRequest {
-  cityId: number
+  cityId: number | null
   arrivalDateTime: string
+  stateCode?: string
+  otherCityName?: string
+  tadaCityClass?: 'OTHERS'
 }
 
 export interface TravelClaimTourLocationResponse {
   id: number
-  cityId: number
+  cityId: number | null
   cityName: string
   stateCode: string
   tadaCityClass: TravelClaimTadaCityClass
@@ -6724,6 +6747,7 @@ export interface TravelClaimRequest {
 }
 
 export interface TravelClaimResponse {
+  tourRequestId?: number | null
   id: number
   claimRef: string | null
   employeeInternalId: number
@@ -6782,6 +6806,7 @@ export interface TravelClaimJourneyLegRequest {
   selfVehicleMileageClaim: boolean | null
   /** Optional - HQ/local-transit legs may omit a Tour Location; destination/outstation legs link one. */
   tourLocationId: number | null
+  actualFareClaim?: boolean
 }
 
 export interface TravelClaimJourneyLegResponse {
@@ -6814,6 +6839,7 @@ export interface TravelClaimJourneyLegResponse {
   tourLocationCityCategory: string | null
   selfVehicleMileageClaim: boolean
   tourLocationId: number | null
+  actualFareClaim?: boolean
 }
 
 export interface TravelClaimOvernightStayRequest {
@@ -6833,6 +6859,7 @@ export interface TravelClaimOvernightStayRequest {
   claimedAmount: number | null
   /** Required - every overnight stay must link a canonical Tour Location. */
   tourLocationId: number
+  officeArranged?: boolean
 }
 
 export interface TravelClaimOvernightStayResponse {
@@ -6853,9 +6880,12 @@ export interface TravelClaimOvernightStayResponse {
   tourLocationCityCategory: string | null
   claimedAmount: number | null
   tourLocationId: number | null
+  officeArranged?: boolean
 }
 
 export interface TravelClaimActionHistoryEntry {
+  actorFullName?: string | null
+  actorDesignation?: string | null
   id: number
   actionType: string
   actorEmployeeId: number | null
@@ -6870,9 +6900,9 @@ export interface TravelClaimActionHistoryEntry {
 // ---- TA2: read-only TA/DA eligibility/calculation preview over a Travel Claim's TA1 facts ----
 
 export interface TravelClaimJourneyLegCalculation { legId: number; sequenceNo: number; journeyMode: string | null; travelCategory: string | null; state: string; reason: string | null; policyRowId: number | null; fareBasis: string | null; eligibleAmount: number | null }
-export interface TravelClaimRoadLegCalculation { legId: number; sequenceNo: number; roadVehicleType: string | null; state: string; reason: string | null; policyRowId: number | null; fareBasis: string | null; eligibleAmount: number | null }
+export interface TravelClaimRoadLegCalculation { legId: number; sequenceNo: number; roadVehicleType: string | null; state: string; reason: string | null; policyRowId: number | null; fareBasis: string | null; eligibleAmount: number | null ; ceilingAmount?: number | null; actualFareClaim?: boolean; claimedActualAmount?: number | null; billProvided?: boolean }
 export interface TravelClaimLocalTourDayCalculation { date: string; state: string; reason: string | null; policyRowId: number | null; minimumDistanceKm: number | null; distanceTravelledKm: number | null; dailyRate: number | null; eligibleAmount: number | null }
-export interface TravelClaimAccommodationDayCalculation { date: string; cityCategory: string | null; state: string; reason: string | null; policyRowId: number | null; roomRentBasis: string | null; ceilingAmount: number | null; amountDeferredToTa3: boolean }
+export interface TravelClaimAccommodationDayCalculation { date: string; cityCategory: string | null; state: string; reason: string | null; policyRowId: number | null; roomRentBasis: string | null; ceilingAmount: number | null; amountDeferredToTa3: boolean; stayId?: number | null; claimedAmount?: number | null; eligibleAmount?: number | null; officeArranged?: boolean | null; billProvided?: boolean | null; }
 export interface TravelClaimDayWiseDaCalculation { date: string; minutesAway: number; tourNature: string | null; cityCategory: string | null; incompleteInput: boolean; incompleteReason: string | null; state: string; reason: string | null; policyRowId: number | null; daBasis: string | null; ratePercent: number | null; eligibleAmount: number | null; amountDeferredToTa3: boolean; ceilingAmount: number | null }
 export interface TravelClaimComponentTotals { journeyTotal: number | null; roadTotal: number | null; localTourTotal: number | null; accommodationTotal: number | null; daTotal: number | null; grandTotal: number | null }
 
@@ -7029,6 +7059,8 @@ export interface TravelClaimPhysicalBillWorkspaceItem {
   submittedAt: string | null
   physicalBillStatusAt: string | null
   physicalBillCheckCompletedAt: string | null
+  financeBillStatus?: TravelClaimFinanceBillStatus | null
+  financeReturnReason?: string | null
 }
 
 // ---- TA5: Finance Bill Examination, Approval, and Payment Recording workspace (V219) ----------
@@ -7608,4 +7640,15 @@ export interface MedicalClaimManagingDirectorDashboardResponse {
   currentCutoffCycleYear: number
   currentCutoffCycleMonth: number
   approvedInCurrentCycleCount: number
+}
+
+export interface TravelRoadActualOption {
+  baselineAmount?: number | null
+  legId: number
+  sequenceNo: number
+  vehicleType: string
+  ceilingAmount: number | null
+  claimedAmount: number | null
+  requested: boolean
+  billProvided: boolean
 }

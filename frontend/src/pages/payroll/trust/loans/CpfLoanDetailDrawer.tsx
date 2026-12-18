@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { projectCpfRecoverySchedule } from './cpfRecoverySchedule'
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../../../api/client'
 import { useAuth } from '../../../../auth/AuthContext'
@@ -10,7 +11,6 @@ import { Badge, Card, EmptyState, ErrorState, LoadingState, PrimaryButton } from
 import type {
   AuditLogResponse,
   CpfLoanApplicationResponse,
-  CpfLoanProjectedScheduleResponse,
   CpfLoanRecoveryHistoryEntryResponse,
   CpfLoanSettlementQuoteResponse,
   Page,
@@ -129,6 +129,7 @@ function OverviewTab({ loan }: { loan: CpfLoanApplicationResponse }) {
           ['Disbursed On', loan.disbursedAt ? formatDate(loan.disbursedAt, 'dd-MM-yyyy hh:mm a') : '-'],
           ['Tenure (Principal)', loan.totalInstallments > 0 ? `${loan.totalInstallments} installments` : '-'],
           ['Recovery Source', 'Payroll (Head 30/31)'],
+            ['Recovery Commencement', loan.recoveryCommencementPeriod ? new Date(`${loan.recoveryCommencementPeriod}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : '-'],
         ]}
       />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -154,17 +155,11 @@ function OverviewTab({ loan }: { loan: CpfLoanApplicationResponse }) {
   )
 }
 
-/** Projected (not yet posted) remaining installments - GET .../projected-schedule, built server-side from
- * the loan's own live state (see CpfLoanApplicationService.projectRemainingSchedule's own javadoc). Kept
- * visually distinct from the History tab's actually-posted recovery feed. */
+/** Project remaining principal and interest from the desk's loaded loan balances.
+ * The calculation mirrors the server; opening the tab requires no additional network request. */
 function ScheduleTab({ loan }: { loan: CpfLoanApplicationResponse }) {
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['cpf-loan-projected-schedule', loan.id],
-    queryFn: async () => (await apiClient.get<CpfLoanProjectedScheduleResponse>(`/v1/payroll/trust/loans/${loan.id}/projected-schedule`)).data,
-  })
+  const data = projectCpfRecoverySchedule(loan)
 
-  if (isLoading) return <LoadingState label="Loading projected schedule..." />
-  if (isError) return <ErrorState message={describeApiError(error, 'Could not load the projected schedule.')} />
   if (!data || !data.available) return <EmptyState message={data?.unavailableReason ?? 'A recovery schedule is not available for this loan.'} />
   if (data.installments.length === 0) return <EmptyState message="No installments remain - this loan is fully recovered." />
 
@@ -178,6 +173,8 @@ function ScheduleTab({ loan }: { loan: CpfLoanApplicationResponse }) {
           <thead className="sticky top-0 bg-slate-50">
             <tr className="border-b border-slate-300 text-left text-slate-500">
               <th className="py-2 px-3">#</th>
+              <th className="py-2 px-3">Month</th>
+              <th className="py-2 px-3">Year</th>
               <th className="py-2 px-3">Phase</th>
               <th className="py-2 px-3 text-right">Amount</th>
               <th className="py-2 px-3 text-right">Balance After</th>
@@ -187,6 +184,8 @@ function ScheduleTab({ loan }: { loan: CpfLoanApplicationResponse }) {
             {data.installments.map((row) => (
               <tr key={`${row.phase}-${row.installmentNo}`} className="border-b border-slate-100">
                 <td className="py-1.5 px-3 text-xs tabular-nums">{row.installmentNo}</td>
+                <td className="py-1.5 px-3">{new Date(row.recoveryYear, row.recoveryMonth - 1, 1).toLocaleDateString('en-IN', { month: 'long' })}</td>
+                <td className="py-1.5 px-3 tabular-nums">{row.recoveryYear}</td>
                 <td className="py-1.5 px-3">
                   <Badge tone={row.phase === 'PRINCIPAL' ? 'brand' : 'neutral'}>{row.phase}</Badge>
                 </td>

@@ -1,6 +1,7 @@
 package in.gov.jci.hrms.dto;
 
 import in.gov.jci.hrms.entity.Employee;
+import in.gov.jci.hrms.entity.CombinedLeaveGroup;
 import in.gov.jci.hrms.entity.LeaveApplication;
 import in.gov.jci.hrms.entity.LeaveApplicationStatus;
 import in.gov.jci.hrms.entity.LeaveSession;
@@ -83,10 +84,10 @@ public record LeaveApplicationResponse(
                 application.getEmployee().getId(),
                 application.getEmployee().getEmployeeCode(),
                 application.getLeaveType().getId(),
-                application.getLeaveType().getCode(),
-                application.getStartDate(),
-                application.getEndDate(),
-                application.getTotalDays(),
+                CombinedLeaveGroup.code(application),
+                CombinedLeaveGroup.start(application),
+                CombinedLeaveGroup.end(application),
+                CombinedLeaveGroup.days(application),
                 application.getReason(),
                 application.getStatus(),
                 application.getLeaveSession(),
@@ -126,3 +127,4 @@ public record LeaveApplicationResponse(
         );
     }
 }
+

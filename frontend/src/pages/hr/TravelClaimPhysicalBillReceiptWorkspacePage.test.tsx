@@ -164,7 +164,7 @@ describe('TA4 HR Bill Receipt and Verification workspace', () => {
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/v1/travel-claims/hr/claims/10/physical-bill-receipt/confirm'))
   })
 
-  it('forwards an HR-cleared claim to Finance', async () => {
+  it('requires HR amount verification before forwarding an HR-cleared claim', async () => {
     const user = userEvent.setup()
     setPermissions(ADMIN_PERMISSIONS)
     mockApi({
@@ -172,12 +172,15 @@ describe('TA4 HR Bill Receipt and Verification workspace', () => {
         physicalBillStatus: 'RECEIVED', physicalBillStatusAt: '2026-03-03T00:00:00Z',
         physicalBillCheckCompletedAt: '2026-03-04T00:00:00Z',
       })],
+      'GET /hr-assessment': { snapshotVersion: 7, lines: [], assessedAt: null, remarks: null, totals: { claimedTotal: 0, recommendedTotal: 0, advance: 0, netRecommended: 0 } },
       'POST /physical-bill-receipt/forward': {},
     })
     renderWithProviders(<TravelClaimPhysicalBillReceiptWorkspacePage />)
 
     await user.click(await screen.findByRole('button', { name: 'Forward to Finance' }))
-    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/v1/travel-claims/hr/claims/10/physical-bill-receipt/forward', {}))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Submit and forward to Finance' })).toBeDisabled()
+    expect(apiClient.post).not.toHaveBeenCalled()
   })
 
   it('shows the claim history on request', async () => {
@@ -192,7 +195,7 @@ describe('TA4 HR Bill Receipt and Verification workspace', () => {
     renderWithProviders(<TravelClaimPhysicalBillReceiptWorkspacePage />)
 
     await user.click(await screen.findByRole('button', { name: 'View history' }))
-    expect(await screen.findByText('SUBMIT')).toBeInTheDocument()
+    expect(await screen.findByText('Submission')).toBeInTheDocument()
     expect(screen.getByText(/DRAFT → SUBMITTED/)).toBeInTheDocument()
   })
 
@@ -207,4 +210,31 @@ describe('TA4 HR Bill Receipt and Verification workspace', () => {
     expect(screen.queryByRole('button', { name: 'Confirm check complete' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Forward to Finance' })).toBeNull()
   })
+})
+
+it.each(['RETURNED_TO_HR', 'PENDING_EXAMINATION'] as const)('HR editing follows Finance return status %s', async financeBillStatus => {
+  const user = userEvent.setup()
+  setPermissions(ADMIN_PERMISSIONS)
+  mockApi({
+    'GET /physical-bill-receipts': [item({ status: 'HR_APPROVED', physicalBillStatus: 'RECEIVED', financeBillStatus })],
+    'GET /v1/travel-claims/hr/claims/10/hr-assessment': {
+      snapshotVersion: 7, remarks: null, assessedAt: null,
+      totals: { claimedTotal: 240, recommendedTotal: 240, advance: 0, netRecommended: 240 },
+      lines: [{ key: 'LEG:7', component: 'JOURNEY', itemId: 7, date: '2026-11-27', description: 'Own car', claimedAmount: 240, ceilingAmount: 240, defaultAmount: 240, recommendedAmount: 240, remarks: null, daPercent: null, maxDaPercent: null, rateOptions: [], ratePolicyRowId: null, selectedRate: null }],
+    },
+  })
+  renderWithProviders(<TravelClaimPhysicalBillReceiptWorkspacePage />)
+  await user.click(await screen.findByRole('button', { name: financeBillStatus === 'RETURNED_TO_HR' ? 'Verify amounts' : 'View HR verification' }))
+  const amount = await screen.findByLabelText('Verified amount LEG:7')
+  const remarks = screen.getByLabelText('Remarks LEG:7')
+  if (financeBillStatus === 'RETURNED_TO_HR') {
+    expect(amount).toBeEnabled(); expect(remarks).toBeEnabled()
+    await user.clear(amount); await user.type(amount, '200')
+    await user.type(remarks, 'Verified distance reduced')
+    expect(amount).toHaveValue(200); expect(remarks).toHaveValue('Verified distance reduced')
+    expect(screen.getByRole('button', { name: 'Submit and forward to Finance' })).toBeInTheDocument()
+  } else {
+    expect(amount).toBeDisabled(); expect(remarks).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Submit and forward to Finance' })).toBeNull()
+  }
 })

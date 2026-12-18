@@ -55,9 +55,14 @@ public record CpfLoanApplicationResponse(
         /** See CpfLoanRecoveryStatus's own javadoc - derived at read time from disbursedAt/recovered installment counts, not stored. */
         CpfLoanRecoveryStatus recoveryStatus,
         /** The principal+interest amount expected this recovery cycle (whichever phase the loan is currently in) - 0 when recoveryStatus is NOT_APPLICABLE or RECOVERED. */
-        BigDecimal currentCycleDue
+        BigDecimal currentCycleDue,
+        java.time.YearMonth recoveryCommencementPeriod
 ) {
     public static CpfLoanApplicationResponse from(CpfLoanApplication loan) {
+        return from(loan, null);
+    }
+
+    public static CpfLoanApplicationResponse from(CpfLoanApplication loan, CpfLoanRecoveryStatus reconciledStatus) {
         return new CpfLoanApplicationResponse(
                 loan.getId(), loan.getLoanApplicationNo(), loan.getEmployee().getId(), loan.getEmployee().getEmployeeCode(),
                 loan.getEmployee().getFullName(), loan.getEmployee().getCpfAcNo(), loan.getEmployee().getDepartment().getName(),
@@ -69,7 +74,8 @@ public record CpfLoanApplicationResponse(
                 loan.getRecoveredInstallments(), loan.getTotalInterestInstallments(), loan.getRecoveredInterestInstallments(),
                 loan.getOutstandingBalance(), loan.getOutstandingInterest(), loan.getRecoveryPhase(), loan.isPreclosed(), loan.getPreclosedAt(),
                 loan.getStatus(), loan.getRejectionRemarks(), loan.getDisbursedAt(), loan.getCreatedAt(), loan.getCpfApplicationId(),
-                computeRecoveryStatus(loan), computeCurrentCycleDue(loan));
+                reconciledStatus != null ? reconciledStatus : computeRecoveryStatus(loan), computeCurrentCycleDue(loan),
+                loan.getEffectiveRecoveryStartDate() == null ? null : java.time.YearMonth.from(loan.getEffectiveRecoveryStartDate()));
     }
 
     private static CpfLoanRecoveryStatus computeRecoveryStatus(CpfLoanApplication loan) {
@@ -81,9 +87,9 @@ public record CpfLoanApplicationResponse(
         }
         int totalExpectedCycles = loan.getTotalInstallments() + loan.getTotalInterestInstallments();
         int recoveredCycles = loan.getRecoveredInstallments() + loan.getRecoveredInterestInstallments();
-        LocalDate disbursedDate = loan.getDisbursedAt().atZone(ZoneOffset.UTC).toLocalDate();
-        long monthsElapsed = ChronoUnit.MONTHS.between(disbursedDate, LocalDate.now(ZoneOffset.UTC));
-        long expectedByNow = Math.min(Math.max(monthsElapsed, 0), totalExpectedCycles);
+        java.time.YearMonth firstRecovery = java.time.YearMonth.from(loan.getEffectiveRecoveryStartDate());
+        long elapsedCycles = ChronoUnit.MONTHS.between(firstRecovery, java.time.YearMonth.now()) + 1;
+        long expectedByNow = Math.min(Math.max(elapsedCycles, 0), totalExpectedCycles);
         long gap = expectedByNow - recoveredCycles;
         if (gap <= 0) {
             return CpfLoanRecoveryStatus.CURRENT;
@@ -95,6 +101,7 @@ public record CpfLoanApplicationResponse(
         if (loan.getStatus() != CpfLoanApplicationStatus.DISBURSED || loan.isPreclosed()) {
             return BigDecimal.ZERO;
         }
+        if (loan.getEffectiveRecoveryStartDate() != null && java.time.YearMonth.now().isBefore(java.time.YearMonth.from(loan.getEffectiveRecoveryStartDate()))) return BigDecimal.ZERO;
         return switch (loan.getRecoveryPhase()) {
             case PRINCIPAL -> loan.getMonthlyRecoveryPrincipal();
             case INTEREST -> loan.getMonthlyRecoveryInterest();

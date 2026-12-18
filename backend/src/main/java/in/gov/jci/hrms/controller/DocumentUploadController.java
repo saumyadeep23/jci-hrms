@@ -30,6 +30,9 @@ public class DocumentUploadController {
     }
 
     @PostMapping(value = "/upload", consumes = "multipart/form-data")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'EMPLOYEE') or "
+            + "(#category == T(in.gov.jci.hrms.entity.UploadCategory).CPF_WITHDRAWAL_SUPPORTING_DOC "
+            + "and hasAnyRole('FIN_ADMIN_CPF', 'FIN_MAKER_CPF', 'FIN_ADMIN'))")
     public ResponseEntity<DocumentUploadResponse> upload(@RequestParam("file") MultipartFile file,
                                                            @RequestParam("category") UploadCategory category,
                                                            @RequestParam(value = "entityRefId", required = false) String entityRefId) {

@@ -141,6 +141,28 @@ class AttendanceAggregationServiceTest {
                 new BigDecimal("28.6139"), new BigDecimal("77.2090"), true, ReviewStatus.VALID);
     }
 
+    @Test
+    void hrOfficialDutySurvivesRepeatedRecalculationWithoutTourOrPunches() {
+        LocalDate date = LocalDate.of(2026, 8, 20);
+        mockBaseline(date);
+        mockNoPunches();
+        BasOfficialDutyService officialDuty = org.mockito.Mockito.mock(BasOfficialDutyService.class);
+        ReflectionTestUtils.setField(service, "basOfficialDutyService", officialDuty);
+        when(officialDuty.covers(EMPLOYEE_ID, date)).thenReturn(true);
+        service.evaluateDay(EMPLOYEE_ID, date);
+        service.evaluateDay(EMPLOYEE_ID, date);
+        ArgumentCaptor<DailyAttendance> saved = ArgumentCaptor.forClass(DailyAttendance.class);
+        verify(dailyAttendanceRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+        DailyAttendance result = saved.getValue();
+        assertThat(result.getDetailStatus()).isEqualTo(AttendanceDetailStatus.ON_TOUR);
+        assertThat(result.getResultSource()).isEqualTo("HR_OFFICIAL_DUTY");
+        assertThat(result.getPayableDays()).isEqualByComparingTo("1");
+        assertThat(result.getTourRequest()).isNull();
+        assertThat(result.getInTime()).isNull();
+        assertThat(result.getOutTime()).isNull();
+        org.mockito.Mockito.verifyNoInteractions(attendanceLeaveDeductionService);
+    }
+
     // ---- Step 3: punch evaluation ----
 
     @Test
@@ -465,7 +487,7 @@ class AttendanceAggregationServiceTest {
     }
 
     @Test
-    void evaluateDay_approvedTourTakesPrecedenceOverWeekendCalendar() {
+    void evaluateDay_approvedTourPreservesWeekendCalendarAndTourReference() {
         LocalDate date = LocalDate.of(2026, 8, 22); // Saturday
         mockBaseline(date);
         mockNoPunches();
@@ -475,7 +497,38 @@ class AttendanceAggregationServiceTest {
 
         var response = service.evaluateDay(EMPLOYEE_ID, date);
 
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.WEEKOFF);
+        assertThat(response.tourRequestNumber()).isEqualTo("TR-001");
+    }
+
+    @Test
+    void firstHalfTourWithoutOtherHalfAttendanceDoesNotGrantFullDay() {
+        LocalDate date=LocalDate.of(2026,8,20);mockBaseline(date);mockNoPunches();
+        TourRequest t=approvedTour(date,date,"Delhi");t.setDetailsJson("{\"startSession\":\"FIRST_HALF\",\"endSession\":\"FIRST_HALF\"}");
+        when(tourRequestRepository.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(EMPLOYEE_ID,TourRequestStatus.APPROVED,date,date)).thenReturn(List.of(t));
+        var response=service.evaluateDay(EMPLOYEE_ID,date);
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.HALF_DAY_ABSENT);
+    }
+    @Test
+    void secondHalfTourWithMorningPunchesGrantsFullDayAndKeepsPunches() {
+        LocalDate date=LocalDate.of(2026,8,20);mockBaseline(date);mockPunches("2026-08-20T04:15:00Z","2026-08-20T08:30:00Z");
+        TourRequest t=approvedTour(date,date,"Delhi");t.setDetailsJson("{\"startSession\":\"SECOND_HALF\",\"endSession\":\"SECOND_HALF\"}");
+        when(tourRequestRepository.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(EMPLOYEE_ID,TourRequestStatus.APPROVED,date,date)).thenReturn(List.of(t));
+        var response=service.evaluateDay(EMPLOYEE_ID,date);
         assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.ON_TOUR);
+        assertThat(response.inTime()).isEqualTo("09:45:00");assertThat(response.outTime()).isEqualTo("14:00:00");
+    }
+    @Test
+    void complementaryHalfDayLeaveAndTourRequireNoOfficePunch() {
+        LocalDate date=LocalDate.of(2026,8,20);mockBaseline(date);mockNoPunches();
+        var application=new LeaveApplication(employee,leaveType("CL"),date,date,new BigDecimal("0.5"),"Personal");
+        application.setStatus(LeaveApplicationStatus.APPROVED);ReflectionTestUtils.setField(application,"leaveSession",LeaveSession.FIRST_HALF);
+        when(leaveApplicationRepository.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(EMPLOYEE_ID,LeaveApplicationStatus.APPROVED,date,date)).thenReturn(List.of(application));
+        TourRequest t=approvedTour(date,date,"Delhi");t.setDetailsJson("{\"startSession\":\"SECOND_HALF\",\"endSession\":\"SECOND_HALF\"}");
+        when(tourRequestRepository.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(EMPLOYEE_ID,TourRequestStatus.APPROVED,date,date)).thenReturn(List.of(t));
+        var response=service.evaluateDay(EMPLOYEE_ID,date);
+        assertThat(response.detailStatus()).isEqualTo(AttendanceDetailStatus.HALF_DAY_PRESENT);
+        assertThat(response.tourRequestNumber()).isEqualTo("TR-001");
     }
 
     // ---- today-still-open / future-date handling ----

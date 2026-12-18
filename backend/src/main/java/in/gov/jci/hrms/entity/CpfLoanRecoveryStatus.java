@@ -19,5 +19,7 @@ public enum CpfLoanRecoveryStatus {
     /** Exactly one recovery cycle behind the calendar-months-elapsed expectation - may simply mean this month's payroll batch has not run yet. */
     DUE_THIS_MONTH,
     /** Two or more recovery cycles behind the calendar-months-elapsed expectation. */
-    OVERDUE
+    OVERDUE,
+    /** Historical instalment counters disagree with recent salary recovery evidence. */
+    RECONCILIATION_REQUIRED
 }

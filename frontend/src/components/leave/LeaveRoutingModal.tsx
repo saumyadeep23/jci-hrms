@@ -1,3 +1,4 @@
+import { CombinedLeaveBreakdown } from './CombinedLeaveBreakdown'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, Circle, Clock, XCircle } from 'lucide-react'
 import { apiClient } from '../../api/client'
@@ -135,6 +136,7 @@ export function LeaveRoutingModal({ applicationId, onClose, decisionSupport = fa
             </div>
           </div>
 
+          <CombinedLeaveBreakdown application={application} />
           <ol className="relative space-y-6 border-l border-slate-200 pl-5">
             {buildSteps(application, history).map((step) => (
               <li key={step.key} className="relative">
@@ -189,3 +191,4 @@ function LinkOfficerHistory({ applicationId }: { applicationId: number }) {
     </div>
   )
 }
+

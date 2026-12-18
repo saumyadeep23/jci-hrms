@@ -25,10 +25,9 @@ import java.util.Map;
 /**
  * TA/DA guided-submission claim (TA1 of the "TA/DA &amp; LTC Claims" workflow).
  *
- * <p>Deliberately NOT tied to a {@link TourRequest} - unlike {@link TadaClaim} (the existing
- * narrower reimbursement row for the native tour-approval workflow), the prior-approval capture
- * here (reference number, date, and a mandatory uploaded document in a later phase) stands in for
- * that native approval workflow, which is intentionally out of scope for this feature.
+ * <p>May reference an approved native TourRequest through tourRequestId. Native sanction
+ * details are copied when the claim draft is created and preserved thereafter. Legacy/manual
+ * claims continue to capture an external approval reference and supporting evidence.
  *
  * <p>{@code tourStartDate}/{@code tourEndDate} are the approved-tour-period bounds that the
  * Journey Event Log and Overnight Stay Intimation registers validate against. {@code fromStation}/
@@ -46,6 +45,11 @@ public class TravelClaim implements Auditable {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "tour_request_id")
+    private Long tourRequestId;
+    public Long getTourRequestId() { return tourRequestId; }
+    public void setTourRequestId(Long value) { tourRequestId = value; }
 
     @Column(name = "claim_ref", length = 60)
     private String claimRef;
@@ -172,6 +176,19 @@ public class TravelClaim implements Auditable {
     private Long version = 0L;
 
     public TravelClaim() {}
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "hr_assessment", columnDefinition = "jsonb")
+    private String hrAssessment;
+
+    public String getHrAssessment() { return hrAssessment; }
+    public void setHrAssessment(String value) { this.hrAssessment = value; }
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "finance_sanction_detail", columnDefinition = "jsonb")
+    private String financeSanctionDetail;
+    public String getFinanceSanctionDetail() { return financeSanctionDetail; }
+    public void setFinanceSanctionDetail(String value) { financeSanctionDetail = value; }
 
     public Long getId() { return id; }
 

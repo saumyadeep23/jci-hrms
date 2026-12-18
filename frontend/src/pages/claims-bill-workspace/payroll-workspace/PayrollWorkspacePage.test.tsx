@@ -5,6 +5,7 @@ import { mockApi } from '../../../test/mockApi'
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { PayrollWorkspacePage } from './PayrollWorkspacePage'
 import { useAuth } from '../../../auth/AuthContext'
+import { apiClient } from '../../../api/client'
 import type { Page, PayrollBatchResponse, PayrollDashboardResponse, PayrollReadinessResponse, RegionalOfficeResponse } from '../../../types/api'
 
 vi.mock('../../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn() } }))
@@ -114,7 +115,7 @@ describe('Payroll Workspace navigation', () => {
 })
 
 describe('Payroll Workspace historical batch treatment', () => {
-  it('shows the Dashboard\'s historical/already-disbursed treatment and not the live workflow for a historical import', async () => {
+  it('shows recorded payment independently of imported origin', async () => {
     mockApi({
       'GET /v1/payroll/batches/dashboard': dashboard(),
       'GET /v1/payroll/batches': batchPage([batch({ historicalImport: true, status: 'DISBURSED' })]),
@@ -124,8 +125,8 @@ describe('Payroll Workspace historical batch treatment', () => {
 
     renderWithProviders(<PayrollWorkspacePage />, '/claims-bill-workspace/payroll-workspace?batch=1')
 
-    expect(await screen.findByText('HISTORICAL / ALREADY DISBURSED')).toBeInTheDocument()
-    expect(screen.getByText(/does not go through the live HR-Finance workflow/)).toBeInTheDocument()
+    expect(await screen.findByText('IMPORTED / PAYMENT RECORDED')).toBeInTheDocument()
+    expect(screen.getByText(/Outstanding payments require HR certification and Finance approval/)).toBeInTheDocument()
   })
 
   it('History & Audit lists a historical import under Completed & Historical Batches', async () => {
@@ -138,7 +139,49 @@ describe('Payroll Workspace historical batch treatment', () => {
     renderWithProviders(<PayrollWorkspacePage />, '/claims-bill-workspace/payroll-workspace?tab=history-audit&batch=1')
 
     expect(await screen.findByText('Completed & Historical Batches')).toBeInTheDocument()
-    expect((await screen.findAllByText('HISTORICAL / ALREADY DISBURSED')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('IMPORTED / PAYMENT RECORDED')).length).toBeGreaterThan(0)
+  })
+
+  it('certifies imported unpaid figures through the dedicated endpoint without live readiness or calculation', async () => {
+    vi.mocked(useAuth).mockReturnValue({ employeeId: 1, hasRole: () => true } as ReturnType<typeof useAuth>)
+    mockApi({
+      'GET /v1/payroll/batches': batchPage([batch({ historicalImport: true })]),
+      'GET /v1/offices': officePage(),
+      'POST /v1/payroll/batches/1/finalize-imported': batch({ historicalImport: true, status: 'HR_FINALIZED' }),
+    })
+    renderWithProviders(<PayrollWorkspacePage />, '/claims-bill-workspace/payroll-workspace?tab=hr-finalisation&batch=1')
+    const button = await screen.findByRole('button', { name: 'HR Finalise Imported Batch & Hand Off to Finance' })
+    expect(button).toBeDisabled()
+    await userEvent.click(screen.getByRole('checkbox', { name: /I certify that the imported salary figures/ }))
+    expect(button).toBeEnabled()
+    await userEvent.click(button)
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/v1/payroll/batches/1/finalize-imported', { certifiedImportedUnpaid: true, remarks: null }))
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url.includes('payroll-readiness'))).toBe(false)
+    expect(vi.mocked(apiClient.post).mock.calls.some(([url]) => url.includes('/calculate'))).toBe(false)
+  })
+
+  it('keeps an imported batch with a recorded payment closed even if its lifecycle status is CALCULATED', async () => {
+    vi.mocked(useAuth).mockReturnValue({ employeeId: 1, hasRole: () => true } as ReturnType<typeof useAuth>)
+    mockApi({ 'GET /v1/payroll/batches': batchPage([batch({ historicalImport: true, paymentStatus: 'PAID' })]), 'GET /v1/offices': officePage() })
+    renderWithProviders(<PayrollWorkspacePage />, '/claims-bill-workspace/payroll-workspace?tab=hr-finalisation&batch=1')
+    expect(await screen.findByText(/Payment is already recorded for this batch/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /HR Finalise Imported/ })).not.toBeInTheDocument()
+  })
+
+  it('allows Finance approval of an imported batch only after HR finalisation', async () => {
+    vi.mocked(useAuth).mockReturnValue({ employeeId: 1, hasRole: () => true } as ReturnType<typeof useAuth>)
+    mockApi({ 'GET /v1/payroll/batches': batchPage([batch({ historicalImport: true, status: 'HR_FINALIZED' })]), 'GET /v1/offices': officePage() })
+    renderWithProviders(<PayrollWorkspacePage />, '/claims-bill-workspace/payroll-workspace?tab=finance-disbursal&batch=1')
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Payments & Remittance Workspace/ })).not.toBeInTheDocument()
+  })
+
+  it('routes Finance-approved imported payroll to Payments & Remittance', async () => {
+    vi.mocked(useAuth).mockReturnValue({ employeeId: 1, hasRole: () => true } as ReturnType<typeof useAuth>)
+    mockApi({ 'GET /v1/payroll/batches': batchPage([batch({ historicalImport: true, status: 'FINANCE_APPROVED' })]), 'GET /v1/offices': officePage() })
+    renderWithProviders(<PayrollWorkspacePage />, '/claims-bill-workspace/payroll-workspace?tab=finance-disbursal&batch=1')
+    expect(await screen.findByRole('link', { name: /Payments & Remittance Workspace/ })).toHaveAttribute('href', '/remittance-workspace?tab=ready')
   })
 })
 

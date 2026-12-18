@@ -61,6 +61,8 @@ public class TravelClaimCalculationService {
     private final TravelClaimCalculationSnapshotRepository snapshotRepository;
     private final TadaPolicyEligibilityResolver resolver;
     private final ObjectMapper objectMapper;
+    private final TravelClassMasterService travelClasses;
+    private final in.gov.jci.hrms.repository.TravelClaimDocumentRepository documents;
 
     public TravelClaimCalculationService(
             TravelClaimRepository claimRepository,
@@ -68,17 +70,29 @@ public class TravelClaimCalculationService {
             TravelClaimOvernightStayRepository stayRepository,
             TravelClaimCalculationSnapshotRepository snapshotRepository,
             TadaPolicyEligibilityResolver resolver,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, TravelClassMasterService travelClasses, in.gov.jci.hrms.repository.TravelClaimDocumentRepository documents) {
         this.claimRepository = claimRepository;
         this.legRepository = legRepository;
         this.stayRepository = stayRepository;
         this.snapshotRepository = snapshotRepository;
         this.resolver = resolver;
         this.objectMapper = objectMapper;
+        this.travelClasses = travelClasses;
+        this.documents = documents;
     }
 
     @Transactional
     public TravelClaimCalculationResponse calculateAndSnapshot(Long claimId, String employeeCode, String actorCode) {
+        return calculateAndSnapshot(claimId, employeeCode, actorCode, false);
+    }
+
+    /** Called inside the journey edit transaction; incomplete drafts replace stale totals with flagged results. */
+    @Transactional
+    public TravelClaimCalculationResponse calculateDraftAndSnapshot(Long claimId, String employeeCode) {
+        return calculateAndSnapshot(claimId, employeeCode, "automatic:" + employeeCode, true);
+    }
+
+    private TravelClaimCalculationResponse calculateAndSnapshot(Long claimId, String employeeCode, String actorCode, boolean allowIncompleteDraft) {
         // Lock FIRST, held for the whole method - a leg/stay cannot change mid-calculation.
         TravelClaim claim = claimRepository.findByIdForUpdate(claimId)
                 .orElseThrow(() -> new BusinessRuleViolationException("Travel claim not found: " + claimId));
@@ -98,10 +112,13 @@ public class TravelClaimCalculationService {
 
             TravelClaimDaySplitter.DaySplitResult split = TravelClaimDaySplitter.split(claim, legs, stays);
             if (split instanceof TravelClaimDaySplitter.DaySplitResult.MissingBoundaryTime missing) {
-                throw new TravelClaimCalculationBlockedException(
+                if (!allowIncompleteDraft) throw new TravelClaimCalculationBlockedException(
                         "TA2 calculation for claim " + claimId + " cannot proceed: " + missing.message());
+                calc.hasIncompleteInput = true;
+                calc.warnings.add(missing.message());
             }
-            List<TravelClaimDaySplitter.DayResult> days = ((TravelClaimDaySplitter.DaySplitResult.Success) split).days();
+            List<TravelClaimDaySplitter.DayResult> days = split instanceof TravelClaimDaySplitter.DaySplitResult.Success success
+                    ? success.days() : List.of();
             for (TravelClaimDaySplitter.DayResult day : days) {
                 if (day.tourNature() == null) {
                     // Neither LOCAL_TOUR nor OUTSTATION could be determined for this day at all -
@@ -113,13 +130,20 @@ public class TravelClaimCalculationService {
             }
             computeLocalTourDays(calc, gradeScale, legs, days);
             computeOutstationAndDaDays(calc, gradeScale, days);
+            calc.accommodationAssessed = true;
+            var accommodation = TravelAccommodationCalculator.calculate(stays,
+                    (city, date) -> resolver.resolveOutstation(gradeScale, city, date),
+                    stay -> documents.existsByClaim_IdAndCategoryAndStay_Id(claimId, "ACCOMMODATION_BILL", stay.getId()));
+            calc.accommodationDays.addAll(accommodation.nights());
+            calc.hasIncompleteInput |= accommodation.incomplete();
+            calc.hasPolicyConfigurationGap |= accommodation.policyGap();
         }
 
         TravelClaimComponentTotals totals = aggregateTotals(calc);
         int nextVersion = snapshotRepository.findByClaim_IdOrderBySnapshotVersionDesc(claimId)
                 .stream().findFirst().map(s -> s.getSnapshotVersion() + 1).orElse(1);
 
-        TravelClaimCalculationSnapshot snapshot = buildSnapshotEntity(claim, nextVersion, calc, totals, actorCode);
+        TravelClaimCalculationSnapshot snapshot = buildSnapshotEntity(claim, nextVersion, calc, totals, actorCode, stays);
         snapshot = snapshotRepository.save(snapshot);
 
         return toResponse(snapshot, calc, totals);
@@ -182,6 +206,20 @@ public class TravelClaimCalculationService {
                     leg.getJourneyMode(), leg.getTravelCategory(), res.state().name(), res.reason(), null, null, null));
             return;
         }
+        TravelClassMasterService.Comparison classComparison = null;
+        if ("RAIL".equals(leg.getJourneyMode()) || "AIR".equals(leg.getJourneyMode())) {
+            classComparison = travelClasses.compare(leg.getJourneyMode(), leg.getTravelCategory(),
+                    leg.getTravelClass(), res.classCode(), res.classLabel());
+            if (!"WITHIN_ENTITLEMENT".equals(classComparison.state())) {
+                calc.hasIncompleteInput = true;
+                if ("UNRESOLVED".equals(classComparison.state())) calc.hasPolicyConfigurationGap = true;
+                calc.warnings.add("Journey leg " + leg.getSequenceNo() + ": " + classComparison.reason());
+                calc.journeyLegs.add(new TravelClaimJourneyLegCalculation(leg.getId(), leg.getSequenceNo(),
+                        leg.getJourneyMode(), leg.getTravelCategory(), classComparison.state(), classComparison.reason(),
+                        res.journeyRowId(), res.fareBasis(), null));
+                return;
+            }
+        }
         String basis = res.fareBasis();
         if ("NOT_APPLICABLE".equals(basis)) {
             calc.hasNonAdmissibleItem = true;
@@ -200,7 +238,7 @@ public class TravelClaimCalculationService {
                     amount = res.fareLimit();
                 }
                 calc.journeyLegs.add(new TravelClaimJourneyLegCalculation(leg.getId(), leg.getSequenceNo(),
-                        leg.getJourneyMode(), leg.getTravelCategory(), "RESOLVED", null, res.journeyRowId(), basis, amount));
+                        leg.getJourneyMode(), leg.getTravelCategory(), "RESOLVED", classComparison == null ? null : classComparison.reason(), res.journeyRowId(), basis, amount));
             }
         } else {
             calc.hasPolicyConfigurationGap = true;
@@ -230,15 +268,24 @@ public class TravelClaimCalculationService {
                     res.state().name(), res.reason(), null, null, null));
             return;
         }
+        if (TravelRoadSettlement.isTaxiOrAuto(leg)) {
+            boolean billProvided = !leg.isSelfVehicleMileageClaim() && !"OWN_CAR".equals(leg.getRoadVehicleType())
+                    && documents.existsByClaim_IdAndCategoryAndLeg_Id(leg.getClaim().getId(), "ROAD_TICKET", leg.getId());
+            var road = TravelRoadSettlement.calculate(leg, res, billProvided);
+            if (!"RESOLVED".equals(road.state()) || (leg.isActualFareClaim() && !billProvided)) calc.hasIncompleteInput = true;
+            calc.roadLegs.add(road);
+            return;
+        }
         String basis = res.fareBasis();
         BigDecimal amount = null;
         String state = "RESOLVED";
         String reason = null;
         if (leg.isSelfVehicleMileageClaim()) {
-            if (!"PER_KM".equals(basis)) {
+            boolean ownCar = "CAR".equals(leg.getRoadVehicleType()) || "OWN_CAR".equals(leg.getRoadVehicleType());
+            if (!"PER_KM".equals(basis) && !(ownCar && "ACTUAL_UP_TO_RATE_CEILING".equals(basis))) {
                 calc.hasPolicyConfigurationGap = true;
                 state = "POLICY_CONFIGURATION_GAP";
-                reason = "A self-owned vehicle requires a PER_KM road entitlement";
+                reason = "Own Car requires the configured Taxi mileage rate; other self-owned vehicles require a PER_KM entitlement";
             } else if (leg.getDistanceKm() == null || res.ratePerKm() == null) {
                 calc.hasIncompleteInput = true;
                 state = "UNRESOLVED";
@@ -325,8 +372,6 @@ public class TravelClaimCalculationService {
             }
             if (day.incompleteInput()) {
                 calc.hasIncompleteInput = true;
-                calc.accommodationDays.add(new TravelClaimAccommodationDayCalculation(
-                        day.date(), day.cityCategory(), "UNRESOLVED", day.incompleteReason(), null, null, null, false));
                 calc.dayWiseDa.add(new TravelClaimDayWiseDaCalculation(
                         day.date(), day.minutesAway(), day.tourNature(), day.cityCategory(), true, day.incompleteReason(),
                         "UNRESOLVED", day.incompleteReason(), null, null, null, null, false, null));
@@ -334,35 +379,9 @@ public class TravelClaimCalculationService {
             }
 
             TadaOutstationResolution outstation = resolver.resolveOutstation(gradeScale, day.cityCategory(), day.date());
-            computeAccommodationDay(calc, day, outstation);
 
             TadaDaDurationResolution duration = resolver.resolveDaDuration((int) day.minutesAway(), "OUTSTATION", day.date());
             computeDaDay(calc, day, outstation, duration);
-        }
-    }
-
-    private void computeAccommodationDay(Calculation calc, TravelClaimDaySplitter.DayResult day, TadaOutstationResolution outstation) {
-        if (!outstation.resolvable()) {
-            calc.hasPolicyConfigurationGap = true;
-            calc.accommodationDays.add(new TravelClaimAccommodationDayCalculation(
-                    day.date(), day.cityCategory(), outstation.state().name(), outstation.reason(), null, null, null, false));
-            return;
-        }
-        String basis = outstation.roomRentBasis();
-        if ("CEILING".equals(basis)) {
-            calc.accommodationDays.add(new TravelClaimAccommodationDayCalculation(
-                    day.date(), day.cityCategory(), "RESOLVED", null, outstation.outstationRowId(), basis,
-                    outstation.roomRentAmount(), false));
-        } else if ("ACTUAL".equals(basis)) {
-            calc.hasAmountDeferredToTa3 = true;
-            calc.accommodationDays.add(new TravelClaimAccommodationDayCalculation(
-                    day.date(), day.cityCategory(), "RESOLVED",
-                    "Actual hotel expense required - amount pending TA3", outstation.outstationRowId(), basis, null, true));
-        } else {
-            calc.hasPolicyConfigurationGap = true;
-            calc.accommodationDays.add(new TravelClaimAccommodationDayCalculation(
-                    day.date(), day.cityCategory(), "POLICY_CONFIGURATION_GAP",
-                    "Unrecognized room_rent_basis: " + basis, outstation.outstationRowId(), basis, null, false));
         }
     }
 
@@ -413,7 +432,7 @@ public class TravelClaimCalculationService {
         BigDecimal journeyTotal = sumAmounts(calc.journeyLegs.stream().map(TravelClaimJourneyLegCalculation::eligibleAmount).toList());
         BigDecimal roadTotal = sumAmounts(calc.roadLegs.stream().map(TravelClaimRoadLegCalculation::eligibleAmount).toList());
         BigDecimal localTourTotal = sumAmounts(calc.localTourDays.stream().map(TravelClaimLocalTourDayCalculation::eligibleAmount).toList());
-        BigDecimal accommodationTotal = sumAmounts(calc.accommodationDays.stream().map(TravelClaimAccommodationDayCalculation::ceilingAmount).toList());
+        BigDecimal accommodationTotal = calc.accommodationAssessed && calc.accommodationDays.isEmpty() ? BigDecimal.ZERO : sumAmounts(calc.accommodationDays.stream().map(TravelClaimAccommodationDayCalculation::eligibleAmount).toList());
         BigDecimal daTotal = sumAmounts(calc.dayWiseDa.stream().map(TravelClaimDayWiseDaCalculation::eligibleAmount).toList());
 
         // NOTE: deliberately not List.of(...) - it rejects null elements, and a null component
@@ -440,10 +459,16 @@ public class TravelClaimCalculationService {
     // ---- Persistence / (de)serialization -------------------------------------------------
 
     private TravelClaimCalculationSnapshot buildSnapshotEntity(
-            TravelClaim claim, int version, Calculation calc, TravelClaimComponentTotals totals, String actorCode) {
+            TravelClaim claim, int version, Calculation calc, TravelClaimComponentTotals totals, String actorCode, List<TravelClaimOvernightStay> stays) {
         TravelClaimCalculationSnapshot snapshot = new TravelClaimCalculationSnapshot();
         snapshot.setClaim(claim);
         snapshot.setSnapshotVersion(version);
+        var grade=claim.getEmployee().getDesignation()==null?null:claim.getEmployee().getDesignation().getGradeScale();
+        snapshot.setGradeScaleId(grade==null?null:grade.getId());
+        if(claim.getTourStartDate()!=null) {
+            var policy=resolver.resolveDaDuration(0,"OUTSTATION",claim.getTourStartDate());
+            if(policy!=null) {snapshot.setPolicyId(policy.policyId());snapshot.setPolicyCode(policy.policyCode());snapshot.setPolicyVersion(policy.policyVersion());}
+        }
         snapshot.setJourneyComponentTotal(totals.journeyTotal());
         snapshot.setRoadComponentTotal(totals.roadTotal());
         snapshot.setLocalTourComponentTotal(totals.localTourTotal());
@@ -458,16 +483,20 @@ public class TravelClaimCalculationService {
         snapshot.setRoadLocalTourDetail(toJson(new TravelClaimRoadLocalTourDetail(calc.roadLegs, calc.localTourDays)));
         snapshot.setAccommodationDetail(toJson(calc.accommodationDays));
         snapshot.setDayWiseDaDetail(toJson(calc.dayWiseDa));
-        snapshot.setEmployeeContextSnapshot(toJson(buildEmployeeContext(claim)));
+        snapshot.setEmployeeContextSnapshot(toJson(buildEmployeeContext(claim, stays)));
         snapshot.setWarningsAndGaps(toJson(calc.warnings));
         snapshot.setCreatedBy(actorCode);
         return snapshot;
     }
 
-    private LinkedHashMap<String, Object> buildEmployeeContext(TravelClaim claim) {
+    private LinkedHashMap<String, Object> buildEmployeeContext(TravelClaim claim, List<TravelClaimOvernightStay> stays) {
         LinkedHashMap<String, Object> m = new LinkedHashMap<>();
         Employee employee = claim.getEmployee();
         m.put("employeeCode", employee.getEmployeeCode());
+        m.put("roadInputFingerprint", TravelRoadSettlement.fingerprint(legRepository.findByClaim_IdOrderBySequenceNoAsc(claim.getId()),
+                leg -> documents.existsByClaim_IdAndCategoryAndLeg_Id(claim.getId(), "ROAD_TICKET", leg.getId())));
+        m.put("accommodationInputFingerprint", TravelAccommodationCalculator.fingerprint(stays,
+                stay -> documents.existsByClaim_IdAndCategoryAndStay_Id(claim.getId(), "ACCOMMODATION_BILL", stay.getId())));
         var designation = employee.getDesignation();
         m.put("gradeScaleCode", designation != null && designation.getGradeScale() != null ? designation.getGradeScale().getScaleCode() : null);
         var ro = employee.getRegionalOffice();
@@ -540,6 +569,7 @@ public class TravelClaimCalculationService {
         final List<TravelClaimAccommodationDayCalculation> accommodationDays = new ArrayList<>();
         final List<TravelClaimDayWiseDaCalculation> dayWiseDa = new ArrayList<>();
         final List<String> warnings = new ArrayList<>();
+        boolean accommodationAssessed;
         boolean hasIncompleteInput;
         boolean hasPolicyConfigurationGap;
         boolean hasNonAdmissibleItem;

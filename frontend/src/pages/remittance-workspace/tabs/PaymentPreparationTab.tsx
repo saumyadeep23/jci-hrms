@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useAuth } from '../../../auth/AuthContext'
+import { PayeeVerificationPanel } from '../PayeeVerificationPanel'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../../api/client'
 import { useToast } from '../../../components/common/ToastProvider'
@@ -12,6 +14,11 @@ type OfficeChoices = { allJci: boolean; offices: { id: number; label: string }[]
 
 /** Maker's workbench: create a draft batch, review items added from Ready for Payment, verify beneficiary details, remove a mistaken item, and submit for independent authorization. */
 export function PaymentPreparationTab() {
+  const { hasPermission } = useAuth()
+  return <div className="space-y-5"><PayeeVerificationPanel />{hasPermission('REMITTANCE_PREPARE') && <PaymentBatchPreparation />}</div>
+}
+
+function PaymentBatchPreparation() {
   const { show } = useToast()
   const queryClient = useQueryClient()
   const { selection, setSelection } = useRemittanceWorkspace()

@@ -9,6 +9,7 @@ const ICONS: Record<CpfLoanRecoveryStatus, typeof CheckCircle2> = {
   CURRENT: CheckCircle2,
   DUE_THIS_MONTH: Clock,
   OVERDUE: AlertTriangle,
+  RECONCILIATION_REQUIRED: AlertTriangle,
 }
 
 /** Never colour alone - every recovery status badge always carries its own text label too (icon + word), not just a colour. */

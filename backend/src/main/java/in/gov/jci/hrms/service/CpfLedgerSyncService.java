@@ -125,6 +125,9 @@ public class CpfLedgerSyncService {
     public PayrollBatch financeApprove(Long batchId, Long approvedByEmployeeId, String remarks) {
         PayrollBatch batch = payrollBatchRepository.findById(batchId)
                 .orElseThrow(() -> new MasterDataNotFoundException("Payroll Batch", batchId));
+        if (batch.getPaymentStatus() == PayrollBatchPaymentStatus.PAID || batch.getDisbursedAt() != null) {
+            throw new BusinessRuleViolationException("Payroll payment is already recorded. This batch cannot be approved for another payment.");
+        }
         if (batch.getStatus() != PayrollBatchStatus.HR_FINALIZED) {
             throw new BusinessRuleViolationException(
                     "Payroll batch " + batchId + " must be HR_FINALIZED to record Finance approval but is " + batch.getStatus());

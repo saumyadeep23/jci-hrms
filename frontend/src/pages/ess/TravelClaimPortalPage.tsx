@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { useToast } from '../../components/common/ToastProvider'
@@ -17,8 +17,10 @@ import {
   SecondaryButton,
 } from '../../components/common/ui'
 import { describeApiError } from '../../lib/apiError'
-import { formatDate } from '../../lib/date'
+import { formatDate, formatInstantIST } from '../../lib/date'
+import { useTravelClasses, canonicalCategory, canonicalTravelClass } from '../../lib/travelClasses'
 import type {
+  StateOptionResponse,
   TravelClaimAboveCeilingDeclarationRequest,
   TravelClaimAboveCeilingDeclarationResponse,
   TravelClaimAboveCeilingExceedance,
@@ -49,19 +51,14 @@ function portalBase(employeeCode: string): string {
 const EDITABLE_STATUSES: TravelClaimStatus[] = ['DRAFT', 'RETURNED_FOR_CORRECTION']
 const CANCELLABLE_STATUSES: TravelClaimStatus[] = ['DRAFT', 'SUBMITTED']
 
-const TOUR_LOCATION_HELP = 'Canonical city, from the Tour Locations list below - never derived from your posting office or the rate master. Its X City / Others class drives the provisional TA/DA eligibility preview; HR Bill Section verifies it at scrutiny.'
+const TOUR_LOCATION_HELP = 'Select the destination state and city. Choose Other to enter a town absent from the list; Other destinations use Non-X class. Destination class drives the provisional TA/DA preview and is verified by HR Bill Section.'
 const TA2_DISCLAIMER = 'Provisional only - calculated from your declared journey facts and destination categories. This is not a sanction or payment decision; HR Bill verification in a later phase produces the authoritative verified calculation.'
 
 const JOURNEY_MODES: TravelClaimJourneyMode[] = ['AIR', 'RAIL', 'ROAD', 'WATER']
 const TOUR_NATURES: TravelClaimTourNature[] = ['LOCAL_TOUR', 'OUTSTATION']
 const ACCOMMODATION_TYPES: TravelClaimAccommodationType[] = ['HOTEL', 'GUEST_HOUSE', 'OFFICIAL_ACCOMMODATION', 'OTHER']
-const AIR_CLASSES = ['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS']
-const RAIL_CATEGORIES = {
-  SLEEPER: ['UNRESERVED', 'SLEEPER', '3AC', '2AC', '1AC'],
-  CHAIR_CAR: ['UNRESERVED', '2S', 'CC', 'EV', 'EC'],
-} as const
 const WATER_CLASSES = ['B_CABIN', 'A_CABIN', 'DELUXE']
-const ROAD_VEHICLES = ['BIKE', 'AUTO', 'CAR', 'BUS'] as const
+const ROAD_VEHICLES = ['BIKE', 'AUTO', 'TAXI', 'CAR', 'BUS'] as const
 
 /** TA4: read-only status the employee sees for HR's physical-document custody checkpoint. */
 function physicalBillReceiptLabel(claim: TravelClaimResponse): string | null {
@@ -170,6 +167,7 @@ interface LegFormState {
   travelCategory: string
   roadVehicleType: string
   selfVehicle: boolean
+  actualFareClaim: boolean
   distanceKm: string
   ticketOrReceiptNumber: string
   fareAmount: string
@@ -189,7 +187,7 @@ interface LegFormState {
 function emptyLegForm(): LegFormState {
   return {
     departureStation: '', departureDate: '', departureTime: '', arrivalStation: '', arrivalDate: '', arrivalTime: '',
-    journeyMode: 'RAIL', travelClass: '', travelCategory: '', roadVehicleType: '', selfVehicle: false, distanceKm: '', ticketOrReceiptNumber: '',
+    journeyMode: 'RAIL', travelClass: '', travelCategory: '', roadVehicleType: '', selfVehicle: false, actualFareClaim: false, distanceKm: '', ticketOrReceiptNumber: '',
     fareAmount: '', ordinaryRoadMileageRate: '', admissibleRoadMileageRate: '', railConnected: false, officeArranged: false,
     nonReimbursableReason: '', outOfTourException: false, outOfTourExceptionReason: '', tourNature: '', tourLocationId: '',
     purpose: '', remarks: '',
@@ -201,9 +199,10 @@ function legFormFrom(leg: TravelClaimJourneyLegResponse): LegFormState {
     departureStation: leg.departureStation, departureDate: leg.departureDate, departureTime: leg.departureTime ?? '',
     arrivalStation: leg.arrivalStation, arrivalDate: leg.arrivalDate, arrivalTime: leg.arrivalTime ?? '',
     journeyMode: leg.journeyMode as TravelClaimJourneyMode,
-    travelClass: leg.travelClass ?? '', travelCategory: leg.travelCategory ?? '',
-    roadVehicleType: leg.roadVehicleType === 'OWN_TWO_WHEELER' ? 'BIKE' : leg.roadVehicleType === 'OWN_CAR' || leg.roadVehicleType === 'TAXI' ? 'CAR' : leg.roadVehicleType ?? '',
-    selfVehicle: Boolean(leg.selfVehicleMileageClaim),
+    travelClass: canonicalTravelClass(leg.journeyMode, leg.travelCategory ?? '', leg.travelClass ?? ''), travelCategory: canonicalCategory(leg.travelCategory ?? ''),
+    roadVehicleType: leg.roadVehicleType === 'OWN_TWO_WHEELER' ? 'BIKE' : leg.roadVehicleType === 'OWN_CAR' ? 'CAR' : leg.roadVehicleType === 'CAR' && !leg.selfVehicleMileageClaim ? 'TAXI' : leg.roadVehicleType ?? '',
+    selfVehicle: Boolean(leg.selfVehicleMileageClaim) || leg.roadVehicleType === 'OWN_CAR' || leg.roadVehicleType === 'OWN_TWO_WHEELER',
+    actualFareClaim: Boolean(leg.actualFareClaim),
     distanceKm: leg.distanceKm != null ? String(leg.distanceKm) : '',
     ticketOrReceiptNumber: leg.ticketOrReceiptNumber ?? '',
     fareAmount: leg.fareAmount != null ? String(leg.fareAmount) : '',
@@ -250,7 +249,8 @@ function legPayload(f: LegFormState): TravelClaimJourneyLegRequest {
     roadVehicleType,
     // Never sent directly - the canonical city class comes only from the linked Tour Location.
     tourLocationCityCategory: null,
-    selfVehicleMileageClaim: isRoad && f.selfVehicle,
+    selfVehicleMileageClaim: isRoad && !officeArranged && (f.selfVehicle || roadVehicleType === 'CAR'),
+    actualFareClaim: isRoad && ['TAXI', 'AUTO'].includes(roadVehicleType ?? '') && !f.selfVehicle && !officeArranged && f.actualFareClaim,
     tourLocationId: f.tourLocationId ? Number(f.tourLocationId) : null,
   }
 }
@@ -271,13 +271,14 @@ interface StayFormState {
   remarks: string
   tourLocationId: string
   claimedAmount: string
+  officeArranged: boolean
 }
 
 function emptyStayForm(): StayFormState {
   return {
     stayDate: '', cityOrLocation: '', hotelOrGuestHouseName: '', checkInDateTime: '', checkOutDateTime: '', numberOfNights: '',
     accommodationType: '', intimationReference: '', outOfTourException: false, outOfTourExceptionReason: '', remarks: '',
-    tourLocationId: '', claimedAmount: '',
+    tourLocationId: '', claimedAmount: '', officeArranged: false,
   }
 }
 
@@ -291,6 +292,7 @@ function stayFormFrom(stay: TravelClaimOvernightStayResponse): StayFormState {
     outOfTourExceptionReason: stay.outOfTourExceptionReason ?? '', remarks: stay.remarks ?? '',
     tourLocationId: stay.tourLocationId != null ? String(stay.tourLocationId) : '',
     claimedAmount: stay.claimedAmount != null ? String(stay.claimedAmount) : '',
+    officeArranged: Boolean(stay.officeArranged) || stay.accommodationType === 'OFFICIAL_ACCOMMODATION',
   }
 }
 
@@ -309,7 +311,8 @@ function stayPayload(f: StayFormState): TravelClaimOvernightStayRequest {
     remarks: f.remarks.trim() || null,
     // Never sent directly - the canonical city class comes only from the linked Tour Location.
     tourLocationCityCategory: null,
-    claimedAmount: f.claimedAmount.trim() ? Number(f.claimedAmount) : null,
+    claimedAmount: f.officeArranged || f.accommodationType === 'OFFICIAL_ACCOMMODATION' ? 0 : f.claimedAmount.trim() ? Number(f.claimedAmount) : null,
+    officeArranged: f.officeArranged || f.accommodationType === 'OFFICIAL_ACCOMMODATION',
     tourLocationId: Number(f.tourLocationId),
   }
 }
@@ -366,23 +369,25 @@ function useTourLocationsQuery(employeeCode: string, claimId: number) {
 
 /** Describes a location for the leg/stay selects and list displays, e.g. "Delhi, DL (X City)". */
 function describeLocation(location: TravelClaimTourLocationResponse): string {
-  return `${location.cityName}, ${location.stateCode} (${location.tadaCityClass === 'X_CITY' ? 'X City' : 'Others'})`
+  return `${location.cityName}, ${location.stateCode} (${location.tadaCityClass === 'X_CITY' ? 'X City' : 'Non-X'})`
 }
 
 interface TourLocationFormState {
-  cityQuery: string
+  stateCode: string
+  otherCityName: string
   cityId: string
   arrivalDateTime: string
 }
 
 function emptyTourLocationForm(): TourLocationFormState {
-  return { cityQuery: '', cityId: '', arrivalDateTime: '' }
+  return { stateCode: '', otherCityName: '', cityId: '', arrivalDateTime: '' }
 }
 
 function TourLocationsPanel({ employeeCode, claimId, editable }: {
   employeeCode: string
   claimId: number
   editable: boolean
+  nativeTour?: boolean
 }) {
   const { show } = useToast()
   const queryClient = useQueryClient()
@@ -396,6 +401,11 @@ function TourLocationsPanel({ employeeCode, claimId, editable }: {
     queryFn: async () => (await apiClient.get<TravelClaimCityLookupResponse[]>(`${base}/cities`)).data,
   })
   const cities = citiesQuery.data ?? []
+  const statesQuery = useQuery({
+    queryKey: ['master-states'],
+    queryFn: async () => (await apiClient.get<StateOptionResponse[]>('/v1/master/states')).data,
+  })
+  const states = statesQuery.data ?? []
 
   const [form, setForm] = useState<TourLocationFormState>(emptyTourLocationForm())
 
@@ -405,8 +415,10 @@ function TourLocationsPanel({ employeeCode, claimId, editable }: {
 
   const addMutation = useMutation({
     mutationFn: async () => (await apiClient.post<TravelClaimTourLocationResponse>(`${base}/claims/${claimId}/tour-locations`, {
-      cityId: Number(form.cityId),
+      cityId: form.cityId === 'OTHER' ? null : Number(form.cityId),
       arrivalDateTime: form.arrivalDateTime,
+      stateCode: form.stateCode,
+      ...(form.cityId === 'OTHER' ? { otherCityName: form.otherCityName.trim(), tadaCityClass: 'OTHERS' as const } : {}),
     } satisfies TravelClaimTourLocationRequest)).data,
     onSuccess: () => { show({ tone: 'success', message: 'Tour location added.' }); setForm(emptyTourLocationForm()); invalidate() },
     onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not add the tour location.') }),
@@ -418,11 +430,11 @@ function TourLocationsPanel({ employeeCode, claimId, editable }: {
     onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not remove the tour location - check it is not linked to a journey leg or overnight stay.') }),
   })
 
-  const filteredCities = form.cityQuery.trim()
-    ? cities.filter((c) => `${c.cityName} ${c.stateCode}`.toLowerCase().includes(form.cityQuery.trim().toLowerCase()))
-    : cities
-  const selectedCity = cities.find((c) => String(c.cityId) === form.cityId) ?? null
-  const requiredFilled = Boolean(form.cityId && form.arrivalDateTime)
+  const filteredCities = cities.filter((c) => c.stateCode === form.stateCode)
+  const selectedCity = filteredCities.find((c) => String(c.cityId) === form.cityId) ?? null
+  const isOther = form.cityId === 'OTHER'
+  const requiredFilled = Boolean(form.stateCode && form.arrivalDateTime &&
+    (isOther ? form.otherCityName.trim() && form.otherCityName.trim().length <= 100 : selectedCity))
 
   return (
     <section aria-label="Tour Locations">
@@ -433,12 +445,14 @@ function TourLocationsPanel({ employeeCode, claimId, editable }: {
       {locationsQuery.isError && <ErrorState message="Could not load tour locations for this claim." />}
       {!locationsQuery.isLoading && locations.length === 0 && <EmptyState message="No tour locations recorded yet." />}
 
+      {statesQuery.isError && <ErrorState message="Could not load states. Please reload the page." />}
+      {citiesQuery.isError && <ErrorState message="Could not load cities. Please reload the page." />}
       <div className="mt-4 space-y-2">
         {locations.map((location) => (
           <div key={location.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3">
             <div className="text-sm">
-              <span className="font-medium">{location.sequenceNo}. {location.cityName}, {location.stateCode}</span>
-              <span className="ml-2 text-slate-500">{location.tadaCityClass === 'X_CITY' ? 'X City' : 'Others'}</span>
+              <span className="font-medium">{location.sequenceNo}. {location.cityName}, {states.find((state) => state.stateCode === location.stateCode)?.stateName ?? location.stateCode}</span>
+              <span className="ml-2 text-slate-500">{location.tadaCityClass === 'X_CITY' ? 'X City' : 'Non-X'}</span>
               <span className="ml-2 text-xs text-slate-400">Effective arrival: {location.arrivalDateTime.replace('T', ' ').slice(0, 16)}</span>
             </div>
             {editable && <SecondaryButton disabled={removeMutation.isPending} onClick={() => removeMutation.mutate(location.id)}>Remove</SecondaryButton>}
@@ -450,22 +464,28 @@ function TourLocationsPanel({ employeeCode, claimId, editable }: {
         <div className="mt-6 rounded-lg border border-slate-200 p-4">
           <h3 className="font-medium text-slate-700">Add Tour Location</h3>
           <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="text-sm font-medium text-slate-700">City / State
-              <input
-                className={inputClass}
-                placeholder="Search city or state…"
-                value={form.cityQuery}
-                onChange={(e) => setForm({ ...form, cityQuery: e.target.value, cityId: '' })}
-              />
-            </label>
-            <label className="text-sm font-medium text-slate-700">Select City
-              <select className={inputClass} value={form.cityId} onChange={(e) => setForm({ ...form, cityId: e.target.value })}>
-                <option value="">Select a city</option>
-                {filteredCities.map((c) => <option key={c.cityId} value={c.cityId}>{c.cityName}, {c.stateCode}</option>)}
+            <label className="text-sm font-medium text-slate-700">State / UT
+              <select className={inputClass} value={form.stateCode} disabled={statesQuery.isLoading || statesQuery.isError}
+                onChange={(e) => setForm({ ...form, stateCode: e.target.value, cityId: '', otherCityName: '' })}>
+                <option value="">Select a state / UT</option>
+                {states.map((state) => <option key={state.stateCode} value={state.stateCode}>{state.stateName}</option>)}
               </select>
             </label>
+            <label className="text-sm font-medium text-slate-700">Select City
+              <select className={inputClass} value={form.cityId} disabled={!form.stateCode || citiesQuery.isLoading || citiesQuery.isError}
+                onChange={(e) => setForm({ ...form, cityId: e.target.value, otherCityName: '' })}>
+                <option value="">Select a city</option>
+                {filteredCities.map((c) => <option key={c.cityId} value={c.cityId}>{c.cityName}</option>)}
+                <option value="OTHER">Other</option>
+              </select>
+            </label>
+            {isOther && <label className="text-sm font-medium text-slate-700">Other City / Town
+              <input className={inputClass} maxLength={100} value={form.otherCityName}
+                onChange={(e) => setForm({ ...form, otherCityName: e.target.value })} />
+            </label>}
             <label className="text-sm font-medium text-slate-700">Derived Class
-              <input className={inputClass} readOnly disabled value={selectedCity ? (selectedCity.tadaCityClass === 'X_CITY' ? 'X City' : 'Others') : ''} />
+              {isOther ? <select className={inputClass} value="OTHERS" onChange={() => {}}><option value="OTHERS">Non-X</option></select>
+                : <input className={inputClass} readOnly disabled value={selectedCity ? (selectedCity.tadaCityClass === 'X_CITY' ? 'X City' : 'Non-X') : ''} />}
             </label>
             <label className="text-sm font-medium text-slate-700">Effective Arrival
               <input type="datetime-local" className={inputClass} value={form.arrivalDateTime} onChange={(e) => setForm({ ...form, arrivalDateTime: e.target.value })} />
@@ -494,6 +514,8 @@ function JourneyLegsPanel({ employeeCode, claimId, tourStartDate, editable, onCh
   const { show } = useToast()
   const queryClient = useQueryClient()
   const base = portalBase(employeeCode)
+  const classesQuery = useTravelClasses()
+  const travelClasses = classesQuery.data ?? []
   const legsKey = ['travel-claim-legs', employeeCode, claimId]
 
   const legsQuery = useQuery({
@@ -510,6 +532,8 @@ function JourneyLegsPanel({ employeeCode, claimId, tourStartDate, editable, onCh
 
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: legsKey })
+    queryClient.invalidateQueries({ queryKey: ['travel-claim-calculation-history', employeeCode, claimId] })
+    queryClient.invalidateQueries({ queryKey: ['travel-claim-above-ceiling-exceedances', employeeCode, claimId] })
     onChanged()
   }
 
@@ -554,9 +578,14 @@ function JourneyLegsPanel({ employeeCode, claimId, tourStartDate, editable, onCh
     reorderMutation.mutate(ids)
   }
 
+  const availableClasses = travelClasses.filter((c) => c.journeyMode === form.journeyMode &&
+    c.travelCategory === (form.journeyMode === 'AIR' ? 'STANDARD' : form.travelCategory))
+  const availableCategories = [...new Set(travelClasses.filter((c) => c.journeyMode === 'RAIL').map((c) => c.travelCategory))]
+  const masterClassRequired = form.journeyMode === 'AIR' || form.journeyMode === 'RAIL'
+  const masterClassValid = !masterClassRequired || availableClasses.some((c) => c.classCode === form.travelClass)
   const isRoad = form.journeyMode === 'ROAD'
   const isOfficeArranged = form.officeArranged
-  const isSelfRoad = isRoad && form.selfVehicle
+  const isSelfRoad = isRoad && (form.selfVehicle || form.roadVehicleType === 'CAR')
   const isInitialLeg = editingLegId ? legs.find((leg) => leg.id === editingLegId)?.sequenceNo === 1 : legs.length === 0
   const precedingLeg = editingLegId
     ? legs[legs.findIndex((leg) => leg.id === editingLegId) - 1]
@@ -567,12 +596,15 @@ function JourneyLegsPanel({ employeeCode, claimId, tourStartDate, editable, onCh
   const startsAfterPrecedingLeg = !precedingLeg || !precedingLeg.arrivalTime || !form.departureDate || !form.departureTime
     || new Date(`${form.departureDate}T${form.departureTime}`).getTime() > new Date(`${precedingLeg.arrivalDate}T${precedingLeg.arrivalTime}`).getTime()
   const ticketRequired = form.journeyMode === 'AIR' || form.journeyMode === 'RAIL'
-  const fareRequired = !isOfficeArranged && !isSelfRoad
-  const requiredFilled = Boolean(form.departureStation.trim() && form.arrivalStation.trim() && form.departureDate && form.departureTime && form.arrivalDate && form.arrivalTime && form.journeyMode && departureMatchesTourStart && arrivalAfterDeparture && startsAfterPrecedingLeg && (isRoad || form.travelClass) && (form.journeyMode !== 'RAIL' || form.travelCategory) && (!isRoad || form.roadVehicleType) && (!ticketRequired || form.ticketOrReceiptNumber.trim()) && (!fareRequired || form.fareAmount.trim()))
+  const isTaxiOrAuto = isRoad && ['CAR', 'TAXI', 'AUTO'].includes(form.roadVehicleType)
+  const fareRequired = !isOfficeArranged && !isSelfRoad && (!isTaxiOrAuto || form.actualFareClaim)
+  const requiredFilled = Boolean(masterClassValid && form.departureStation.trim() && form.arrivalStation.trim() && form.departureDate && form.departureTime && form.arrivalDate && form.arrivalTime && form.journeyMode && departureMatchesTourStart && arrivalAfterDeparture && startsAfterPrecedingLeg && (isRoad || form.travelClass) && (form.journeyMode !== 'RAIL' || form.travelCategory) && (!isRoad || form.roadVehicleType) && (!ticketRequired || form.ticketOrReceiptNumber.trim()) && (!fareRequired || form.fareAmount.trim()) && (!isTaxiOrAuto || isOfficeArranged || Number(form.distanceKm) > 0))
 
   return (
     <section aria-label="Journey Event Log">
       <h2 className="text-lg font-semibold text-slate-800">Journey Event Log</h2>
+      {classesQuery.isError && <ErrorState message="Could not load travel classes. Reload the page before saving Rail or Air travel." />}
+
       <p className="mt-1 text-sm text-slate-500">Record each leg of this tour, in order. Link a Tour Location for a destination/outstation leg - local transit within HQ can leave it unset.</p>
 
       {legsQuery.isLoading && <LoadingState label="Loading journey legs…" />}
@@ -634,7 +666,7 @@ function JourneyLegsPanel({ employeeCode, claimId, tourStartDate, editable, onCh
               {form.departureDate && form.departureTime && form.arrivalDate && form.arrivalTime && !arrivalAfterDeparture && <span className="mt-1 block text-xs font-normal text-red-600">Arrival must be later than departure.</span>}
             </label>
             <label className="text-sm font-medium text-slate-700">Mode
-              <select className={inputClass} value={form.journeyMode} onChange={(e) => setForm({ ...form, journeyMode: e.target.value as TravelClaimJourneyMode, travelClass: '', travelCategory: '', roadVehicleType: '', selfVehicle: false, officeArranged: false, ticketOrReceiptNumber: '', fareAmount: '' })}>
+              <select className={inputClass} value={form.journeyMode} onChange={(e) => setForm({ ...form, journeyMode: e.target.value as TravelClaimJourneyMode, travelClass: '', travelCategory: '', roadVehicleType: '', selfVehicle: false, actualFareClaim: false, officeArranged: false, ticketOrReceiptNumber: '', fareAmount: '' })}>
                 {JOURNEY_MODES.map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
               </select>
             </label>
@@ -643,19 +675,29 @@ function JourneyLegsPanel({ employeeCode, claimId, tourStartDate, editable, onCh
               Booking / transport arranged by office
             </label>
             {!isRoad && form.journeyMode !== 'RAIL' && <label className="text-sm font-medium text-slate-700">Travel Class
-              <select className={inputClass} value={form.travelClass} onChange={(e) => setForm({ ...form, travelClass: e.target.value })}><option value="">Select class</option>{(form.journeyMode === 'AIR' ? AIR_CLASSES : form.journeyMode === 'WATER' ? WATER_CLASSES : []).map((travelClass) => <option key={travelClass} value={travelClass}>{travelClass.replace(/_/g, ' ')}</option>)}</select>
+              <select className={inputClass} value={form.travelClass} disabled={form.journeyMode === 'AIR' && (classesQuery.isLoading || classesQuery.isError)} onChange={(e) => setForm({ ...form, travelClass: e.target.value })}>
+                <option value="">Select class</option>
+                {form.journeyMode === 'AIR' ? availableClasses.map((c) => <option key={c.id} value={c.classCode}>{c.classLabel}</option>)
+                  : WATER_CLASSES.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
+              </select>
             </label>}
             {form.journeyMode === 'RAIL' && <><label className="text-sm font-medium text-slate-700">Travel Category
-              <select className={inputClass} value={form.travelCategory} onChange={(e) => setForm({ ...form, travelCategory: e.target.value, travelClass: '' })}><option value="">Select category</option><option value="SLEEPER">Sleeper Category</option><option value="CHAIR_CAR">Chair Car Category</option></select>
+              <select className={inputClass} value={form.travelCategory} onChange={(e) => setForm({ ...form, travelCategory: e.target.value, travelClass: '' })}><option value="">Select category</option>{availableCategories.map((c) => <option key={c} value={c}>{c === 'SLEEPER' ? 'Sleeper / Berth Category' : c === 'CHAIR_CAR' ? 'Chair Car Category' : c}</option>)}</select>
             </label><label className="text-sm font-medium text-slate-700">Travel Class
-              <select className={inputClass} value={form.travelClass} disabled={!form.travelCategory} onChange={(e) => setForm({ ...form, travelClass: e.target.value })}><option value="">Select class</option>{(form.travelCategory === 'SLEEPER' ? RAIL_CATEGORIES.SLEEPER : form.travelCategory === 'CHAIR_CAR' ? RAIL_CATEGORIES.CHAIR_CAR : []).map((travelClass) => <option key={travelClass} value={travelClass}>{travelClass}</option>)}</select>
+              <select className={inputClass} value={form.travelClass} disabled={!form.travelCategory || classesQuery.isLoading || classesQuery.isError} onChange={(e) => setForm({ ...form, travelClass: e.target.value })}><option value="">Select class</option>{availableClasses.map((c) => <option key={c.id} value={c.classCode}>{c.classLabel}</option>)}</select>
             </label></>}
+            {isTaxiOrAuto && !isSelfRoad && !isOfficeArranged && <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+              <input type="checkbox" className={checkboxClass} checked={form.actualFareClaim}
+                onChange={(e) => setForm({ ...form, actualFareClaim: e.target.checked })} />
+              Request actual Taxi/Auto fare (bill and Finance approval required)
+            </label>}
+            {isTaxiOrAuto && !isOfficeArranged && <p className="text-xs text-slate-500 sm:col-span-2 lg:col-span-3">Enter the bill amount in Fare Amount when attaching a bill. A lower recorded fare is paid automatically; otherwise the configured rate multiplied by distance applies. Above-ceiling fare requires a supporting bill and explicit Finance approval.</p>}
             {form.journeyMode === 'ROAD' && (
               <>
                 <label className="text-sm font-medium text-slate-700">Road Vehicle Type
-                  <select className={inputClass} value={form.roadVehicleType} onChange={(e) => setForm({ ...form, roadVehicleType: e.target.value, selfVehicle: e.target.value === 'AUTO' || e.target.value === 'BUS' ? false : form.selfVehicle })}><option value="">Select vehicle</option>{ROAD_VEHICLES.map((vehicle) => <option key={vehicle} value={vehicle}>{vehicle[0] + vehicle.slice(1).toLowerCase()}</option>)}</select>
+                  <select className={inputClass} value={form.roadVehicleType} onChange={(e) => setForm({ ...form, roadVehicleType: e.target.value, selfVehicle: e.target.value === 'CAR', actualFareClaim: false, fareAmount: '' })}><option value="">Select vehicle</option>{ROAD_VEHICLES.map((vehicle) => <option key={vehicle} value={vehicle}>{vehicle === 'CAR' ? 'Own Car' : vehicle[0] + vehicle.slice(1).toLowerCase()}</option>)}</select>
                 </label>
-                {(form.roadVehicleType === 'BIKE' || form.roadVehicleType === 'CAR') && <label className={`flex items-center gap-2 self-center text-sm font-medium ${isOfficeArranged ? 'cursor-not-allowed text-slate-400' : 'text-slate-700'}`}><input type="checkbox" className={checkboxClass} checked={form.selfVehicle} disabled={isOfficeArranged} onChange={(e) => setForm({ ...form, selfVehicle: e.target.checked })} />Self vehicle <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Mileage claim</span>{isOfficeArranged && <span className="text-xs font-normal">Not available for office-arranged transport</span>}</label>}
+                {(form.roadVehicleType === 'BIKE' || form.roadVehicleType === 'CAR') && <label className={`flex items-center gap-2 self-center text-sm font-medium ${isOfficeArranged ? 'cursor-not-allowed text-slate-400' : 'text-slate-700'}`}><input type="checkbox" className={checkboxClass} checked={form.selfVehicle} disabled={isOfficeArranged || form.roadVehicleType === 'CAR'} onChange={(e) => setForm({ ...form, selfVehicle: e.target.checked })} />Self vehicle <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Mileage claim</span>{isOfficeArranged && <span className="text-xs font-normal">Not available for office-arranged transport</span>}</label>}
               </>
             )}
             {(isRoad && (isSelfRoad || !isOfficeArranged)) && <label className="text-sm font-medium text-slate-700">Distance (km)
@@ -664,7 +706,7 @@ function JourneyLegsPanel({ employeeCode, claimId, tourStartDate, editable, onCh
             {!isRoad && <label className="text-sm font-medium text-slate-700">Ticket / PNR No. {ticketRequired ? '*' : ''}
               <input className={inputClass} value={form.ticketOrReceiptNumber} onChange={(e) => setForm({ ...form, ticketOrReceiptNumber: e.target.value })} />
             </label>}
-            {!isOfficeArranged && <label className="text-sm font-medium text-slate-700">Fare Amount {fareRequired ? '*' : ''}
+            {!isOfficeArranged && !isSelfRoad && <label className="text-sm font-medium text-slate-700">Fare Amount {fareRequired ? '*' : ''}
               <input type="number" min={0} step={0.01} className={inputClass} value={form.fareAmount} onChange={(e) => setForm({ ...form, fareAmount: e.target.value })} />
             </label>}
             <label className="text-sm font-medium text-slate-700">Tour Location
@@ -717,6 +759,7 @@ function OvernightStaysPanel({ employeeCode, claimId, editable }: {
   employeeCode: string
   claimId: number
   editable: boolean
+  nativeTour?: boolean
 }) {
   const { show } = useToast()
   const queryClient = useQueryClient()
@@ -766,7 +809,11 @@ function OvernightStaysPanel({ employeeCode, claimId, editable }: {
     setForm(emptyStayForm())
   }
 
-  const requiredFilled = Boolean(
+  const officeProvided = form.officeArranged || form.accommodationType === 'OFFICIAL_ACCOMMODATION'
+  const calculatedNights = form.checkInDateTime && form.checkOutDateTime
+    ? Math.round((Date.parse(form.checkOutDateTime.slice(0, 10)) - Date.parse(form.checkInDateTime.slice(0, 10))) / 86400000) : 0
+  const datesConsistent = calculatedNights >= 1 && Number(form.numberOfNights) === calculatedNights && form.stayDate === form.checkInDateTime.slice(0, 10)
+  const requiredFilled = Boolean(datesConsistent &&
     form.stayDate && form.cityOrLocation.trim() && form.checkInDateTime && form.checkOutDateTime
     && form.numberOfNights.trim() && Number(form.numberOfNights) >= 1 && form.accommodationType && form.tourLocationId,
   )
@@ -801,6 +848,7 @@ function OvernightStaysPanel({ employeeCode, claimId, editable }: {
                 const location = locations.find((l) => l.id === stay.tourLocationId)
                 return location ? describeLocation(location) : 'Not linked'
               })()}</dd></div>
+              <div><dt className="text-xs text-slate-500">Paid by office</dt><dd>{stay.officeArranged || stay.accommodationType === 'OFFICIAL_ACCOMMODATION' ? 'Yes - no employee reimbursement' : 'No'}</dd></div>
               <div><dt className="text-xs text-slate-500">Bill Amount</dt><dd>{stay.claimedAmount != null ? stay.claimedAmount : 'Not entered'}</dd></div>
             </dl>
           </article>
@@ -827,7 +875,9 @@ function OvernightStaysPanel({ employeeCode, claimId, editable }: {
               <input type="datetime-local" className={inputClass} value={form.checkOutDateTime} onChange={(e) => setForm({ ...form, checkOutDateTime: e.target.value })} />
             </label>
             <label className="text-sm font-medium text-slate-700">Number of Nights
-              <input type="number" min={1} step={1} className={inputClass} value={form.numberOfNights} onChange={(e) => setForm({ ...form, numberOfNights: e.target.value })} />
+              <input aria-label="Number of Nights" type="number" min={1} step={1} className={inputClass} value={form.numberOfNights} onChange={(e) => setForm({ ...form, numberOfNights: e.target.value })} />
+              {form.checkInDateTime && form.checkOutDateTime && <span className="mt-1 block text-xs font-normal text-slate-500">Recorded dates cover {calculatedNights} night(s). Checkout day does not add a night.</span>}
+              {!datesConsistent && form.checkInDateTime && form.checkOutDateTime && <span className="text-xs text-red-600">Match the stay date to check-in and enter the exact number of nights.</span>}
             </label>
             <label className="text-sm font-medium text-slate-700">Accommodation Type
               <select className={inputClass} value={form.accommodationType} onChange={(e) => setForm({ ...form, accommodationType: e.target.value as '' | TravelClaimAccommodationType })}>
@@ -838,9 +888,14 @@ function OvernightStaysPanel({ employeeCode, claimId, editable }: {
             <label className="text-sm font-medium text-slate-700">Intimation Reference
               <input className={inputClass} value={form.intimationReference} onChange={(e) => setForm({ ...form, intimationReference: e.target.value })} />
             </label>
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+              <input type="checkbox" className={checkboxClass} checked={officeProvided} disabled={form.accommodationType === 'OFFICIAL_ACCOMMODATION'}
+                onChange={(e) => setForm({ ...form, officeArranged: e.target.checked, claimedAmount: e.target.checked ? '' : form.claimedAmount })} />
+              Accommodation arranged / paid by office
+            </label>
             <label className="text-sm font-medium text-slate-700">Accommodation Bill Amount
-              <input type="number" min={0} step={0.01} className={inputClass} value={form.claimedAmount} onChange={(e) => setForm({ ...form, claimedAmount: e.target.value })} />
-              <span className="mt-1 block text-xs font-normal text-slate-500">Actual hotel/guest-house bill amount, once received - upload the bill under Documents &amp; Declarations below.</span>
+              <input type="number" min={0} step={0.01} className={inputClass} disabled={officeProvided} value={officeProvided ? '' : form.claimedAmount} onChange={(e) => setForm({ ...form, claimedAmount: e.target.value })} />
+              <span className="mt-1 block text-xs font-normal text-slate-500">Employee-paid amount only. Upload the bill against this stay under Documents &amp; Declarations; no reimbursement is calculated without it.</span>
             </label>
             <label className="text-sm font-medium text-slate-700">Tour Location *
               <select className={inputClass} value={form.tourLocationId} onChange={(e) => setForm({ ...form, tourLocationId: e.target.value })}>
@@ -946,10 +1001,11 @@ function DocumentUploadRow({
   )
 }
 
-function DocumentsPanel({ employeeCode, claimId, editable }: {
+function DocumentsPanel({ employeeCode, claimId, editable, nativeTour = false }: {
   employeeCode: string
   claimId: number
   editable: boolean
+  nativeTour?: boolean
 }) {
   const { show } = useToast()
   const queryClient = useQueryClient()
@@ -1059,27 +1115,27 @@ function DocumentsPanel({ employeeCode, claimId, editable }: {
   })
 
   const checklist: ChecklistItem[] = []
-  checklist.push({ key: 'prior-approval', label: DOCUMENT_CATEGORY_LABEL.TOUR_PRIOR_APPROVAL, category: 'TOUR_PRIOR_APPROVAL', legId: null, stayId: null, required: true })
+  checklist.push({ key: 'prior-approval', label: DOCUMENT_CATEGORY_LABEL.TOUR_PRIOR_APPROVAL, category: 'TOUR_PRIOR_APPROVAL', legId: null, stayId: null, required: !nativeTour, conditionalNote: nativeTour ? 'Approved in HRMS — the linked tour sanction provides approval evidence. No duplicate upload is required.' : undefined })
   for (const leg of legs) {
     if (leg.journeyMode === 'AIR') {
       checklist.push({ key: `leg-${leg.id}-air`, label: `Air ticket - Leg ${leg.sequenceNo} (${leg.departureStation} → ${leg.arrivalStation})`, category: 'AIR_TICKET', legId: leg.id, stayId: null, required: true })
     } else if (leg.journeyMode === 'RAIL') {
       checklist.push({ key: `leg-${leg.id}-rail`, label: `Rail ticket - Leg ${leg.sequenceNo} (${leg.departureStation} → ${leg.arrivalStation})`, category: 'RAIL_TICKET', legId: leg.id, stayId: null, required: true })
     } else if (leg.journeyMode === 'ROAD') {
-      const exempt = leg.officeArranged || Boolean(leg.selfVehicleMileageClaim)
+      const exempt = leg.officeArranged || Boolean(leg.selfVehicleMileageClaim) || (['CAR', 'TAXI', 'AUTO'].includes(leg.roadVehicleType ?? '') && !leg.actualFareClaim)
       checklist.push({
         key: `leg-${leg.id}-road`, label: `Road ticket/receipt - Leg ${leg.sequenceNo} (${leg.departureStation} → ${leg.arrivalStation})`,
         category: 'ROAD_TICKET', legId: leg.id, stayId: null, required: !exempt,
-        conditionalNote: exempt ? (leg.officeArranged ? 'Not required - office-arranged transport.' : 'Not required - self-vehicle mileage claim.') : undefined,
+        conditionalNote: exempt ? (leg.officeArranged ? 'Not required - office-arranged transport.' : leg.selfVehicleMileageClaim ? 'Not required - self-vehicle mileage claim.' : 'Not required - ceiling settlement. Actual Taxi/Auto fare requests require a bill.') : undefined,
       })
     }
   }
   for (const stay of stays) {
-    const exempt = stay.accommodationType === 'OFFICIAL_ACCOMMODATION'
+    const exempt = Boolean(stay.officeArranged) || stay.accommodationType === 'OFFICIAL_ACCOMMODATION'
     checklist.push({
       key: `stay-${stay.id}`, label: `Accommodation bill - Stay ${stay.sequenceNo} (${stay.cityOrLocation}, ${formatDate(stay.stayDate)})`,
       category: 'ACCOMMODATION_BILL', legId: null, stayId: stay.id, required: !exempt,
-      conditionalNote: exempt ? 'Not required - official accommodation.' : undefined,
+      conditionalNote: exempt ? 'Not required - accommodation arranged / paid by office.' : undefined,
     })
   }
   checklist.push({ key: 'local-conveyance', label: DOCUMENT_CATEGORY_LABEL.LOCAL_CONVEYANCE_RECEIPT, category: 'LOCAL_CONVEYANCE_RECEIPT', legId: null, stayId: null, required: false })
@@ -1243,6 +1299,20 @@ export function TravelClaimPortalPage() {
   const [draftForm, setDraftForm] = useState<DraftFormState>(emptyDraftForm())
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null)
   const [historyClaimId, setHistoryClaimId] = useState<number | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  useEffect(() => {
+    const requestedId = Number(searchParams.get('claimId'))
+    if (!Number.isSafeInteger(requestedId) || requestedId <= 0) return
+    const requestedClaim = claimsQuery.data?.find((claim) => claim.id === requestedId)
+    if (!requestedClaim) return
+    setActiveClaimId(requestedClaim.id)
+    setJustCreated(null)
+    setDraftForm(draftFormFrom(requestedClaim))
+    const remainingParams = new URLSearchParams(searchParams)
+    remainingParams.delete('claimId')
+    setSearchParams(remainingParams, { replace: true })
+  }, [claimsQuery.data, searchParams, setSearchParams])
 
   const activeClaim = activeClaimId != null ? (claims.find((c) => c.id === activeClaimId) ?? justCreated) : null
   const isEditingExisting = activeClaimId != null
@@ -1324,6 +1394,11 @@ export function TravelClaimPortalPage() {
     enabled: allowed && historyClaimId != null,
   })
 
+  const orderedHistory = [...(historyQuery.data ?? [])].sort((a, b) =>
+    new Date(a.actedAt).getTime() - new Date(b.actedAt).getTime() || a.id - b.id)
+  const submissionIndex = orderedHistory.findIndex((entry) => entry.actionType === 'SUBMIT')
+  const submittedHistory = submissionIndex < 0 ? [] : orderedHistory.slice(submissionIndex)
+
   const canSubmit = Boolean(
     activeClaim && EDITABLE_STATUSES.includes(activeClaim.status)
     && activeClaim.priorApprovalReference && activeClaim.priorApprovalDate && activeClaim.purpose
@@ -1354,27 +1429,28 @@ export function TravelClaimPortalPage() {
               {isEditingExisting && <Badge tone={statusTone(activeClaim?.status ?? 'DRAFT')}>{activeClaim?.status.replace(/_/g, ' ')}</Badge>}
             </div>
 
+            {activeClaim?.tourRequestId && <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Linked to approved tour {activeClaim.priorApprovalReference}. Sanction details are preserved; enter actual journeys and expenses below. <Link to="/tours" className="underline">View My Tours</Link></p>}
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-medium text-slate-700">Prior Approval Reference
-                <input className={inputClass} disabled={!editable} value={draftForm.priorApprovalReference} onChange={(e) => setDraftForm({ ...draftForm, priorApprovalReference: e.target.value })} />
+                <input className={inputClass} disabled={!editable || !!activeClaim?.tourRequestId} value={draftForm.priorApprovalReference} onChange={(e) => setDraftForm({ ...draftForm, priorApprovalReference: e.target.value })} />
               </label>
               <label className="text-sm font-medium text-slate-700">Prior Approval Date
-                <DatePicker value={draftForm.priorApprovalDate} onChange={(v) => setDraftForm({ ...draftForm, priorApprovalDate: v })} disabled={!editable} />
+                <DatePicker value={draftForm.priorApprovalDate} onChange={(v) => setDraftForm({ ...draftForm, priorApprovalDate: v })} disabled={!editable || !!activeClaim?.tourRequestId} />
               </label>
               <label className="text-sm font-medium text-slate-700 sm:col-span-2">Purpose of Tour
-                <input className={inputClass} disabled={!editable} value={draftForm.purpose} onChange={(e) => setDraftForm({ ...draftForm, purpose: e.target.value })} />
+                <input className={inputClass} disabled={!editable || !!activeClaim?.tourRequestId} value={draftForm.purpose} onChange={(e) => setDraftForm({ ...draftForm, purpose: e.target.value })} />
               </label>
               <label className="text-sm font-medium text-slate-700 sm:col-span-2">Approval Particulars
-                <textarea className={inputClass} rows={2} disabled={!editable} value={draftForm.approvalParticulars} onChange={(e) => setDraftForm({ ...draftForm, approvalParticulars: e.target.value })} />
+                <textarea className={inputClass} rows={2} disabled={!editable || !!activeClaim?.tourRequestId} value={draftForm.approvalParticulars} onChange={(e) => setDraftForm({ ...draftForm, approvalParticulars: e.target.value })} />
               </label>
               <label className="text-sm font-medium text-slate-700">Tour Start Date
-                <DatePicker value={draftForm.tourStartDate} onChange={(v) => setDraftForm({ ...draftForm, tourStartDate: v })} disabled={!editable} />
+                <DatePicker value={draftForm.tourStartDate} onChange={(v) => setDraftForm({ ...draftForm, tourStartDate: v })} disabled={!editable || !!activeClaim?.tourRequestId} />
               </label>
               <label className="text-sm font-medium text-slate-700">Tour End Date
-                <DatePicker value={draftForm.tourEndDate} onChange={(v) => setDraftForm({ ...draftForm, tourEndDate: v })} disabled={!editable} />
+                <DatePicker value={draftForm.tourEndDate} onChange={(v) => setDraftForm({ ...draftForm, tourEndDate: v })} disabled={!editable || !!activeClaim?.tourRequestId} />
               </label>
               <label className="text-sm font-medium text-slate-700">Tour Nature
-                <select className={inputClass} disabled={!editable} value={draftForm.tourNature} onChange={(e) => setDraftForm({ ...draftForm, tourNature: e.target.value as '' | TravelClaimTourNature })}>
+                <select className={inputClass} disabled={!editable || !!activeClaim?.tourRequestId} value={draftForm.tourNature} onChange={(e) => setDraftForm({ ...draftForm, tourNature: e.target.value as '' | TravelClaimTourNature })}>
                   <option value="">Select tour nature</option>
                   {TOUR_NATURES.map((n) => <option key={n} value={n}>{n.replace(/_/g, ' ')}</option>)}
                 </select>
@@ -1432,7 +1508,7 @@ export function TravelClaimPortalPage() {
               </Link>
               <p className="mt-1 text-xs text-slate-500">{TA2_DISCLAIMER}</p>
             </Card>
-            <Card><DocumentsPanel employeeCode={employeeCode} claimId={activeClaim.id} editable={editable} /></Card>
+            <Card><DocumentsPanel employeeCode={employeeCode} claimId={activeClaim.id} editable={editable} nativeTour={!!activeClaim.tourRequestId} /></Card>
           </>
         ) : (
           <Card>
@@ -1489,27 +1565,30 @@ export function TravelClaimPortalPage() {
             </div>
 
             {historyClaimId != null && (
-              <div className="mt-4 rounded-lg border border-slate-200 p-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-medium text-slate-700">Claimant Action History</h3>
-                  <SecondaryButton onClick={() => setHistoryClaimId(null)}>Close</SecondaryButton>
-                </div>
-                {historyQuery.isLoading && <LoadingState label="Loading history…" />}
+              <Modal title="Claimant Action History" onClose={() => setHistoryClaimId(null)} maxWidthClassName="max-w-3xl">
+                {historyQuery.isLoading && <LoadingState label="Loading history." />}
                 {historyQuery.isError && <ErrorState message="Could not load claim history." />}
-                {historyQuery.data && historyQuery.data.length === 0 && <EmptyState message="No actions recorded yet." />}
-                {historyQuery.data && historyQuery.data.length > 0 && (
-                  <ul className="mt-3 space-y-2 text-sm text-slate-600">
-                    {historyQuery.data.map((entry) => (
-                      <li key={entry.id} className="border-t border-slate-100 pt-2 first:border-t-0 first:pt-0">
-                        <span className="font-medium">{entry.actionType.replace(/_/g, ' ')}</span>
-                        {entry.fromStatus && entry.toStatus && <span> · {entry.fromStatus} → {entry.toStatus}</span>}
-                        {' · '}{formatDate(entry.actedAt)}
-                        {entry.actionReason && <div className="text-xs text-slate-400">{entry.actionReason}</div>}
+                {historyQuery.data && submittedHistory.length === 0 && <EmptyState message="No submission recorded yet. History starts when the bill is submitted." />}
+                {submittedHistory.length > 0 && (
+                  <ol className="space-y-4 text-sm text-slate-600">
+                    {submittedHistory.map((entry) => (
+                      <li key={entry.id} className="border-b border-slate-100 pb-3 last:border-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold">{entry.actionType === 'SUBMIT' ? 'Submission' : entry.actionType.replace(/_/g, ' ')}</span>
+                          <time dateTime={entry.actedAt}>{formatInstantIST(entry.actedAt)} IST</time>
+                        </div>
+                        <div className="mt-1 font-medium text-slate-800">{entry.actorFullName || entry.actorEmployeeCode || 'Name unavailable'}</div>
+                        <div>{entry.actorDesignation || 'Designation unavailable'}</div>
+                        {entry.fromStatus && entry.toStatus && <div className="mt-1 text-xs">{entry.fromStatus} → {entry.toStatus}</div>}
+                        {entry.actionReason && <div className="mt-1 text-sm">{entry.actionReason}</div>}
                       </li>
                     ))}
-                  </ul>
+                  </ol>
                 )}
-              </div>
+                <div className="mt-4 flex justify-end">
+                  <SecondaryButton onClick={() => setHistoryClaimId(null)}>Close</SecondaryButton>
+                </div>
+              </Modal>
             )}
           </section>
         </Card>

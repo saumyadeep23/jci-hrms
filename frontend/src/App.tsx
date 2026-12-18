@@ -29,6 +29,10 @@ const QualificationChangeRequestAdminPage = lazy(() => import('./pages/admin/Per
 const ServiceBookPage = lazy(() => import('./pages/ess/ServiceBookPage').then(m => ({ default: m.ServiceBookPage })))
 const EsbHrWorkspacePage = lazy(() => import('./pages/pims/EsbHrWorkspacePage').then(m => ({ default: m.EsbHrWorkspacePage })))
 const MyTransfersPage = lazy(() => import('./pages/ess/MyTransfersPage').then(m => ({ default: m.MyTransfersPage })))
+const TourRequestsPage = lazy(() => import('./pages/ess/TourRequestsPage').then(m => ({ default: m.TourRequestsPage })))
+const IprEmployeePage = lazy(() => import('./pages/ipr/IprEmployeePage').then(m => ({ default: m.IprEmployeePage })))
+const IprCollectionPage = lazy(() => import('./pages/ipr/IprCollectionPage').then(m => ({ default: m.IprCollectionPage })))
+const IprAnalyticsPage = lazy(() => import('./pages/ipr/IprAnalyticsPage').then(m => ({ default: m.IprAnalyticsPage })))
 const LeavePage = lazy(() => import('./pages/ess/LeavePage').then(m => ({ default: m.LeavePage })))
 const LoansPage = lazy(() => import('./pages/ess/LoansPage').then(m => ({ default: m.LoansPage })))
 const AparSelfAppraisalPage = lazy(() => import('./pages/ess/AparSelfAppraisalPage').then(m => ({ default: m.AparSelfAppraisalPage })))
@@ -63,6 +67,7 @@ const OnboardingWizardPage = lazy(() => import('./pages/hr/onboarding/Onboarding
 const PimsCommandCentrePage = lazy(() => import('./pages/pims/PimsCommandCentrePage').then(m => ({ default: m.PimsCommandCentrePage })))
 const PimsReportsHubPage = lazy(() => import('./pages/reports/PimsReportsHubPage').then(m => ({ default: m.PimsReportsHubPage })))
 const AlmsReportsCenterPage = lazy(() => import('./pages/admin/reports/AlmsReportsCenterPage').then(m => ({ default: m.AlmsReportsCenterPage })))
+const LeaveApplicationLogPage = lazy(() => import('./pages/admin/reports/LeaveApplicationLogPage').then(m => ({ default: m.LeaveApplicationLogPage })))
 const LeaveTypeMasterPage = lazy(() => import('./pages/admin/master/LeaveTypeMasterPage').then(m => ({ default: m.LeaveTypeMasterPage })))
 const DeviceMasterPage = lazy(() => import('./pages/admin/attendance/DeviceMasterPage').then(m => ({ default: m.DeviceMasterPage })))
 const DutyRosterPage = lazy(() => import('./pages/admin/attendance/DutyRosterPage').then(m => ({ default: m.DutyRosterPage })))
@@ -175,7 +180,7 @@ const PAYROLL_BATCH_ROLES: Role[] = ['FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'HR_ADMI
 const SUPER_ADMIN_ROLES: Role[] = ['SUPER_ADMIN']
 const ALMS_REPORT_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_ADMIN_EST', 'FINANCE_ADMIN', 'SUPER_ADMIN']
 /** Matches CpfTrustController/CpfLoanController's own @PreAuthorize exactly. */
-const CPF_TRUST_ROLES: Role[] = ['FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN', 'FIN_ADMIN_CPF', 'FIN_MAKER_CPF']
+const CPF_TRUST_ROLES: Role[] = ['FIN_ADMIN_CPF', 'FIN_MAKER_CPF', 'FIN_ADMIN']
 /** Matches PayrollMasterController's own @PreAuthorize (HR_ADMIN_BILL added via its PAYROLL_MASTER_APPROVE permission grant - see V97/V203). */
 const PAYROLL_MASTER_ROLES: Role[] = ['HR_ADMIN', 'HR_ADMIN_BILL', 'BILL_SUPERVISOR', 'FINANCE_ADMIN']
 /** Employee Claims & Bill Workspace - matches the CLAIMS_BILL_VIEW/PREPARE/REVIEW/FINALIZE permissions granted to HR_ADMIN and HR_ADMIN_BILL only (V203). Deliberately excludes FINANCE_ADMIN - financial approval/disbursement stays on Finance's own screens. */
@@ -236,6 +241,11 @@ function App() {
       <Route path="/service-book" element={<Protected><ServiceBookPage /></Protected>} />
       <Route path="/pims/esb-workspace" element={<Protected roles={HR_ROLES}><EsbHrWorkspacePage /></Protected>} />
       <Route path="/my-transfers" element={<Protected><MyTransfersPage /></Protected>} />
+      <Route path="/tours" element={<Protected><TourRequestsPage key="my-tours" /></Protected>} />
+      <Route path="/self-service/ipr" element={<Protected><IprEmployeePage /></Protected>} />
+      <Route path="/hr/ipr" element={<Protected permissions={['IPR_COLLECTION_MANAGE']}><IprCollectionPage /></Protected>} />
+      <Route path="/vigilance/ipr" element={<Protected permissions={['IPR_ANALYTICS_VIEW']}><IprAnalyticsPage /></Protected>} />
+      <Route path="/tour-approvals" element={<Protected><TourRequestsPage key="tour-approvals" approval /></Protected>} />
       <Route path="/leaves" element={<Protected><LeavePage /></Protected>} />
       <Route path="/self-service/leave/encashment" element={<Protected><LeaveEncashmentPage /></Protected>} />
       <Route path="/self-service/cea-claims" element={<Protected><CeaWorkspacePage /></Protected>} />
@@ -264,6 +274,7 @@ function App() {
       <Route path="/admin/personal-file/configuration" element={<Protected permissions={['PERSONAL_FILE_CONFIG_VIEW']}><PersonalFileConfigurationPage /></Protected>} />
       <Route path="/admin/leave/sanction-authority" element={<Protected permissions={['LEAVE_AUTHORITY_RULE_VIEW']}><LeaveSanctionAuthorityPage /></Protected>} />
       <Route path="/admin/reports/alms" element={<Protected roles={ALMS_REPORT_ROLES}><AlmsReportsCenterPage /></Protected>} />
+      <Route path="/leave/application-log" element={<Protected><LeaveApplicationLogPage /></Protected>} />
       <Route path="/admin/master/leave-types" element={<Protected roles={HR_ROLES}><LeaveTypeMasterPage /></Protected>} />
       <Route path="/admin/attendance/devices" element={<Protected permissions={['DEVICE_REVIEW_VIEW']}><DeviceMasterPage /></Protected>} />
       <Route path="/admin/attendance/rosters" element={<Protected roles={HR_ROLES}><DutyRosterPage /></Protected>} />
@@ -319,7 +330,7 @@ function App() {
       <Route path="/self-service/nps-declaration" element={<Protected><NpsDeclarationPage /></Protected>} />
       <Route path="/self-service/tax-regime-declaration" element={<Protected><TaxRegimeDeclarationPage /></Protected>} />
       <Route path="/tds-workspace" element={<Protected><TdsWorkspacePage /></Protected>} />
-      <Route path="/remittance-workspace" element={<Protected permissions={['REMITTANCE_VIEW']}><RemittanceWorkspacePage /></Protected>} />
+      <Route path="/remittance-workspace" element={<Protected permissions={['REMITTANCE_VIEW', 'REMITTANCE_PAYEE_ENTITLEMENT_VERIFY']}><RemittanceWorkspacePage /></Protected>} />
       <Route path="/self-service/tada-entitlement" element={<Protected><TadaEntitlementPage /></Protected>} />
       <Route path="/self-service/travel-claims" element={<Protected><TravelClaimPortalPage /></Protected>} />
       <Route path="/self-service/travel-claims/:claimId/calculation" element={<Protected><TravelClaimCalculationPage /></Protected>} />

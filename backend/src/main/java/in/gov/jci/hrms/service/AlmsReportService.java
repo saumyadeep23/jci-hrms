@@ -366,7 +366,6 @@ public class AlmsReportService {
                 "SELECT e.employee_code, e.first_name, e.last_name, d.title AS designation FROM employees e "
                         + "JOIN designations d ON d.id = e.designation_id WHERE e.id = ? AND e.deleted_at IS NULL", employeeId);
         Long elTypeId = jdbcTemplate.queryForObject("SELECT id FROM leave_types WHERE code = 'EL'", Long.class);
-        Integer elCapDays = jdbcTemplate.queryForObject("SELECT max_accumulation_days FROM leave_types WHERE code = 'EL'", Integer.class);
 
         Map<String, Object> entitlement = jdbcTemplate.queryForList(
                 "SELECT opening_balance, current_balance, credited_days, encashable_credited, separate_account_opening, separate_account_current FROM leave_entitlement_balance "
@@ -375,8 +374,13 @@ public class AlmsReportService {
 
         BigDecimal openingElCredit = asDecimal(entitlement.get("opening_balance"));
         BigDecimal advanceElCredit = asDecimal(entitlement.get("credited_days"));
-        BigDecimal closingElCredit = asDecimal(entitlement.get("current_balance"));
-        BigDecimal separateAccountCurrent = asDecimal(entitlement.get("separate_account_current"));
+        // Unified EL postings update the permanent balance and buffer in leave_balances.
+        Map<String, Object> unifiedBalance = jdbcTemplate.queryForList(
+                "SELECT credited_days - used_days AS permanent_balance, buffer_days FROM leave_balances "
+                        + "WHERE employee_id = ? AND leave_type_id = ? AND year = ? AND authority_state = 'UNIFIED_ACTIVE'",
+                employeeId, elTypeId, year).stream().findFirst().orElse(Map.of());
+        BigDecimal closingElCredit = asDecimal(unifiedBalance.getOrDefault("permanent_balance", entitlement.get("current_balance")));
+        BigDecimal separateAccountCurrent = asDecimal(unifiedBalance.getOrDefault("buffer_days", entitlement.get("separate_account_current")));
 
         BigDecimal eolDeduction = jdbcTemplate.queryForList(
                         "SELECT SUM(ABS(delta_days)) AS s FROM leave_ledger_entries "

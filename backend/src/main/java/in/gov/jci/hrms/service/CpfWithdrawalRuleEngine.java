@@ -151,7 +151,13 @@ public class CpfWithdrawalRuleEngine {
      * wording); concurrency counts any not-yet-terminal (APPLIED/SANCTIONED/DISBURSED) application.
      */
     public FrequencyResult evaluateFrequency(CpfWithdrawalRuleDetail detail, String employeeCode, java.util.UUID purposeId, LocalDate asOf) {
-        long activeCount = applicationRepository.findByEmployeeCodeAndPurpose_IdAndStatusIn(employeeCode, purposeId, ACTIVE_STATUSES).size();
+        return evaluateFrequency(detail, employeeCode, purposeId, asOf, null);
+    }
+
+    public FrequencyResult evaluateFrequency(CpfWithdrawalRuleDetail detail, String employeeCode, java.util.UUID purposeId,
+                                             LocalDate asOf, java.util.UUID excludedApplicationId) {
+        long activeCount = applicationRepository.findByEmployeeCodeAndPurpose_IdAndStatusIn(employeeCode, purposeId, ACTIVE_STATUSES).stream()
+                .filter(application -> excludedApplicationId == null || !excludedApplicationId.equals(application.getId())).count();
         if (activeCount >= detail.getMaxActiveConcurrency()) {
             return new FrequencyResult(false, "Maximum concurrent applications (" + detail.getMaxActiveConcurrency()
                     + ") already reached for this purpose - " + activeCount + " active.", activeCount);

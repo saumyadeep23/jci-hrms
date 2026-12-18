@@ -51,13 +51,15 @@ public class TravelClaimPhysicalBillReceiptService {
     private final TravelClaimCalculationSnapshotRepository snapshotRepository;
     private final EmployeeRepository employeeRepository;
     private final ObjectMapper objectMapper;
+    private final TravelClaimHrAssessmentService hrAssessments;
 
     public TravelClaimPhysicalBillReceiptService(
             TravelClaimRepository claimRepository,
             TravelClaimActionRepository actionRepository,
             TravelClaimCalculationSnapshotRepository snapshotRepository,
             EmployeeRepository employeeRepository,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, TravelClaimHrAssessmentService hrAssessments) {
+        this.hrAssessments = hrAssessments;
         this.claimRepository = claimRepository;
         this.actionRepository = actionRepository;
         this.snapshotRepository = snapshotRepository;
@@ -194,6 +196,7 @@ public class TravelClaimPhysicalBillReceiptService {
             throw new BusinessRuleViolationException(
                     "Claim " + claimId + " cannot be forwarded to Finance - the physical-document check has not been confirmed complete");
         }
+        hrAssessments.requireCurrent(claim);
         Employee actor = requireEmployee(actorEmployeeId);
         TravelClaimStatus prev = claim.getStatus();
 
@@ -286,7 +289,8 @@ public class TravelClaimPhysicalBillReceiptService {
                 claim.getStatus().name(), claim.getPhysicalBillStatus().name(),
                 latestGrandTotal(claim.getId()),
                 claim.getCreatedAt(), claim.getSubmittedAt(), claim.getPhysicalBillStatusAt(),
-                claim.getPhysicalBillCheckCompletedAt());
+                claim.getPhysicalBillCheckCompletedAt(),
+                claim.getFinanceBillStatus() == null ? null : claim.getFinanceBillStatus().name(), claim.getFinanceReturnReason());
     }
 
     private TravelClaimPhysicalBillReceiptResponse toReceiptResponse(TravelClaim claim) {

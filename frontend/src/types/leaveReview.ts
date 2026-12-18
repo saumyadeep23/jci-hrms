@@ -1,0 +1,4 @@
+export interface ReviewHoliday { date: string; name: string; kind: 'GAZETTED' | 'WEEKLY_OFF' }
+export interface ReviewTeamDay { date: string; scheduled: number; approved: number; pending: number; requested: number; availableAfterApproval: number; availableIfAllPendingApproved: number; thresholdExceeded: boolean }
+export interface ReviewBalance { leaveType: string; year: number; authorityState: string; accrued: number | null; availed: number | null; held: number | null; available: number | null; appliedNow: number; heldForThisApplication: number | null; remainingPostApproval: number | null; explanation: string }
+export interface LeaveReviewContext { asOf: string; team: { scope: string; members: number; threshold: number; days: ReviewTeamDay[]; explanation: string }; holidays: { prefix: ReviewHoliday[]; suffix: ReviewHoliday[]; prefixTruncated: boolean; suffixTruncated: boolean; explanation: string }; balances: ReviewBalance[]; accountingMode: string }

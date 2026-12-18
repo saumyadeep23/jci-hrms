@@ -56,6 +56,11 @@ public class TourRequestService {
         return tourRequestRepository.findAll(pageable).map(TourRequestResponse::from);
     }
 
+    public Page<TourRequestResponse> listMine(Pageable pageable, Long actor) {
+        if(actor == null) throw new org.springframework.security.access.AccessDeniedException("Employee account required");
+        return tourRequestRepository.findByEmployeeId(actor,pageable).map(TourRequestResponse::from);
+    }
+
     private TourRequest findOrThrow(Long id) {
         return tourRequestRepository.findById(id)
                 .orElseThrow(() -> new MasterDataNotFoundException(ENTITY_NAME, id));

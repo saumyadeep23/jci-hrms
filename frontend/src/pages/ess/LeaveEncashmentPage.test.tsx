@@ -27,6 +27,36 @@ const input = () => screen.getByLabelText(/EL Days to Encash/i) as HTMLInputElem
 
 beforeEach(() => vi.clearAllMocks())
 
+describe('Encashment claim visibility and sanction memos', () => {
+  it.each([
+    ['PENDING', 'PENDING', null, false],
+    ['APPROVED', 'PENDING', null, false],
+    ['REJECTED', 'PENDING', null, false],
+    ['APPROVED', 'REJECTED', null, false],
+    ['APPROVED', 'APPROVED', null, true],
+    ['APPROVED', 'APPROVED', '2026-11-05T10:00:00Z', false],
+  ])('gates the memo for HR=%s Finance=%s withdrawn=%s', async (hrApprovalStatus, financeApprovalStatus, withdrawnAt, canDownload) => {
+    mockApi({
+      'GET /leave-balances/mine': [pool()],
+      'GET /v1/leave-entitlement-balance/mine': [legacy],
+      'GET /v1/self-service/leave/encashment/mine': [{
+        id: 99, employeeId: 1, elDaysClaimed: 15, encashmentType: 'IN_SERVICE_EL',
+        hrApprovalStatus, financeApprovalStatus, withdrawnAt, grossAmount: 1000,
+        currentBasicPay: 500, daRateApplied: 50, applicationDate: '2026-11-05',
+        createdAt: '2026-11-05', arrearAmount: 0, arrearSettled: false, payrollEligible: false,
+      }],
+    })
+    renderWithProviders(<LeaveEncashmentPage />)
+    if (withdrawnAt) {
+      expect(await screen.findByText('No encashment claims yet.')).toBeInTheDocument()
+      expect(screen.queryByText(/#99 ·/)).not.toBeInTheDocument()
+    } else {
+      expect(await screen.findByText(/#99 ·/)).toBeInTheDocument()
+    }
+    expect(screen.queryByRole('button', { name: 'Print / Download Sanction Memo' }) !== null).toBe(canDownload)
+  })
+})
+
 describe('In-service EL encashment (unified pool, 15 days per request)', () => {
   it('draws on the single statutory EL pool, not the legacy encashable balance', async () => {
     routes(pool({ unifiedAvailableDays: 20 }))

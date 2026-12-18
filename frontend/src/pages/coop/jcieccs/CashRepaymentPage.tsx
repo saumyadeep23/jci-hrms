@@ -19,8 +19,6 @@ export function CashRepaymentPage() {
   const [loanId, setLoanId] = useState('')
   const [mode, setMode] = useState<'PARTIAL' | 'FULL'>('PARTIAL')
   const [installments, setInstallments] = useState('1')
-  const [principalAmount, setPrincipalAmount] = useState('0')
-  const [interestAmount, setInterestAmount] = useState('0')
   const [repaymentDate, setRepaymentDate] = useState(today())
   const [referenceId, setReferenceId] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())

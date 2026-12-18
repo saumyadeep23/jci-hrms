@@ -7,6 +7,7 @@ import in.gov.jci.hrms.dto.LeaveApplicationResponse;
 import in.gov.jci.hrms.dto.LeaveRoutingActionResponse;
 import in.gov.jci.hrms.dto.LeaveSanctionHistoryResponse;
 import in.gov.jci.hrms.entity.Employee;
+import in.gov.jci.hrms.entity.CombinedLeaveGroup;
 import in.gov.jci.hrms.entity.LeaveActionType;
 import in.gov.jci.hrms.entity.LeaveApplication;
 import in.gov.jci.hrms.entity.LeaveApplicationAction;
@@ -63,7 +64,6 @@ public class LeaveApplicationService {
     private static final String COMMUTED_LEAVE_CODE = "COMMUTED";
     private static final String HPL_LEAVE_CODE = "HPL";
     private static final String RESTRICTED_HOLIDAY_CODE = "RH";
-    private static final BigDecimal COMMUTED_LEAVE_HPL_MULTIPLIER = BigDecimal.valueOf(2);
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     private final LeaveApplicationRepository leaveApplicationRepository;
@@ -80,6 +80,10 @@ public class LeaveApplicationService {
     private LeaveSanctionAuthorityResolver sanctionAuthorityResolver;
     private EmployeeDocumentRepository employeeDocumentRepository;
     private CommutedLeaveLifecycleService commutedLeaveLifecycleService;
+    private LeaveForwardingNotificationService forwardingNotifications;
+
+    @Autowired
+    void setForwardingNotifications(LeaveForwardingNotificationService value) { forwardingNotifications = value; }
 
     public LeaveApplicationService(LeaveApplicationRepository leaveApplicationRepository,
                                     LeaveTypeRepository leaveTypeRepository,
@@ -192,6 +196,7 @@ public class LeaveApplicationService {
     public LeaveApplicationResponse update(Long id, LeaveApplicationRequest request) {
         LeaveApplication application = findForUpdateOrThrow(id);
         requireStatus(application, LeaveApplicationStatus.DRAFT);
+        if (CombinedLeaveGroup.managed(application)) throw new BusinessRuleViolationException("Withdraw and recreate the complete combined request instead of editing one segment");
 
         LeaveType leaveType = resolveLeaveType(request.leaveTypeId());
         rejectRhOutsideDedicatedFlow(leaveType);
@@ -249,6 +254,7 @@ public class LeaveApplicationService {
      */
     @Transactional(readOnly = true)
     public LeavePolicyService.Outcome validateConversionTarget(LeaveApplication original, LeaveType target, java.util.Map<String, Object> details) {
+        if(CombinedLeaveGroup.managed(original))throw new BusinessRuleViolationException("A segment of a combined CL+RH request cannot be converted independently");
         if (List.of("RH", "LWP", COMMUTED_LEAVE_CODE).contains(target.getCode())) {
             throw new BusinessRuleViolationException("CONVERSION_TARGET_NOT_SUPPORTED: " + target.getCode() + " cannot be the target of a conversion (dedicated flow / system generated)");
         }
@@ -365,7 +371,7 @@ public class LeaveApplicationService {
     }
 
     private static boolean isBalanceBearing(LeaveApplication application) {
-        return application.getAccountingMode() == null || "BALANCE".equals(application.getAccountingMode());
+        return LeaveDebitCalculation.balanceBearing(application);
     }
 
     /** Balance-bearing categories whose entitlement the policy defines (contractual / outsourced / casual leave, medical leave): the balance row is provisioned from the rule. */
@@ -415,7 +421,13 @@ public class LeaveApplicationService {
 
     @Transactional
     public LeaveApplicationResponse submit(Long id) {
-        LeaveApplication application = findForUpdateOrThrow(id);
+        var group = lockLifecycleGroup(id);
+        for (var application : group) submitOne(application);
+        if (group.size()>1 && sanctionAuthorityResolver!=null) sanctionAuthorityResolver.assertCommonRoute(group);
+        return LeaveApplicationResponse.from(group.getFirst());
+    }
+
+    private LeaveApplicationResponse submitOne(LeaveApplication application) {
         requireStatus(application, LeaveApplicationStatus.DRAFT);
         application.setWorkflowStage(LeaveWorkflowStage.PENDING_VERIFICATION);
 
@@ -481,13 +493,15 @@ public class LeaveApplicationService {
 
     @Transactional
     public LeaveApplicationResponse approve(Long id) {
-        return doSanction(findForUpdateOrThrow(id), null, null);
+        return sanction(id, null, null);
     }
 
     /** The multi-tier routing counterpart of approve() - identical balance-debit logic, plus workflow_stage/action-log bookkeeping. Both exist because approve() (no actor/remarks) is still used by the pre-existing single-tier controller/frontend. */
     @Transactional
     public LeaveApplicationResponse sanction(Long id, String remarks, Long actingEmployeeId) {
-        return doSanction(findForUpdateOrThrow(id), remarks, actingEmployeeId);
+        var group=lockLifecycleGroup(id);
+        for (var application:group) doSanction(application, remarks, actingEmployeeId);
+        return LeaveApplicationResponse.from(group.getFirst());
     }
 
     private LeaveApplicationResponse doSanction(LeaveApplication application, String remarks, Long actingEmployeeId) {
@@ -534,7 +548,9 @@ public class LeaveApplicationService {
 
     @Transactional
     public LeaveApplicationResponse reject(Long id) {
-        return doReject(findForUpdateOrThrow(id), null, null);
+        var group=lockLifecycleGroup(id);
+        for (var application:group) doReject(application, null, null);
+        return LeaveApplicationResponse.from(group.getFirst());
     }
 
     /** The multi-tier routing counterpart of reject() - same balance-release logic, plus mandatory remarks and action-log bookkeeping. */
@@ -543,7 +559,9 @@ public class LeaveApplicationService {
         if (remarks == null || remarks.isBlank()) {
             throw new BusinessRuleViolationException("Remarks are mandatory when rejecting a leave application");
         }
-        return doReject(findForUpdateOrThrow(id), remarks, actingEmployeeId);
+        var group=lockLifecycleGroup(id);
+        for (var application:group) doReject(application, remarks, actingEmployeeId);
+        return LeaveApplicationResponse.from(group.getFirst());
     }
 
     private LeaveApplicationResponse doReject(LeaveApplication application, String remarks, Long actingEmployeeId) {
@@ -573,7 +591,14 @@ public class LeaveApplicationService {
      */
     @Transactional
     public LeaveApplicationResponse forward(Long id, Long forwardedToEmployeeId, String remarks, Long actingEmployeeId) {
-        LeaveApplication application = findForUpdateOrThrow(id);
+        var group=lockLifecycleGroup(id);
+        for(var application:group) forwardOne(application,remarks,actingEmployeeId);
+        if (forwardingNotifications != null) {
+            forwardingNotifications.enqueue(group, resolveEmployee(actingEmployeeId), remarks);
+        }
+        return LeaveApplicationResponse.from(group.getFirst());
+    }
+    private LeaveApplicationResponse forwardOne(LeaveApplication application,String remarks,Long actingEmployeeId) {
         requireStatus(application, LeaveApplicationStatus.PENDING_APPROVAL);
 
         requireCurrentAuthority(application, actingEmployeeId);
@@ -581,7 +606,7 @@ public class LeaveApplicationService {
 
         if (sanctionAuthorityResolver == null) throw new BusinessRuleViolationException(
                 "AUTHORITY_CONFIGURATION_MISSING: Competent Authority routing is not configured");
-        Employee forwardedTo = sanctionAuthorityResolver.nextLeaveAssignee(id, actingEmployeeId);
+        Employee forwardedTo = sanctionAuthorityResolver.nextLeaveAssignee(application.getId(), actingEmployeeId);
         Employee actor = resolveEmployee(actingEmployeeId);
         application.setCurrentAssignedTo(forwardedTo);
         application.setWorkflowStage(LeaveWorkflowStage.RECOMMENDED);
@@ -606,7 +631,7 @@ public class LeaveApplicationService {
         LocalDate periodStart = LocalDate.of(year, month != null && month > 0 ? month : 1, 1);
         LocalDate periodEnd = month != null && month > 0 ? periodStart.withDayOfMonth(periodStart.lengthOfMonth()) : LocalDate.of(year, 12, 31);
 
-        return leaveApplicationRepository.findAll().stream()
+        return leaveApplicationRepository.findAll().stream().filter(CombinedLeaveGroup::leader)
                 .filter(a -> a.getStatus() == LeaveApplicationStatus.APPROVED || a.getStatus() == LeaveApplicationStatus.REJECTED)
                 .filter(a -> !a.getUpdatedAt().atZone(IST).toLocalDate().isBefore(periodStart)
                         && !a.getUpdatedAt().atZone(IST).toLocalDate().isAfter(periodEnd))
@@ -635,15 +660,34 @@ public class LeaveApplicationService {
 
     @Transactional
     public LeaveApplicationResponse cancel(Long id) {
-        LeaveApplication application = findForUpdateOrThrow(id);
+        var group=lockLifecycleGroup(id);
+        for(var application:group) cancelOne(application, application.getEmployee(), null);
+        return LeaveApplicationResponse.from(group.getFirst());
+    }
+
+    @Transactional
+    public String withdrawSanction(Long id, Long actorId, String reason) {
+        var group = lockLifecycleGroup(id);
+        Employee actor = employeeRepository.findById(actorId)
+                .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("Employee identity is required"));
+        for (var application : group) {
+            if (application.getStatus() != LeaveApplicationStatus.APPROVED) {
+                throw new BusinessRuleViolationException("Only approved leave sanctions can be withdrawn");
+            }
+            cancelOne(application, actor, reason);
+        }
+        return group.getFirst().getEmployee().getOfficialEmail();
+    }
+
+    private LeaveApplicationResponse cancelOne(LeaveApplication application, Employee actor, String reason) {
         if (application.getStatus() != LeaveApplicationStatus.DRAFT
                 && application.getStatus() != LeaveApplicationStatus.PENDING_APPROVAL
                 && application.getStatus() != LeaveApplicationStatus.APPROVED) {
             throw new BusinessRuleViolationException(
-                    ENTITY_NAME + " " + id + " cannot be cancelled from status " + application.getStatus());
+                    ENTITY_NAME + " " + application.getId() + " cannot be cancelled from status " + application.getStatus());
         }
         if (application.getStatus() == LeaveApplicationStatus.APPROVED
-                && !application.getStartDate().isAfter(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))) {
+                && !CombinedLeaveGroup.start(application).isAfter(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))) {
             throw new BusinessRuleViolationException("Leave can be withdrawn only before its start date");
         }
 
@@ -652,28 +696,29 @@ public class LeaveApplicationService {
             releaseReservation(application);
         } else if (application.getStatus() == LeaveApplicationStatus.APPROVED && !isBalanceBearing(application)) {
             if ("ADVANCE_HPL".equals(application.getAccountingMode()) && advanceLiabilityService != null) advanceLiabilityService.cancel(application);
-            postServiceBookIfRequired(application, true, application.getEmployee().getEmployeeCode(), null);
+            postServiceBookIfRequired(application, true, actor.getEmployeeCode(), reason);
         } else if (application.getStatus() == LeaveApplicationStatus.APPROVED) {
             DebitTarget debitTarget = resolveDebitTarget(application);
             LeaveBalance balance = resolveBalance(application.getEmployee().getId(), debitTarget.leaveType().getId(),
                     application.getStartDate().getYear());
             if (balance.getAuthorityState() == LeaveAuthorityState.UNIFIED_ACTIVE && statutoryLeaveLedgerService != null) {
-                statutoryLeaveLedgerService.reverseSanction(application, debitTarget.leaveType(), application.getEmployee());
+                statutoryLeaveLedgerService.reverseSanction(application, debitTarget.leaveType(), actor);
             } else if (balance.getUsedDays().compareTo(debitTarget.amount()) < 0) {
                 throw new BusinessRuleViolationException("Approved leave reversal would make the used balance negative");
             } else {
                 balance.setUsedDays(balance.getUsedDays().subtract(debitTarget.amount()));
                 revertAdvanceEnjoyment(application, balance);
             }
-            postServiceBookIfRequired(application, true, application.getEmployee().getEmployeeCode(), null);
+            postServiceBookIfRequired(application, true, actor.getEmployeeCode(), reason);
         }
         boolean wasSanctioned = wasApprovedBeforeCancel;
         application.setStatus(LeaveApplicationStatus.CANCELLED);
         application.setWorkflowStage(LeaveWorkflowStage.CANCELLED);
         if (wasSanctioned) publishAttendanceImpact(application, "LEAVE_CANCELLED");
-        if (linkOfficerService != null) linkOfficerService.onLeaveEnded(application, application.getEmployee(), "leave cancelled");
-        logAction(application, application.getEmployee(), LeaveActionType.CANCEL, null,
-                "Cancelled by employee; any held/used balance reversed exactly once");
+        if (linkOfficerService != null) linkOfficerService.onLeaveEnded(application, actor, "leave cancelled");
+        logAction(application, actor, LeaveActionType.CANCEL, null, reason == null
+                ? "Cancelled by employee; any held/used balance reversed exactly once"
+                : "Sanction withdrawn: " + reason);
         if (stationLeaveService != null) {
             stationLeaveService.revokeDeemedPermission(application, "Linked leave application cancelled");
         }
@@ -707,7 +752,7 @@ public class LeaveApplicationService {
             LeaveType hpl = leaveTypeRepository.findByCode(HPL_LEAVE_CODE)
                     .orElseThrow(() -> new BusinessRuleViolationException(
                             HPL_LEAVE_CODE + " leave type is not configured - Commuted Leave cannot be processed"));
-            return new DebitTarget(hpl, application.getTotalDays().multiply(COMMUTED_LEAVE_HPL_MULTIPLIER));
+            return new DebitTarget(hpl, LeaveDebitCalculation.target(application).amount());
         }
         return new DebitTarget(application.getLeaveType(), application.getTotalDays());
     }
@@ -874,6 +919,21 @@ public class LeaveApplicationService {
                 .orElseThrow(() -> new MasterDataNotFoundException(ENTITY_NAME, id));
     }
 
+    /** Every new-group mutation locks all legs in canonical ID order and validates group integrity. */
+    private List<LeaveApplication> lockLifecycleGroup(Long id) {
+        LeaveApplication selected=findOrThrow(id);
+        if(!CombinedLeaveGroup.managed(selected))return List.of(findForUpdateOrThrow(id));
+        var group=leaveApplicationRepository.lockCombinedGroup(selected.getGroupApplicationId());
+        if(group.isEmpty())throw new BusinessRuleViolationException("Combined application is missing");
+        var head=group.getFirst();
+        int expected=((java.util.List<?>)head.getCategoryDetails().get("combinedSegments")).size();
+        if(group.size()!=expected || !CombinedLeaveGroup.leader(head) || group.stream().anyMatch(a->
+                !CombinedLeaveGroup.managed(a) || !a.getEmployee().getId().equals(head.getEmployee().getId())
+                || !CombinedLeaveGroup.leaderId(a).equals(head.getId()) || a.getStatus()!=head.getStatus()
+                || !java.util.Objects.equals(a.getCurrentAssignedTo()==null?null:a.getCurrentAssignedTo().getId(),head.getCurrentAssignedTo()==null?null:head.getCurrentAssignedTo().getId())))
+            throw new BusinessRuleViolationException("Combined application segments are inconsistent; no partial action is permitted");
+        return group;
+    }
     private LeaveApplication findForUpdateOrThrow(Long id) {
         return leaveApplicationRepository.findForUpdate(id)
                 .orElseThrow(() -> new MasterDataNotFoundException(ENTITY_NAME, id));

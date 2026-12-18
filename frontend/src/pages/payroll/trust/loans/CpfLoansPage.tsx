@@ -6,6 +6,7 @@ import { apiClient } from '../../../../api/client'
 import { useAuth } from '../../../../auth/AuthContext'
 import { PageHeader, PrimaryButton, SecondaryButton } from '../../../../components/common/ui'
 import { ApplyCpfLoanModal } from './ApplyCpfLoanModal'
+import { CpfApplicationQueue } from './CpfApplicationQueue'
 import { DisburseModal, RejectLoanModal, SanctionModal, SettleCashModal } from './CpfLoanActionModals'
 import { CpfLoanDetailDrawer } from './CpfLoanDetailDrawer'
 import type { CpfLoanDrawerTab } from './CpfLoanDetailDrawer'
@@ -93,6 +94,7 @@ export function CpfLoansPage() {
 
   function refreshAll() {
     queryClient.invalidateQueries({ queryKey: ['cpf-loan-applications-all'] })
+    queryClient.invalidateQueries({ queryKey: ['cpf-application-queue'] })
   }
 
   function openDrawer(loan: CpfLoanApplicationResponse, tab: CpfLoanDrawerTab = 'overview') {
@@ -131,6 +133,8 @@ export function CpfLoansPage() {
           </>
         }
       />
+
+      <CpfApplicationQueue />
 
       <CpfLoanKpiCards
         loans={loansQuery.data}

@@ -20,13 +20,14 @@ public record IdaProjectionMonthlyBreakupResponse(
         BigDecimal employeeNpsArrear,
         BigDecimal employerNpsArrear,
         BigDecimal netMonthlyArrear,
-        BigDecimal employerCostMonthly
+        BigDecimal employerCostMonthly,
+        BigDecimal transportArrear
 ) {
     public static IdaProjectionMonthlyBreakupResponse from(DaProjectionMonthlyBreakup b) {
         return new IdaProjectionMonthlyBreakupResponse(
                 b.getSalMonth(), b.getSalYear(), b.getMonthLabel(), b.getTotalDays(), b.getPaidDays(), b.getActualBasicPay(),
                 b.getOldDaRate(), b.getNewDaRate(), b.getDeltaDa(), b.getEmployeeCpfArrear(), b.getEmployerJcpfArrear(),
-                b.getEmployeeNpsArrear(), b.getEmployerNpsArrear(), b.getNetMonthlyArrear(), b.getEmployerCostMonthly()
+                b.getEmployeeNpsArrear(), b.getEmployerNpsArrear(), b.getNetMonthlyArrear(), b.getEmployerCostMonthly(), b.getTransportArrear()
         );
     }
 }

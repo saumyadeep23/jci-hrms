@@ -23,7 +23,8 @@ public record TravelClaimOvernightStayResponse(
         String remarks,
         String tourLocationCityCategory,
         BigDecimal claimedAmount,
-        Long tourLocationId
+        Long tourLocationId,
+        boolean officeArranged
 ) {
     public static TravelClaimOvernightStayResponse from(TravelClaimOvernightStay stay) {
         return new TravelClaimOvernightStayResponse(
@@ -33,6 +34,6 @@ public record TravelClaimOvernightStayResponse(
                 stay.getAccommodationType(), stay.getIntimationReference(),
                 stay.isOutOfTourException(), stay.getOutOfTourExceptionReason(), stay.getRemarks(),
                 stay.getTourLocationCityCategory(), stay.getClaimedAmount(),
-                stay.getTourLocation() == null ? null : stay.getTourLocation().getId());
+                stay.getTourLocation() == null ? null : stay.getTourLocation().getId(), stay.isOfficeProvided());
     }
 }

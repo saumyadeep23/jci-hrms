@@ -56,12 +56,12 @@ public class LeaveWorkbenchService {
 
     public List<OutboxItem> outbox(Long employeeId) {
         if (employeeId == null) throw new org.springframework.security.access.AccessDeniedException("No authenticated employee");
-        List<OutboxItem> ordinary = actions.findOutboxByActionByEmployeeId(employeeId).stream()
+        List<OutboxItem> ordinary = actions.findOutboxByActionByEmployeeId(employeeId).stream().filter(a -> CombinedLeaveGroup.leader(a.getApplication()))
                 .filter(a -> a.getActionType() == LeaveActionType.RECOMMEND_FORWARD || a.getActionType() == LeaveActionType.SANCTION || a.getActionType() == LeaveActionType.REJECT)
                 .map(a -> {
             LeaveApplication app = a.getApplication(); Employee applicant = app.getEmployee();
             return new OutboxItem(a.getId(), app.getId(), "LV-" + app.getId(), "LEAVE", applicant.getEmployeeCode(), applicant.getFullName(),
-                    app.getLeaveType().getCode(), app.getStartDate(), app.getEndDate(), app.getTotalDays(), a.getActionType().name(),
+                    CombinedLeaveGroup.code(app), CombinedLeaveGroup.start(app), CombinedLeaveGroup.end(app), CombinedLeaveGroup.days(app), a.getActionType().name(),
                     a.getForwardedTo() == null ? null : a.getForwardedTo().getFullName(), a.getRemarks(), a.getCreatedAt());
         }).toList();
         List<OutboxItem> station = stationLeaves.findByDecidedByEmployeeIdOrderByUpdatedAtDesc(employeeId).stream()
@@ -77,8 +77,9 @@ public class LeaveWorkbenchService {
         if (assigneeEmployeeId == null) throw new org.springframework.security.access.AccessDeniedException("No authenticated employee");
         // The common inbox is intentionally sorted by availing/departure date then creation date.
         var filter = f == null ? new InboxFilter(null, null, null, null, null, null) : f;
-        List<LeaveApplication> ordinary = leaves.findAll(spec(assigneeEmployeeId, filter));
+        List<LeaveApplication> ordinary = groupHeads(leaves.findAll(spec(assigneeEmployeeId, filter)));
         Map<Long, LeaveLinkOfficerAssignment> live = live(ordinary);
+        if(Boolean.TRUE.equals(filter.linkOfficerMissing()))ordinary=ordinary.stream().filter(a->"MISSING".equals(view(a,live.get(a.getId())).state())).toList();
         List<InboxItem> all = new ArrayList<>(ordinary.stream().map(a -> item(a, live.get(a.getId()))).toList());
         stationLeaves.findByCurrentAssignedToIdAndStatusOrderByDepartureAtAscCreatedAtAsc(assigneeEmployeeId, StationLeaveStatus.PENDING_VERIFICATION).stream()
                 .filter(s -> filter.search() == null || filter.search().isBlank() || s.getEmployee().getFullName().toLowerCase().contains(filter.search().toLowerCase()) || s.getEmployee().getEmployeeCode().toLowerCase().contains(filter.search().toLowerCase()))
@@ -91,7 +92,7 @@ public class LeaveWorkbenchService {
 
     public InboxCounts counts(Long assigneeEmployeeId) {
         if (assigneeEmployeeId == null) throw new org.springframework.security.access.AccessDeniedException("No authenticated employee");
-        List<LeaveApplication> all = leaves.findAll(spec(assigneeEmployeeId, new InboxFilter(null, null, null, null, null, null)));
+        List<LeaveApplication> all = groupHeads(leaves.findAll(spec(assigneeEmployeeId, new InboxFilter(null, null, null, null, null, null))));
         Map<Long, LeaveLinkOfficerAssignment> live = live(all);
         Map<String, Long> byStage = all.stream().collect(Collectors.groupingBy(a -> a.getWorkflowStage().name(), TreeMap::new, Collectors.counting()));
         long missing = 0, revalidation = 0;
@@ -116,16 +117,15 @@ public class LeaveWorkbenchService {
                 Join<LeaveApplication, Employee> e = root.join("employee");
                 p.add(cb.or(cb.like(cb.lower(e.get("employeeCode")), like), cb.like(cb.lower(e.get("firstName")), like), cb.like(cb.lower(e.get("lastName")), like)));
             }
-            if (Boolean.TRUE.equals(f.linkOfficerMissing())) {
-                Subquery<Long> sq = q.subquery(Long.class);
-                Root<LeaveLinkOfficerAssignment> lo = sq.from(LeaveLinkOfficerAssignment.class);
-                sq.select(lo.get("id")).where(cb.equal(lo.get("leaveApplication"), root), cb.equal(lo.get("status"), LeaveLinkOfficerAssignment.Status.ACTIVE));
-                p.add(cb.and(cb.greaterThan(root.<BigDecimal>get("totalDays"), LeaveLinkOfficerService.THRESHOLD_DAYS), cb.not(cb.exists(sq))));
-            }
             return cb.and(p.toArray(new Predicate[0]));
         };
     }
 
+    private List<LeaveApplication> groupHeads(List<LeaveApplication> applications) {
+        Map<Long,LeaveApplication> heads=new LinkedHashMap<>();
+        for(var app:applications){Long key=CombinedLeaveGroup.leaderId(app);heads.computeIfAbsent(key,k->CombinedLeaveGroup.leader(app)?app:leaves.findById(k).orElseThrow());}
+        return List.copyOf(heads.values());
+    }
     private Map<Long, LeaveLinkOfficerAssignment> live(List<LeaveApplication> apps) {
         if (apps.isEmpty()) return Map.of();
         return assignments.findLiveByLeaves(apps.stream().map(LeaveApplication::getId).toList()).stream()
@@ -135,14 +135,14 @@ public class LeaveWorkbenchService {
     private LinkOfficerView view(LeaveApplication a, LeaveLinkOfficerAssignment n) {
         boolean required = LeaveLinkOfficerService.isRequiredFor(a);
         if (n == null) return new LinkOfficerView(required, required ? "MISSING" : "NOT_REQUIRED", null, null, false, required ? "LINK_OFFICER_REQUIRED" : null);
-        boolean valid = n.getStatus() == LeaveLinkOfficerAssignment.Status.ACTIVE && !n.getEffectiveFrom().isAfter(a.getStartDate()) && !n.getEffectiveTo().isBefore(a.getEndDate());
+        boolean valid = n.getStatus() == LeaveLinkOfficerAssignment.Status.ACTIVE && !n.getEffectiveFrom().isAfter(CombinedLeaveGroup.start(a)) && !n.getEffectiveTo().isBefore(CombinedLeaveGroup.end(a));
         return new LinkOfficerView(required, valid ? "ACTIVE" : "REVALIDATION_REQUIRED", n.getLinkOfficer().getId(), n.getLinkOfficer().getFullName(), n.getAcknowledgedAt() != null,
                 valid || !required ? null : "LINK_OFFICER_REVALIDATION_REQUIRED");
     }
 
     private InboxItem item(LeaveApplication a, LeaveLinkOfficerAssignment n) {
         Employee e = a.getEmployee();
-        return build(a.getId(), "LV-" + a.getId(), "LEAVE", e, a.getLeaveType().getCode(), a.getLeaveType().getName(), a.getStartDate(), a.getEndDate(), a.getTotalDays(), a.getWorkflowStage().name(), a.getCreatedAt(), steps.findByLeaveApplicationIdOrderBySequenceNo(a.getId()), view(a, n), a.getReason(), null, null, null);
+        return build(a.getId(), "LV-" + a.getId(), "LEAVE", e, CombinedLeaveGroup.code(a), CombinedLeaveGroup.managed(a)?"Combined CL + RH":a.getLeaveType().getName(), CombinedLeaveGroup.start(a), CombinedLeaveGroup.end(a), CombinedLeaveGroup.days(a), a.getWorkflowStage().name(), a.getCreatedAt(), steps.findByLeaveApplicationIdOrderBySequenceNo(a.getId()), view(a, n), a.getReason(), null, null, null);
     }
 
     private InboxItem stationItem(StationLeaveRequest s) {

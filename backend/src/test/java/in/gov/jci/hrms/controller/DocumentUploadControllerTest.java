@@ -6,6 +6,8 @@ import in.gov.jci.hrms.exception.InvalidFilePayloadException;
 import in.gov.jci.hrms.security.SecurityConfig;
 import in.gov.jci.hrms.service.DocumentUploadService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -25,6 +27,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
 @WebMvcTest(DocumentUploadController.class)
 @Import(WebMvcSecuritySliceConfig.class)
@@ -36,6 +39,40 @@ class DocumentUploadControllerTest {
 
     @MockBean
     private DocumentUploadService documentUploadService;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FIN_ADMIN_CPF", "FIN_MAKER_CPF", "FIN_ADMIN"})
+    void cpfOperationalRolesCanUploadSupportingDocuments(String role) throws Exception {
+        when(documentUploadService.upload(any(), eq(UploadCategory.CPF_WITHDRAWAL_SUPPORTING_DOC))).thenReturn(
+                new DocumentUploadResponse("documents/cpf/declaration.pdf", UploadCategory.CPF_WITHDRAWAL_SUPPORTING_DOC,
+                        "declaration.pdf", "application/pdf", 7L, Instant.now()));
+        mockMvc.perform(multipart("/api/v1/documents/upload")
+                        .file(new MockMultipartFile("file", "declaration.pdf", "application/pdf", "content".getBytes()))
+                        .param("category", "CPF_WITHDRAWAL_SUPPORTING_DOC")
+                        .with(user("bs2817@jcimail.in").roles(role)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fileS3Key").value("documents/cpf/declaration.pdf"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FINANCE_ADMIN", "CPF_ADMIN", "SUPER_ADMIN", "USER", "FIN_ADMIN_DISB"})
+    void unrelatedRolesCannotUploadCpfDocuments(String role) throws Exception {
+        mockMvc.perform(multipart("/api/v1/documents/upload")
+                        .file(new MockMultipartFile("file", "declaration.pdf", "application/pdf", "content".getBytes()))
+                        .param("category", "CPF_WITHDRAWAL_SUPPORTING_DOC")
+                        .with(user("other").roles(role)))
+                .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FIN_ADMIN_CPF", "FIN_MAKER_CPF", "FIN_ADMIN"})
+    void cpfRoleDoesNotGrantUnrelatedDocumentUploads(String role) throws Exception {
+        mockMvc.perform(multipart("/api/v1/documents/upload")
+                        .file(new MockMultipartFile("file", "order.pdf", "application/pdf", "content".getBytes()))
+                        .param("category", "APPOINTMENT_ORDER")
+                        .with(user("other").roles(role)))
+                .andExpect(status().isForbidden());
+    }
 
     @Test
     void upload_withValidFile_returns201WithKeyAndMetadata() throws Exception {

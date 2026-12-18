@@ -29,6 +29,7 @@ export type RemittanceOutcome = 'SUCCESS' | 'FAILURE' | 'UNKNOWN'
 export type RemittanceExceptionStatus = 'OPEN' | 'RESOLVED_SINGLE_PAYMENT' | 'RESOLVED_DOUBLE_PAYMENT'
 
 export interface ReadyItem {
+  recipientName?: string | null
   sourceType: RemittanceSourceType
   sourceId: number
   employeeId: number

@@ -16,6 +16,8 @@ public interface TravelClaimRepository extends JpaRepository<TravelClaim, Long> 
 
     List<TravelClaim> findByEmployeeIdOrderByCreatedAtDesc(Long employeeId);
 
+    Optional<TravelClaim> findByTourRequestId(Long tourRequestId);
+
     Optional<TravelClaim> findBySubmitIdempotencyKey(String key);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

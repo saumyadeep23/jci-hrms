@@ -117,12 +117,30 @@ public class TravelClaimFinanceApprovalController {
         return ResponseEntity.ok(financeService.returnToHr(claimId, SecurityUtils.currentEmployeeId(auth), req == null ? null : req.reason()));
     }
 
+    @GetMapping("/{claimId}/actual-road-options")
+    @PreAuthorize(VIEW)
+    public ResponseEntity<java.util.List<in.gov.jci.hrms.service.TravelRoadSettlement.ActualOption>> actualRoadOptions(@PathVariable Long claimId) {
+        return ResponseEntity.ok(financeService.actualRoadOptions(claimId));
+    }
+
     @PostMapping("/{claimId}/approve")
     @PreAuthorize(APPROVE)
     public ResponseEntity<TravelClaimFinanceDetailResponse> approve(
             @PathVariable Long claimId, @RequestBody TravelClaimFinanceApproveRequest req, Authentication auth) {
-        return ResponseEntity.ok(financeService.approve(claimId, SecurityUtils.currentEmployeeId(auth),
-                req.approvedNetClaim(), req.deductionAmount(), req.deductionReason(), req.remarks()));
+        throw new in.gov.jci.hrms.exception.BusinessRuleViolationException("Use line-wise Finance sanction and confirm the mandatory checking declaration");
+    }
+
+    @GetMapping("/{claimId}/sanction-detail")
+    @PreAuthorize(VIEW)
+    public ResponseEntity<in.gov.jci.hrms.dto.TravelClaimFinanceSanction> sanctionDetail(@PathVariable Long claimId) {
+        return ResponseEntity.ok(financeService.getSanctionDetail(claimId));
+    }
+
+    @PostMapping("/{claimId}/sanction")
+    @PreAuthorize(APPROVE)
+    public ResponseEntity<TravelClaimFinanceDetailResponse> sanction(
+            @PathVariable Long claimId, @RequestBody in.gov.jci.hrms.dto.TravelClaimFinanceSanction.Request request, Authentication auth) {
+        return ResponseEntity.ok(financeService.sanction(claimId, SecurityUtils.currentEmployeeId(auth), request));
     }
 
     /** HR's own action, not Finance's - resolves a Finance return-to-HR and re-forwards. */

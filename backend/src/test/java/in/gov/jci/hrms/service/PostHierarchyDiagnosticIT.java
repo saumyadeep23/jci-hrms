@@ -35,6 +35,8 @@ class PostHierarchyDiagnosticIT {
     @Autowired private PostHierarchyDiagnosticService service;
     @Autowired private PostMasterRepository postMasterRepository;
     @Autowired private DepartmentRepository departmentRepository;
+    @Autowired private in.gov.jci.hrms.repository.RegionalOfficeRepository regionalOfficeRepository;
+    private in.gov.jci.hrms.entity.RegionalOffice office;
     @Autowired private DesignationRepository designationRepository;
     @Autowired private PostAuthorityConfigurationRepository authorityConfigRepository;
 
@@ -44,6 +46,7 @@ class PostHierarchyDiagnosticIT {
     @BeforeEach
     void setUp() {
         int seq = SEQ.incrementAndGet();
+        office = regionalOfficeRepository.save(new in.gov.jci.hrms.entity.RegionalOffice("DIAG" + seq, "Diagnostic Office", "West Bengal", in.gov.jci.hrms.entity.CityClass.X, true));
         dept = departmentRepository.save(new Department("DIAG" + seq, "Diagnostics Dept " + seq));
         desig = designationRepository.save(new Designation("Diag Officer " + seq));
     }
@@ -53,6 +56,7 @@ class PostHierarchyDiagnosticIT {
     private PostMaster savedPost(String codeSuffix, boolean active) {
         int seq = SEQ.incrementAndGet();
         var p = new PostMaster("DIAG-" + codeSuffix + "-" + seq, "Diag Post " + codeSuffix + " " + seq, dept, desig, active);
+        p.setRegionalOffice(office);
         return postMasterRepository.save(p);
     }
 

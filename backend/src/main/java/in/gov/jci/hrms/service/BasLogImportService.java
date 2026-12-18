@@ -126,11 +126,12 @@ public class BasLogImportService {
     private final AttendanceAuditService audit;
     private final AttendanceAggregationService aggregation;
     private final JdbcTemplate jdbc;
+    private final BasOfficialDutyService officialDuty;
 
     public BasLogImportService(EmployeeRepository employees, MobilePunchRepository punches, DailyAttendanceRepository dailyAttendance,
                                LeaveApplicationRepository leaveApplications, TourRequestRepository tourRequests, HolidayRepository holidays,
                                ShiftResolutionService shiftResolution, AttendanceAuditService audit, AttendanceAggregationService aggregation,
-                               JdbcTemplate jdbc) {
+                               JdbcTemplate jdbc, BasOfficialDutyService officialDuty) {
         this.employees = employees;
         this.punches = punches;
         this.dailyAttendance = dailyAttendance;
@@ -141,6 +142,7 @@ public class BasLogImportService {
         this.audit = audit;
         this.aggregation = aggregation;
         this.jdbc = jdbc;
+        this.officialDuty = officialDuty;
     }
 
     // ------------------------------------------------------------------------------------------------------------------------------------------
@@ -383,6 +385,7 @@ public class BasLogImportService {
         }
         DailyAttendance existingDecision = dailyAttendance.findByEmployeeIdAndAttendanceDate(employeeId, date).orElse(null);
         if (existingDecision == null) return null;
+        if ("HR_OFFICIAL_DUTY".equals(existingDecision.getResultSource())) return "Protected by HR-recorded official duty for this employee-date - BAS import is excluded";
         if (existingDecision.getFinalisedVersion() != null) return "Protected by a finalised attendance decision - BAS import is excluded";
         if (existingDecision.getTourRequest() != null) return "Protected by approved official duty/tour for this employee-date - BAS import is excluded";
         if (existingDecision.isRegularized()) return "Protected by an approved regularisation for this employee-date - BAS import is excluded";
@@ -472,8 +475,16 @@ public class BasLogImportService {
             throw new BusinessRuleViolationException("A disposition can only be set on an INCOMPLETE BAS row");
         }
         String disposition = request.disposition() == null ? "" : request.disposition().trim().toUpperCase(Locale.ROOT);
-        if (!Set.of("PENDING_CLASSIFICATION", "EXCLUDED").contains(disposition)) {
-            throw new BusinessRuleViolationException("Disposition must be PENDING_CLASSIFICATION or EXCLUDED here - use the manual correction endpoint to add a punch");
+        if (!Set.of("PENDING_CLASSIFICATION", "EXCLUDED", "UNDECIDED").contains(disposition)) {
+            throw new BusinessRuleViolationException("Disposition must be PENDING_CLASSIFICATION, EXCLUDED, or UNDECIDED");
+        }
+        boolean undo = "UNDECIDED".equals(disposition);
+        if (Boolean.TRUE.equals(row.get("has_manual_correction"))) {
+            throw new BusinessRuleViolationException("This row has a manual punch correction");
+        }
+        String previousDisposition = (String) row.get("disposition");
+        if (!undo && previousDisposition != null) {
+            throw new BusinessRuleViolationException("Undo the existing BAS decision before choosing another");
         }
         String reason = request.reason() == null ? null : request.reason().trim();
         if ("EXCLUDED".equals(disposition) && (reason == null || reason.isEmpty())) {
@@ -481,10 +492,12 @@ public class BasLogImportService {
         }
         Long batchId = ((Number) row.get("batch_id")).longValue();
         requireWorkflowStatus(batchId, PRE_SUBMIT_STATUSES, "updated");
-        jdbc.update("UPDATE bas_staged_rows SET has_manual_correction = false, disposition = ?, disposition_reason = ?, updated_at = now() WHERE id = ?", disposition, reason, stagedRowId);
+        if (undo && previousDisposition == null) return;
+        jdbc.update("UPDATE bas_staged_rows SET has_manual_correction = false, disposition = ?, disposition_reason = ?, updated_at = now() WHERE id = ?", undo ? null : disposition, undo ? null : reason, stagedRowId);
         jdbc.update("UPDATE bas_import_batches SET workflow_status = 'UNDER_REVIEW' WHERE id = ? AND workflow_status IN ('DRAFT','VALIDATED')", batchId);
-        audit.record("BAS_ROW_DISPOSITION_SET", actorEmployeeId, (Long) row.get("employee_id"),
-                ((java.sql.Date) row.get("attendance_date")).toLocalDate(), "BAS_STAGED_ROW", String.valueOf(stagedRowId), disposition, reason);
+        audit.record(undo ? "BAS_ROW_DISPOSITION_UNDONE" : "BAS_ROW_DISPOSITION_SET", actorEmployeeId, (Long) row.get("employee_id"),
+                ((java.sql.Date) row.get("attendance_date")).toLocalDate(), "BAS_STAGED_ROW", String.valueOf(stagedRowId),
+                undo ? previousDisposition : disposition, undo ? (String) row.get("disposition_reason") : reason);
     }
 
     /** Bulk actions are deliberately limited to still-undecided incomplete rows. Each row keeps its own date and audit event. */
@@ -530,6 +543,8 @@ public class BasLogImportService {
 
     private Map<String, Object> loadStagedRowForUpdate(Long stagedRowId) {
         try {
+            jdbc.queryForObject("SELECT b.id FROM bas_import_batches b JOIN bas_staged_rows r ON r.batch_id = b.id WHERE r.id = ? FOR UPDATE OF b",
+                    Long.class, stagedRowId);
             return jdbc.queryForMap("SELECT * FROM bas_staged_rows WHERE id = ? FOR UPDATE", stagedRowId);
         } catch (EmptyResultDataAccessException e) {
             throw new BusinessRuleViolationException("No such BAS staged row: " + stagedRowId);
@@ -795,7 +810,7 @@ public class BasLogImportService {
     /** @return how many MobilePunch rows this staged row actually produced (0-2) - what punches_imported counts. */
     private int applyPunchRow(Long batchId, Map<String, Object> row, Employee employee, LocalDate date, Long actorEmployeeId) {
         DailyAttendance existingDecision = dailyAttendance.findByEmployeeIdAndAttendanceDate(employee.getId(), date).orElse(null);
-        boolean protectedDecision = existingDecision != null && (existingDecision.getFinalisedVersion() != null
+        boolean protectedDecision = existingDecision != null && ("HR_OFFICIAL_DUTY".equals(existingDecision.getResultSource()) || existingDecision.getFinalisedVersion() != null
                 || hasApprovedFullDayLeave(employee.getId(), date) || existingDecision.getTourRequest() != null || existingDecision.isRegularized());
         if (protectedDecision) {
             throw new BusinessRuleViolationException("BAS_APPLY_BLOCKED_PROTECTED_DECISION: " + employee.getEmployeeCode() + " on " + date
@@ -960,7 +975,14 @@ public class BasLogImportService {
         if (type.equals("MANUAL_PUNCH")) {
             referenceId = resolveManualPunch(employee, date, request, actorEmployeeId, remarks);
         } else if (type.equals("OFFICIAL_DUTY")) {
-            referenceId = resolveOfficialDuty(employee, date);
+            remarks = officialDuty.validateAndDescribe(employeeId, date, actorEmployeeId, remarks, request.approvalReference());
+            if (!leaveApplications.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                    employeeId, LeaveApplicationStatus.APPROVED, date, date).isEmpty()
+                    || !leaveApplications.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                    employeeId, LeaveApplicationStatus.PENDING_APPROVAL, date, date).isEmpty()) {
+                throw new BusinessRuleViolationException("Resolve the conflicting leave application before recording full-day official duty");
+            }
+            referenceId = null; // The BAS row itself is the HR official-duty record, not a tour ID.
         } else if (LEAVE_RESOLUTION_TYPES.contains(type)) {
             referenceId = resolveLeave(employee, date, type);
         } else {
@@ -972,8 +994,15 @@ public class BasLogImportService {
         if (updated == 0) {
             throw new BusinessRuleViolationException("BAS_ROW_ALREADY_RESOLVED: row " + rowId + " was resolved concurrently");
         }
-        audit.record("BAS_PENDING_RESOLVED", actorEmployeeId, employeeId, date, "BAS_IMPORT_ROW", String.valueOf(rowId), type, remarks);
-        scheduleRecalculation(Set.of(new EmployeeDay(employee, date)), "BAS_RESOLUTION_" + type);
+        if (type.equals("OFFICIAL_DUTY")) {
+            // Same transaction: never resolve the queue without persisting the attendance consequence.
+            aggregation.evaluateRecordedOfficialDuty(employeeId, date);
+            String recordedRemarks = remarks;
+            recordAfterCommit(() -> audit.record("BAS_PENDING_RESOLVED", actorEmployeeId, employeeId, date, "BAS_IMPORT_ROW", String.valueOf(rowId), type, recordedRemarks));
+        } else {
+            audit.record("BAS_PENDING_RESOLVED", actorEmployeeId, employeeId, date, "BAS_IMPORT_ROW", String.valueOf(rowId), type, remarks);
+            scheduleRecalculation(Set.of(new EmployeeDay(employee, date)), "BAS_RESOLUTION_" + type);
+        }
     }
 
     private Long resolveManualPunch(Employee employee, LocalDate date, BasPendingResolutionRequest request, Long actorEmployeeId, String remarks) {
@@ -989,17 +1018,6 @@ public class BasLogImportService {
             lastId = createManualPunch(employee, date, request.manualOutTime(), PunchType.OUT, actorEmployeeId, remarks);
         }
         return lastId;
-    }
-
-    /** Official duty is never fabricated here - this only links to an ALREADY-approved tour/official-duty record. */
-    private Long resolveOfficialDuty(Employee employee, LocalDate date) {
-        List<TourRequest> approved = tourRequests.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                employee.getId(), TourRequestStatus.APPROVED, date, date);
-        if (approved.isEmpty()) {
-            throw new BusinessRuleViolationException("NO_APPROVED_OFFICIAL_DUTY: no approved tour/official duty covers " + employee.getEmployeeCode() + " on " + date
-                    + ". Raise and approve it through the Tour/Official Duty workflow, then resolve this BAS date.");
-        }
-        return approved.get(0).getId();
     }
 
     /** CL / EL / COMMUTED / RH all resolve against an ALREADY-sanctioned leave application - never a bypass insert. */

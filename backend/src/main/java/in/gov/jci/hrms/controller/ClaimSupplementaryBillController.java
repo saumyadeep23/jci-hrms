@@ -54,6 +54,6 @@ public class ClaimSupplementaryBillController {
     @PatchMapping("/{id}/verify-payee")
     @PreAuthorize("@claimAuthorization.supplementaryBill(authentication, #id, 'DISBURSEMENT_PREPARE')")
     public Response verifyPayee(@PathVariable Long id, Authentication authentication) {
-        return Response.of(service.verifyPayee(id, SecurityUtils.currentEmployeeId(authentication)));
+        throw new in.gov.jci.hrms.exception.BusinessRuleViolationException("Payee verification has moved to Payments & Remittance / Payment Preparation. Review the bank details and confirm verification there.");
     }
 }

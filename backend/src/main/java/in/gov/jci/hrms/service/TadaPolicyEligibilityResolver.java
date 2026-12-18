@@ -88,7 +88,7 @@ public class TadaPolicyEligibilityResolver {
         TadaPolicy policy = policies.get(0);
 
         List<TadaRoadEntitlement> rows = roadRepository.findByPolicy_IdAndGradeScale_IdAndVehicleTypeAndActiveTrue(
-                policy.getId(), gradeScale.getId(), vehicleType);
+                policy.getId(), gradeScale.getId(), ("CAR".equals(vehicleType) || "OWN_CAR".equals(vehicleType)) ? "TAXI" : vehicleType);
         if (rows.isEmpty()) {
             return TadaRoadResolution.unresolved("No road entitlement configured for Pay Scale " + gradeScale.getScaleCode()
                     + ", vehicle type " + vehicleType + " under policy " + policy.getPolicyCode(), businessDate);

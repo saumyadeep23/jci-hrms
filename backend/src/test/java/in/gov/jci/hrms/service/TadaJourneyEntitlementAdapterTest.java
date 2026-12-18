@@ -138,4 +138,12 @@ class TadaJourneyEntitlementAdapterTest {
         TadaJourneyResolution res = adapter.resolveTour(null, "AIR", "ECONOMY", DATE);
         assertThat(res.state()).isEqualTo(TadaPolicyResolutionState.UNRESOLVED);
     }
+    @Test
+    void sleeperCategoryResolvesExistingConventionalEntitlement() {
+        when(policyRepository.findActiveTourPoliciesAsOf(DATE)).thenReturn(List.of(activePolicy()));
+        when(entitlementRepository.findByPolicy_IdAndGradeScale_IdAndJourneyModeAndTravelCategoryAndActiveAndApplicableForTour(
+                1L, 10L, "RAIL", "CONVENTIONAL", true, true)).thenReturn(Optional.of(row(true)));
+        assertThat(adapter.resolveTour(gradeScale(), "RAIL", "SLEEPER", DATE).resolvable()).isTrue();
+    }
+
 }

@@ -26,6 +26,17 @@ public class CookieBearerTokenResolver implements BearerTokenResolver {
 
     @Override
     public String resolve(HttpServletRequest request) {
+        // These endpoints establish a session or authenticate using a recovery token.
+        // permitAll alone does not stop the resource-server filter from validating an old JWT.
+        // Ignore both cookie and header credentials so stale sessions cannot block recovery.
+        String path = request.getServletPath();
+        if ("POST".equals(request.getMethod()) && (
+                "/api/auth/login".equals(path)
+                || "/api/public/activation".equals(path)
+                || "/api/public/feedback".equals(path)
+                || path.startsWith("/api/public/password/"))) {
+            return null;
+        }
         Cookie[] cookies = request.getCookies();
         if (cookies != null) {
             for (Cookie cookie : cookies) {

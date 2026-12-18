@@ -48,6 +48,14 @@ const snapshot = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('TA2 Travel Claim Calculation Preview (employee self-service)', () => {
+  it('provides back and continue links to reopen the same draft bill', async () => {
+    mockApi({ [HISTORY_URL]: [snapshot()] })
+    renderPage()
+    expect(screen.getByRole('link', { name: 'Back to draft bill' })).toHaveAttribute('href', '/self-service/travel-claims?claimId=10')
+    expect(screen.getByRole('link', { name: 'Continue to draft bill' })).toHaveAttribute('href', '/self-service/travel-claims?claimId=10')
+    await screen.findByText(/Snapshot v1/)
+  })
+
   it('shows component totals, per-leg journey eligibility, and the TA3-deferred accommodation marker', async () => {
     mockApi({ [HISTORY_URL]: [snapshot()] })
     renderPage()
@@ -103,4 +111,21 @@ describe('TA2 Travel Claim Calculation Preview (employee self-service)', () => {
 
     await waitFor(() => expect(apiClient.post).toHaveBeenCalled())
   })
+  it('separates a one-night ceiling from office-paid reimbursement', async () => {
+    mockApi({ [HISTORY_URL]: [snapshot({
+      accommodation: [{ stayId: 1, date: '2026-11-26', cityCategory: 'OTHERS', state: 'OFFICE_ARRANGED',
+        reason: 'Accommodation arranged / paid by office; no employee reimbursement', policyRowId: 1,
+        roomRentBasis: 'CEILING', ceilingAmount: 2000, claimedAmount: 0, eligibleAmount: 0,
+        officeArranged: true, billProvided: false, amountDeferredToTa3: false }],
+    })] })
+    renderPage()
+    expect(await screen.findByText('Overnight Stay Accommodation Reimbursement')).toBeInTheDocument()
+    expect(screen.getByText('Night starting')).toBeInTheDocument()
+    expect(screen.getByText('Claimed / night')).toBeInTheDocument()
+    expect(screen.getByText('Eligible reimbursement')).toBeInTheDocument()
+    expect(screen.getByText('2026-11-26')).toBeInTheDocument()
+    expect(screen.queryByText('2026-11-27')).toBeNull()
+    expect(screen.getByText(/no employee reimbursement/)).toBeInTheDocument()
+  })
+
 })

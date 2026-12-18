@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
-import { mockApi } from '../../test/mockApi'
+import { mockApi as configureMockApi } from '../../test/mockApi'
 import { renderWithProviders } from '../../test/renderWithProviders'
 import { TravelClaimFinanceWorkspacePage } from './TravelClaimFinanceWorkspacePage'
 import type { TravelClaimFinanceDetailResponse, TravelClaimFinanceWorkspaceItem } from '../../types/api'
@@ -11,6 +11,10 @@ import type { TravelClaimFinanceDetailResponse, TravelClaimFinanceWorkspaceItem 
 vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn() } }))
 vi.mock('../../auth/AuthContext', () => ({ useAuth: vi.fn() }))
 vi.mock('../../components/common/ToastProvider', () => ({ useToast: () => ({ show: vi.fn() }) }))
+
+function mockApi(routes: Parameters<typeof configureMockApi>[0]) {
+  configureMockApi({ 'GET /v1/travel-claims/finance/10/documents': [], 'GET /v1/travel-claims/finance/10/actual-road-options': [], ...routes })
+}
 
 const MAKER_PERMISSIONS = ['TRAVEL_CLAIM_FINANCE_VIEW', 'TRAVEL_CLAIM_FINANCE_EXAMINE']
 const ADMIN_PERMISSIONS = [
@@ -77,7 +81,7 @@ describe('TA5 Finance Bill Examination, Approval, and Payment Recording workspac
     await screen.findByText(/TADA-CLAIM/)
     expect(screen.getByRole('button', { name: 'Add examination note' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Return to HR' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sanction' })).toBeNull()
   })
 
   it('FIN_ADMIN_DISB sees Return to HR and Approve; return requires a mandatory reason', async () => {
@@ -101,30 +105,16 @@ describe('TA5 Finance Bill Examination, Approval, and Payment Recording workspac
     ))
   })
 
-  it('approve dialog pre-fills the suggested net claim, reconciles deductions, and requires a reason for any deduction', async () => {
+  it('opens the line-wise Finance sanction panel instead of an editable aggregate amount', async () => {
     const user = userEvent.setup()
     setPermissions(ADMIN_PERMISSIONS)
-    mockApi({ 'GET /v1/travel-claims/finance': [item()], 'POST /approve': {} })
+    mockApi({ 'GET /v1/travel-claims/finance': [item()] })
     renderWithProviders(<TravelClaimFinanceWorkspacePage />)
-
-    await user.click(await screen.findByRole('button', { name: 'Approve' }))
-    const approvedInput = screen.getByLabelText(/Approved net claim/) as HTMLInputElement
-    expect(approvedInput.value).toBe('4500.00')
-
-    // The modal's own submit button also reads "Approve" - it is the one added by opening the dialog
-    const approveButton = screen.getAllByRole('button', { name: 'Approve' }).at(-1)!
-    await user.type(screen.getByLabelText(/Deductions \/ recoveries/), '500')
-    expect(approveButton).toBeDisabled() // deduction present, no reason yet
-
-    await user.type(screen.getByLabelText(/Deduction reason/), 'TA advance recovery')
-    expect(screen.getByText(/₹4000\.00/)).toBeInTheDocument() // 4500 - 500 reconciled
-    expect(approveButton).not.toBeDisabled()
-    await user.click(approveButton)
-
-    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
-      '/v1/travel-claims/finance/10/approve',
-      { approvedNetClaim: 4500, deductionAmount: 500, deductionReason: 'TA advance recovery', remarks: null },
-    ))
+    await user.click(await screen.findByRole('button', { name: 'Sanction' }))
+    expect(await screen.findByText(/Finance Sanction -/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Supporting documents' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Approved net claim/)).toBeNull()
+    expect(apiClient.post).not.toHaveBeenCalled()
   })
 
   it('HR_ADMIN_BILL only sees the re-forward action, and only once Finance has returned the claim', async () => {
@@ -132,6 +122,7 @@ describe('TA5 Finance Bill Examination, Approval, and Payment Recording workspac
     setPermissions(HR_ADMIN_BILL_PERMISSIONS)
     mockApi({
       'GET /v1/travel-claims/finance': [item({ financeBillStatus: 'RETURNED_TO_HR' })],
+      'GET /v1/travel-claims/hr/claims/10/hr-assessment': { snapshotVersion: 7, lines: [], assessedAt: null, remarks: null, totals: { claimedTotal: 0, recommendedTotal: 0, advance: 0, netRecommended: 0 } },
       'POST /hr-reforward': {},
     })
     renderWithProviders(<TravelClaimFinanceWorkspacePage />)
@@ -139,11 +130,12 @@ describe('TA5 Finance Bill Examination, Approval, and Payment Recording workspac
     await screen.findByText(/TADA-CLAIM/)
     expect(screen.queryByRole('button', { name: 'Add examination note' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Return to HR' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sanction' })).toBeNull()
 
     const reforwardButton = screen.getByRole('button', { name: /HR: Resolve & re-forward/ })
     await user.click(reforwardButton)
-    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/v1/travel-claims/finance/10/hr-reforward', {}))
+    expect(await screen.findByRole('button', { name: 'Submit and forward to Finance' })).toBeDisabled()
+    expect(apiClient.post).not.toHaveBeenCalled()
   })
 
   it('HR_ADMIN_BILL sees no re-forward action while the claim is still pending examination', async () => {
@@ -177,4 +169,12 @@ describe('TA5 Finance Bill Examination, Approval, and Payment Recording workspac
     expect(await screen.findByText('PENDING AUTHORIZATION', { selector: 'span' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Authorize \/ pay \/ correct in Payments & Remittance Workspace/ })).toHaveAttribute('href', '/remittance-workspace?tab=ready')
   })
+  it('preserves examination and return actions separately from Finance sanction', async () => {
+    setPermissions(ADMIN_PERMISSIONS)
+    mockApi({ 'GET /v1/travel-claims/finance': [item()] })
+    renderWithProviders(<TravelClaimFinanceWorkspacePage />)
+    expect(await screen.findByRole('button', { name: 'Sanction' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Return to HR' })).toBeInTheDocument()
+  })
+
 })

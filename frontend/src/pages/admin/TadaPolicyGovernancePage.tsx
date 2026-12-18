@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTravelClasses, canonicalCategory, canonicalTravelClass } from '../../lib/travelClasses'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
@@ -251,7 +252,7 @@ function JourneyEntitlementTab({ catalogQuery, onPropose }: { catalogQuery: Cata
                 <tr key={row.id} className="border-t border-slate-100">
                   <td className="p-2">{row.scaleCode}</td>
                   <td className="p-2">{row.journeyMode}</td>
-                  <td className="p-2">{row.travelCategory}</td>
+                  <td className="p-2">{canonicalCategory(row.travelCategory)}</td>
                   <td className="p-2">{row.classLabel ?? row.classCode ?? '-'}</td>
                   <td className="p-2">{row.fareLimit != null ? `₹${row.fareLimit.toFixed(2)}` : '-'}</td>
                   <td className="p-2"><Badge tone={row.admissible ? 'success' : 'neutral'}>{row.admissible ? 'Yes' : 'No'}</Badge></td>
@@ -449,14 +450,21 @@ function ProposalForm({ seed, onClose }: { seed: ProposalSeed; onClose: () => vo
   const qc = useQueryClient()
 
   const [admissible, setAdmissible] = useState(seed.current.admissible)
+  const classesQuery = useTravelClasses()
+  const options = (classesQuery.data ?? []).filter((c) => c.journeyMode === seed.current.journeyMode && c.travelCategory === canonicalCategory(seed.current.travelCategory))
+  const usesMaster = seed.current.journeyMode === 'AIR' || seed.current.journeyMode === 'RAIL'
+  const [classCode, setClassCode] = useState(canonicalTravelClass(seed.current.journeyMode, seed.current.travelCategory, seed.current.classCode ?? seed.current.classLabel ?? ''))
   const [classLabel, setClassLabel] = useState(seed.current.classLabel ?? '')
+  const selectedClass = options.find((c) => c.classCode === classCode) ??
+    (classCode === canonicalTravelClass(seed.current.journeyMode, seed.current.travelCategory, seed.current.classCode ?? seed.current.classLabel ?? '')
+      ? options.find((c) => c.classCode === canonicalTravelClass(seed.current.journeyMode, seed.current.travelCategory, seed.current.classLabel ?? '')) : undefined)
   const [fareLimit, setFareLimit] = useState(seed.current.fareLimit != null ? String(seed.current.fareLimit) : '')
   const [effectiveFrom, setEffectiveFrom] = useState(tomorrow())
   const [justification, setJustification] = useState('')
   const [errors, setErrors] = useState<string[]>([])
 
   const proposedFields = (): Record<string, unknown> =>
-    seed.action === 'REVOKE' ? {} : { admissible, class_label: classLabel || null, fare_limit: fareLimit ? Number(fareLimit) : null }
+    seed.action === 'REVOKE' ? {} : { admissible, ...(usesMaster ? { class_code: admissible ? selectedClass?.classCode ?? null : null, class_label: admissible ? selectedClass?.classLabel ?? null : null } : { class_label: classLabel || null }), fare_limit: fareLimit ? Number(fareLimit) : null }
 
   const payload = (): TadaChangeRequestRequest => ({
     targetType: 'JOURNEY_ENTITLEMENT',
@@ -477,7 +485,7 @@ function ProposalForm({ seed, onClose }: { seed: ProposalSeed; onClose: () => vo
     onError: (e) => setErrors(describeApiErrorList(e, 'The change request could not be created.')),
   })
 
-  const ready = justification.trim() !== '' && effectiveFrom !== ''
+  const ready = justification.trim() !== '' && effectiveFrom !== '' && (seed.action === 'REVOKE' || !usesMaster || !admissible || Boolean(selectedClass))
 
   return (
     <Card className="mb-4 border-brand-forest/30">
@@ -496,7 +504,11 @@ function ProposalForm({ seed, onClose }: { seed: ProposalSeed; onClose: () => vo
               </select>
             </label>
             <label className="text-xs text-slate-600">Travel Class Label
-              <input className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" value={classLabel} onChange={(e) => setClassLabel(e.target.value)} />
+              {usesMaster ? <select className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" value={selectedClass?.classCode ?? ''} disabled={classesQuery.isLoading || classesQuery.isError} onChange={(e) => setClassCode(e.target.value)}>
+                <option value="">Select entitled class</option>
+                {options.map((c) => <option key={c.id} value={c.classCode}>{c.classLabel}</option>)}
+              </select> : <input className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" value={classLabel} onChange={(e) => setClassLabel(e.target.value)} />}
+              {usesMaster && classesQuery.isError && <span className="text-red-600">Could not load travel classes. Reload before proposing a change.</span>}
             </label>
             <label className="text-xs text-slate-600">Fare Limit
               <input type="number" step="0.01" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" value={fareLimit} onChange={(e) => setFareLimit(e.target.value)} />

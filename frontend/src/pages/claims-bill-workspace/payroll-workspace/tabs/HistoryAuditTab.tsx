@@ -33,7 +33,7 @@ export function HistoryAuditTab() {
           {completedOrHistorical.map((b) => (
             <li key={b.id} className="flex items-center justify-between rounded-md border border-slate-100 p-2 text-sm">
               <span>{b.batchNo} · {b.salMonth}/{b.salYear}</span>
-              <Badge>{b.historicalImport ? 'HISTORICAL / ALREADY DISBURSED' : b.status}</Badge>
+              <Badge>{b.historicalImport ? `IMPORTED / ${b.paymentStatus === 'PAID' || b.status === 'DISBURSED' || b.disbursedAt ? 'PAYMENT RECORDED' : b.status.replace(/_/g, ' ')}` : b.status}</Badge>
             </li>
           ))}
         </ul>
@@ -43,6 +43,7 @@ export function HistoryAuditTab() {
         <Card>
           <h2 className="mb-3 text-sm font-semibold text-slate-700">Batch Activity - {selectedBatch.batchNo}</h2>
           <ol className="space-y-2 text-sm">
+            {selectedBatch.hrRemarks && <li className="whitespace-pre-wrap text-slate-600">HR certification: {selectedBatch.hrRemarks}</li>}
             {selectedBatch.hrFinalizedAt && (
               <li>HR Finalised by {selectedBatch.hrFinalizedByName ?? '—'} on {new Date(selectedBatch.hrFinalizedAt).toLocaleString()}</li>
             )}

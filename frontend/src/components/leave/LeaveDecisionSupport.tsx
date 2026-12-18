@@ -39,14 +39,13 @@ function EvidenceRow({ label, documentId, status, applicationId, kind }: {
  * Decision-support panel of the Sanction / Forwarding Workbench review (opened from the inbox). It shows ONLY what the accepted backend returns:
  * the current application (PENDING - not a confirmed absence), Commuted Leave evidence with its verification actions, and the applicant's SANCTIONED
  * statutory ledger history as a read-only track record. The frozen route is the routing timeline above; the Link Officer is a separate section.
- * Unit strength / unit availability and other people's overlapping absence are NOT provided by any backend endpoint today, so the panel says so
- * instead of inventing or deriving them in the browser.
+ * Team availability is loaded separately by LeaveReviewContextPanel for the current assignee.
  */
-export function LeaveDecisionSupport({ application }: { application: LeaveApplicationResponse }) {
+export function LeaveDecisionSupport({ application, showAvailabilityMessage = true }: { application: LeaveApplicationResponse; showAvailabilityMessage?: boolean }) {
   const ledger = useQuery({
-    queryKey: ['workbench-track-record', application.employeeId],
+    queryKey: ['workbench-track-record', application.id],
     retry: false,
-    queryFn: async () => (await apiClient.get<LeaveLedgerEntryResponse[]>('/leave-ledger-entries', { params: { employeeId: application.employeeId } })).data,
+    queryFn: async () => (await apiClient.get<LeaveLedgerEntryResponse[]>(`/v1/leaves/${application.id}/applicant-ledger`)).data,
   })
   const recent = [...(ledger.data ?? [])].sort((a, b) => b.entryDate.localeCompare(a.entryDate) || b.id - a.id).slice(0, 12)
 
@@ -76,7 +75,7 @@ export function LeaveDecisionSupport({ application }: { application: LeaveApplic
       <section>
         <h3 className="mb-1 text-sm font-semibold text-slate-700">Applicant leave track record <span className="font-normal text-slate-400">(sanctioned statutory ledger, read-only)</span></h3>
         {ledger.isLoading && <LoadingState />}
-        {ledger.isError && <p className="text-xs text-slate-500">The applicant&apos;s ledger is not available within your access scope.</p>}
+        {ledger.isError && <div><p className="text-xs text-slate-500">The applicant&apos;s ledger could not be loaded.</p><SecondaryButton onClick={() => void ledger.refetch()}>Retry applicant ledger</SecondaryButton></div>}
         {ledger.data && recent.length === 0 && <p className="text-xs text-slate-500">No sanctioned ledger entries yet.</p>}
         {recent.length > 0 && (
           <ul className="divide-y divide-slate-100 text-xs">
@@ -90,10 +89,13 @@ export function LeaveDecisionSupport({ application }: { application: LeaveApplic
         )}
       </section>
 
-      <section className="rounded border border-dashed border-slate-300 p-3 text-xs text-slate-500" data-testid="unit-availability-unavailable">
-        <b className="text-slate-600">Unit availability and overlapping absence</b> (unit strength, sanctioned-absent, pending leave, projected availability) are not provided by the
-        backend yet, so they are not shown. Availability of individual Link Officer candidates is shown in the Link Officer dialog.
-      </section>
+      {showAvailabilityMessage && <section className="rounded border border-dashed border-slate-300 p-3 text-xs text-slate-500" data-testid="unit-availability-unavailable">
+        <b className="text-slate-600">Unit availability and overlapping absence</b> (unit strength, sanctioned-absent, pending leave, projected availability) are available to the current assignee in the workbench review drawer. They are not loaded in this history view. Individual Link Officer candidate availability is shown in the Link Officer dialog.
+      </section>}
     </div>
   )
 }
+
+
+
+

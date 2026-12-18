@@ -50,6 +50,8 @@ export interface NavItem {
   primary?: boolean
   /** Baseline ESS item shown even when a token's roles couldn't be parsed at all (see navEntriesForRoles). */
   essDefault?: boolean
+  /** Available to every signed-in account, independent of its assigned role vocabulary. Used only inside protected app navigation. */
+  authenticatedDefault?: boolean
   /** Available from the dashboard's Employee Workspace actions, but deliberately omitted from the side menu. */
   dashboardOnly?: boolean
   /** Plain-language explanation shown when a dashboard action is hovered. */
@@ -111,7 +113,7 @@ const MEDICAL_WORKSPACE_STAFF_PERMISSIONS = ['MEDICAL_RATE_MASTER_VIEW', 'MEDICA
 /** CEA (Children Education Allowance) 7-tab workspace (V265) - replaces the former hardcoded roles=['HR_ADMIN', 'FINANCE_ADMIN'] gate (FINANCE_ADMIN was never a seeded role). The workspace page itself tab-gates further by the more specific CEA_* permission each tab needs. */
 const CEA_WORKSPACE_PERMISSIONS = ['CEA_CLAIM_VIEW', 'CEA_HR_VIEW', 'CEA_FINANCE_VIEW', 'CEA_REGISTER_VIEW']
 /** Matches CpfTrustController/CpfLoanController's own @PreAuthorize exactly. */
-const CPF_TRUST_ROLES: Role[] = ['FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN', 'FIN_ADMIN_CPF', 'FIN_MAKER_CPF']
+const CPF_TRUST_ROLES: Role[] = ['FIN_ADMIN_CPF', 'FIN_MAKER_CPF', 'FIN_ADMIN']
 /** Matches JciEccsLoanController/JciEccsMemberController/JciEccsPayrollBatchController's own @PreAuthorize exactly. */
 const JCIECCS_ROLES: Role[] = ['COOP_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN', 'JCIECCS_ADMIN', 'JCIECCS_MAKER']
 /** Matches JciEccsMigrationController's own @PreAuthorize exactly (narrower than JCIECCS_ROLES - no FINANCE_ADMIN). */
@@ -148,6 +150,11 @@ const PIMS_WORKSPACE_PERMISSIONS = [...new Set(PIMS_FUNCTIONS.flatMap((functionD
  */
 export const NAV_ENTRIES: NavEntry[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ALL_STAFF, primary: true, essDefault: true },
+  { label: 'IPR Workspace', icon: ShieldCheck, roles: [], permissions: ['IPR_COLLECTION_MANAGE', 'IPR_ANALYTICS_VIEW'], children: [
+    { to: '/self-service/ipr', label: 'My IPR', icon: FileSignature, roles: [], essDefault: true, authenticatedDefault: true, description: 'File your annual Immovable Property Return, download submitted PDFs and check access history.' },
+    { to: '/hr/ipr', label: 'Collection & Compliance', icon: ClipboardCheck, roles: [], permissions: ['IPR_COLLECTION_MANAGE'] },
+    { to: '/vigilance/ipr', label: 'Confidential Analytics', icon: BarChart3, roles: [], permissions: ['IPR_ANALYTICS_VIEW'] },
+  ] },
   {
     label: 'System Administration',
     icon: ShieldCheck,
@@ -188,7 +195,10 @@ export const NAV_ENTRIES: NavEntry[] = [
       { to: '/leaves', label: 'Apply & My Leaves', icon: CalendarCheck, roles: ALL_STAFF, primary: true, essDefault: true, dashboardOnly: true, description: 'Apply for leave and follow the status of your requests.' },
       { to: '/self-service/leave/encashment', label: 'EL Encashment', icon: CircleDollarSign, roles: ALL_STAFF, essDefault: true, dashboardOnly: true, description: 'Apply to receive payment for eligible earned leave.' },
       { to: '/self-service/leave/encashment', label: 'EL Encashment Finance Queue', icon: CircleDollarSign, roles: ['FINANCE_ADMIN', 'FIN_ADMIN_DISB', 'FIN_MAKER_DISB'], description: 'Review HR-cleared in-service EL encashment applications.' },
+      { to: '/tours', label: 'Apply & My Tours', icon: Plane, roles: LEAVE_WORKBENCH_ROLES, essDefault: true, description: 'Apply for local and outstation tours and track sanction.' },
+      { to: '/tour-approvals', label: 'Tour Approval / Forwarding', icon: ClipboardCheck, roles: LEAVE_WORKBENCH_ROLES },
       { to: '/leave-approvals', label: 'Sanction / Forwarding Workbench', icon: ClipboardCheck, roles: LEAVE_WORKBENCH_ROLES },
+      { to: '/leave/application-log', label: 'Leave Application Log', icon: History, roles: [], permissions: ['LEAVE_APPLICATION_LOG_VIEW'] },
       { to: '/leave/administration', label: 'Leave Administration (Late Attendance / CL Penalties)', icon: ShieldCheck, roles: [], permissions: ['ATTENDANCE_LATE_CONDONATION_VIEW', 'ATTENDANCE_LATE_CONDONATION_APPROVE', 'ATTENDANCE_CL_PENALTY_REVERSE', 'LATE_CONDONATION_VIEW', 'LATE_CONDONATION_PREPARE', 'LATE_CONDONATION_SUBMIT', 'LATE_CONDONATION_HR_REVIEW', 'LATE_CONDONATION_RETURN_TO_MAKER', 'LATE_CONDONATION_FORWARD', 'LATE_CONDONATION_COMPILE', 'LATE_CONDONATION_POST_REVERSAL', 'LATE_CONDONATION_CLOSE_CYCLE', 'LATE_CONDONATION_REPORT'] },
       { to: '/leave/financial-processing', label: 'Financial Processing & Supplementary Disbursement', icon: Banknote, roles: ['FINANCE_ADMIN'], permissions: ['DISBURSEMENT_PREPARE', 'DISBURSEMENT_AUTHORIZE', 'DISBURSEMENT_REVERSE'] },
       { to: '/admin/leave/baseline-takeon', label: 'Leave Baseline Take-On', icon: History, roles: ['HR_ADMIN', 'HR_ADMIN_PERS', 'HR_MAKER_PERS'] },
@@ -226,10 +236,10 @@ export const NAV_ENTRIES: NavEntry[] = [
     label: 'Payments & Remittances',
     icon: Landmark,
     roles: [],
-    permissions: ['REMITTANCE_VIEW'],
+    permissions: ['REMITTANCE_VIEW', 'REMITTANCE_PAYEE_ENTITLEMENT_VERIFY'],
     to: '/remittance-workspace',
     children: [
-      { to: '/remittance-workspace', label: 'Workspace', icon: Landmark, roles: [], permissions: ['REMITTANCE_VIEW'], description: 'Prepare, authorize, bank-submit and reconcile salary and claim/leave/terminal-settlement payments.' },
+      { to: '/remittance-workspace', label: 'Workspace', icon: Landmark, roles: [], permissions: ['REMITTANCE_VIEW', 'REMITTANCE_PAYEE_ENTITLEMENT_VERIFY'], description: 'Prepare, authorize, bank-submit and reconcile salary and claim/leave/terminal-settlement payments.' },
     ],
   },
   {
@@ -306,7 +316,7 @@ function passesEmploymentCategoryGate(item: NavItem, employmentCategory: Employm
 }
 
 function itemMatchesAccess(item: NavItem, roles: string[], employmentCategory: EmploymentCategory | null, permissions: string[]): boolean {
-  return (item.roles.some((r) => roles.includes(r))
+  return (item.authenticatedDefault || item.roles.some((r) => roles.includes(r))
     || (item.essDefault && roles.includes('USER'))
     || (item.permissions?.some((p) => permissions.includes(p)) ?? false))
     && passesEmploymentCategoryGate(item, employmentCategory)
@@ -325,15 +335,20 @@ export function navEntriesForRoles(roles: string[], employmentCategory: Employme
   const matchesItem = (item: NavItem) => !item.dashboardOnly && itemMatchesAccess(item, roles, employmentCategory, permissions)
 
   if (roles.length === 0 && permissions.length === 0) {
-    // Authenticated but the token's roles couldn't be resolved to anything
-    // known (see lib/jwt.ts) - fall back to the baseline ESS set instead of
-    // rendering an empty sidebar. None of the grouped admin entries carry
-    // essDefault, so this is always just the flat ESS items.
-    return flattenLeaves(NAV_ENTRIES).filter((item) => item.essDefault && !item.dashboardOnly && passesEmploymentCategoryGate(item, employmentCategory))
+    // Keep universally available self-service links in their workspace even
+    // while roles are unresolved; privileged siblings must remain hidden.
+    return NAV_ENTRIES.flatMap<NavEntry>((entry) => {
+      if (isNavGroup(entry)) {
+        const children = entry.children.filter((item) => item.authenticatedDefault && matchesItem(item))
+        return children.length ? [{ ...entry, children }] : []
+      }
+      return entry.essDefault && !entry.dashboardOnly && passesEmploymentCategoryGate(entry, employmentCategory) ? [entry] : []
+    })
   }
   return NAV_ENTRIES.map((entry) => {
     if (isNavGroup(entry)) {
-      const baselineEss = roles.includes('USER') && entry.children.some((child) => child.essDefault)
+      const baselineEss = entry.children.some((child) => child.authenticatedDefault)
+        || (roles.includes('USER') && entry.children.some((child) => child.essDefault))
       if (!entry.roles.some((r) => roles.includes(r))
         && !(entry.permissions?.some((p) => permissions.includes(p)) ?? false)
         && !baselineEss) return null

@@ -251,4 +251,16 @@ class TadaPolicyEligibilityResolverTest {
             assertThat(field.getType().getSimpleName()).doesNotContainIgnoringCase("RateMaster");
         }
     }
+    @Test
+    void ownCarResolvesTheSameConfiguredTaxiRate() {
+        TadaRoadEntitlement row = newProtectedInstance(TadaRoadEntitlement.class);
+        ReflectionTestUtils.setField(row, "id", 50L); ReflectionTestUtils.setField(row, "admissible", true);
+        ReflectionTestUtils.setField(row, "fareBasis", "ACTUAL_UP_TO_RATE_CEILING");
+        ReflectionTestUtils.setField(row, "ratePerKm", new BigDecimal("16.00"));
+        when(policyRepository.findActiveTourPoliciesAsOf(DATE)).thenReturn(List.of(activePolicy()));
+        when(roadRepository.findByPolicy_IdAndGradeScale_IdAndVehicleTypeAndActiveTrue(1L, 10L, "TAXI")).thenReturn(List.of(row));
+        assertThat(resolver.resolveRoad(gradeScale(), "CAR", DATE).ratePerKm()).isEqualByComparingTo("16");
+        assertThat(resolver.resolveRoad(gradeScale(), "OWN_CAR", DATE).roadRowId()).isEqualTo(50L);
+    }
+
 }

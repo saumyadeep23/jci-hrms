@@ -40,8 +40,10 @@ public class TravelClaimJourneyLegService {
      * cross-check only - {@code selfVehicleMileageClaim} is never derived from this set, only validated
      * against it. */
     private static final Set<String> SELF_VEHICLE_ROAD_TYPES = Set.of("BIKE", "CAR");
-    private static final Set<String> ROAD_VEHICLE_TYPES = Set.of("BIKE", "AUTO", "CAR", "BUS");
+    private static final Set<String> ROAD_VEHICLE_TYPES = Set.of("BIKE", "AUTO", "CAR", "TAXI", "BUS");
 
+    private final TravelClassMasterService travelClasses;
+    private final TravelClaimCalculationService calculations;
     private final TravelClaimRepository claimRepository;
     private final TravelClaimJourneyLegRepository legRepository;
     private final TravelClaimActionRepository actionRepository;
@@ -51,7 +53,10 @@ public class TravelClaimJourneyLegService {
             TravelClaimRepository claimRepository,
             TravelClaimJourneyLegRepository legRepository,
             TravelClaimActionRepository actionRepository,
-            TravelClaimTourLocationRepository locationRepository) {
+            TravelClaimTourLocationRepository locationRepository, TravelClassMasterService travelClasses,
+            TravelClaimCalculationService calculations) {
+        this.calculations = calculations;
+        this.travelClasses = travelClasses;
         this.claimRepository = claimRepository;
         this.legRepository = legRepository;
         this.actionRepository = actionRepository;
@@ -99,6 +104,8 @@ public class TravelClaimJourneyLegService {
                 "Added leg " + nextSeq + ": " + req.departureStation() + " -> " + req.arrivalStation());
 
         syncClaimJourneySummary(claim);
+        legRepository.flush();
+        calculations.calculateDraftAndSnapshot(claimId, employeeCode);
         return listLegs(claimId);
     }
 
@@ -140,6 +147,8 @@ public class TravelClaimJourneyLegService {
         recordAction(claim, TravelClaimActionType.JOURNEY_LEG_UPDATE, "Updated leg " + leg.getSequenceNo());
 
         syncClaimJourneySummary(claim);
+        legRepository.flush();
+        calculations.calculateDraftAndSnapshot(claimId, employeeCode);
         return listLegs(claimId);
     }
 
@@ -155,6 +164,8 @@ public class TravelClaimJourneyLegService {
         recordAction(claim, TravelClaimActionType.JOURNEY_LEG_REMOVE, "Removed leg " + removedSeq);
 
         syncClaimJourneySummary(claim);
+        legRepository.flush();
+        calculations.calculateDraftAndSnapshot(claimId, employeeCode);
         return listLegs(claimId);
     }
 
@@ -202,6 +213,8 @@ public class TravelClaimJourneyLegService {
         legRepository.flush();
 
         syncClaimJourneySummary(claim);
+        legRepository.flush();
+        calculations.calculateDraftAndSnapshot(claimId, employeeCode);
         return listLegs(claimId);
     }
 
@@ -238,7 +251,23 @@ public class TravelClaimJourneyLegService {
                 .isAfter(LocalDateTime.of(req.departureDate(), req.departureTime()))) {
             throw new BusinessRuleViolationException("Journey leg arrival date/time must be later than its departure date/time");
         }
+        if ("RAIL".equals(req.journeyMode()) || "AIR".equals(req.journeyMode())) {
+            String group = req.travelCategory();
+            if (travelClasses.find(travelClasses.list(), req.journeyMode(), group, req.travelClass()) == null) {
+                throw new BusinessRuleViolationException("Select an active travel class for the selected mode and category");
+            }
+        }
         boolean officeArranged = Boolean.TRUE.equals(req.officeArranged());
+        boolean taxiOrAuto = "ROAD".equals(req.journeyMode()) && java.util.Set.of("CAR", "TAXI", "AUTO").contains(req.roadVehicleType() == null ? "" : req.roadVehicleType());
+        if (taxiOrAuto && !officeArranged && (req.distanceKm() == null || req.distanceKm().signum() <= 0)) {
+            throw new BusinessRuleViolationException("Taxi, Auto and Own Car reimbursement requires a positive distance");
+        }
+        if (req.fareAmount() != null && req.fareAmount().signum() < 0) throw new BusinessRuleViolationException("Fare cannot be negative");
+        if (Boolean.TRUE.equals(req.actualFareClaim()) && (!taxiOrAuto || officeArranged || Boolean.TRUE.equals(req.selfVehicleMileageClaim())
+                || req.fareAmount() == null || req.fareAmount().signum() <= 0)) {
+            throw new BusinessRuleViolationException("An actual Taxi/Auto fare request requires an employee-paid positive fare; own vehicles and office transport cannot claim actual fare");
+        }
+
         if (officeArranged && req.fareAmount() != null) {
             throw new BusinessRuleViolationException(
                     "Fare amount must not be entered when booking or transport is arranged by office");
@@ -330,10 +359,12 @@ public class TravelClaimJourneyLegService {
         leg.setArrivalDate(req.arrivalDate());
         leg.setArrivalTime(req.arrivalTime());
         leg.setJourneyMode(req.journeyMode());
-        leg.setTravelClass(req.travelClass());
+        leg.setTravelClass(("RAIL".equals(req.journeyMode()) || "AIR".equals(req.journeyMode()))
+                ? TravelClassMasterService.classCode(req.journeyMode(), req.travelCategory(), req.travelClass()) : req.travelClass());
         leg.setDistanceKm(req.distanceKm());
         leg.setTicketOrReceiptNumber(req.ticketOrReceiptNumber());
         leg.setFareAmount(req.fareAmount());
+        leg.setActualFareClaim(Boolean.TRUE.equals(req.actualFareClaim()));
         // Legacy rate fields are retained for historical rows only; new claims never accept them.
         leg.setOrdinaryRoadMileageRate(null);
         leg.setAdmissibleRoadMileageRate(null);
@@ -345,7 +376,7 @@ public class TravelClaimJourneyLegService {
         leg.setPurpose(req.purpose());
         leg.setRemarks(req.remarks());
         // tourNature is claim-level from V214. Do not overwrite historical leg values.
-        leg.setTravelCategory(req.travelCategory());
+        leg.setTravelCategory("RAIL".equals(req.journeyMode()) ? TravelClassMasterService.category(req.travelCategory()) : req.travelCategory());
         leg.setRoadVehicleType(req.roadVehicleType());
         // tourLocationCityCategory is never written for new edits - it is a legacy column retained
         // only for historical rows. The canonical city class comes solely from the linked Tour Location.

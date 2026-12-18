@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { isAxiosError } from 'axios'
+import { pdfResponseError, savePdfDownload } from '../../lib/downloadPdf'
 import { SalaryHeadBreakdown } from '../../components/common/SalaryHeadBreakdown'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
@@ -17,6 +19,8 @@ function formatInr(amount: number): string {
 
 export function SalarySlipsPage() {
   const [openTranId, setOpenTranId] = useState<number | null>(null)
+  const [downloadingIds, setDownloadingIds] = useState<Set<number>>(() => new Set())
+  const [downloadError, setDownloadError] = useState<string | null>(null)
   const [yearFilter, setYearFilter] = useState('all')
   const [monthFilter, setMonthFilter] = useState('all')
 
@@ -38,13 +42,28 @@ export function SalarySlipsPage() {
   })
 
   async function download(tranId: number, year: number, month: number) {
-    const response = await apiClient.get(`/v1/ess/salary-slips/${tranId}/download`, { responseType: 'blob' })
-    const url = window.URL.createObjectURL(response.data as Blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `salary-slip-${year}-${String(month).padStart(2, '0')}.pdf`
-    link.click()
-    window.URL.revokeObjectURL(url)
+    if (downloadingIds.has(tranId)) return
+    setDownloadingIds(ids => new Set(ids).add(tranId))
+    setDownloadError(null)
+    try {
+      const response = await apiClient.get(`/v1/ess/salary-slips/${tranId}/download`, {
+        responseType: 'blob', timeout: 90000, headers: { Accept: 'application/pdf' },
+      })
+      const blob = response.data as Blob
+      const contentType = String(response.headers?.['content-type'] ?? blob.type ?? '').toLowerCase()
+      if (!contentType.includes('application/pdf') || !(blob instanceof Blob) || blob.size === 0) {
+        throw new Error(await pdfResponseError(blob, 'The server did not return a salary-slip PDF. Please retry.'))
+      }
+      savePdfDownload(blob, `salary-slip-${year}-${String(month).padStart(2, '0')}.pdf`)
+    } catch (error) {
+      const fallback = isAxiosError(error) && error.code === 'ECONNABORTED'
+        ? 'Salary-slip preparation timed out. Please retry.'
+        : describeApiError(error, 'Could not download your salary slip. Please retry.')
+      const message = error instanceof Error && !isAxiosError(error) ? error.message : fallback
+      setDownloadError(await pdfResponseError(isAxiosError(error) ? error.response?.data : null, message))
+    } finally {
+      setDownloadingIds(ids => { const next = new Set(ids); next.delete(tranId); return next })
+    }
   }
 
   const currentSlip = data?.[0]
@@ -59,6 +78,7 @@ export function SalarySlipsPage() {
     <div>
       <PageHeader title="Salary Slips" description="Your current and archived disbursed salary slips" />
 
+      {downloadError && <ErrorState message={downloadError} />}
       {isLoading && <LoadingState />}
       {isError && <ErrorState message={describeApiError(error, 'Could not load your salary slips.')} />}
       {data && data.length === 0 && <EmptyState message="No disbursed salary slips yet." />}
@@ -76,8 +96,8 @@ export function SalarySlipsPage() {
               </div>
             </div>
             <div className="flex gap-2">
-              <SecondaryButton onClick={() => download(currentSlip.tranId, currentSlip.year, currentSlip.month)}>
-                <Download size={14} /> Download PDF
+              <SecondaryButton disabled={downloadingIds.has(currentSlip.tranId)} onClick={() => void download(currentSlip.tranId, currentSlip.year, currentSlip.month)}>
+                <Download size={14} /> {downloadingIds.has(currentSlip.tranId) ? 'Preparing PDF…' : 'Download PDF'}
               </SecondaryButton>
             </div>
           </div>
@@ -127,8 +147,8 @@ export function SalarySlipsPage() {
                   <td className="py-2 text-right">
                     <div className="flex justify-end gap-2">
                       <SecondaryButton onClick={() => setOpenTranId(slip.tranId)}>View</SecondaryButton>
-                      <SecondaryButton onClick={() => download(slip.tranId, slip.year, slip.month)}>
-                        <Download size={14} />
+                      <SecondaryButton disabled={downloadingIds.has(slip.tranId)} onClick={() => void download(slip.tranId, slip.year, slip.month)}>
+                        <Download size={14} /><span className="sr-only">Download salary slip for {monthName(slip.month)} {slip.year}</span>{downloadingIds.has(slip.tranId) && <span>Preparing PDF…</span>}
                       </SecondaryButton>
                     </div>
                   </td>

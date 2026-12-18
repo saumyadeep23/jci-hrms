@@ -189,7 +189,7 @@ public class AlmsReportExportService {
         return new TabularReportResponse(columns, rows, rows.size());
     }
 
-    private byte[] toCsv(TabularReportResponse data) {
+    public static byte[] toCsv(TabularReportResponse data) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PrintWriter writer = new PrintWriter(out, false, StandardCharsets.UTF_8)) {
             writer.println(String.join(",", data.columns().stream().map(AlmsReportExportService::csvEscape).toList()));

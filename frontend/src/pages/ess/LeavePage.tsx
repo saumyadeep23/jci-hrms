@@ -1,3 +1,4 @@
+import { CombinedLeaveBreakdown } from '../../components/leave/CombinedLeaveBreakdown'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../api/client'
@@ -6,6 +7,7 @@ import { formatDate } from '../../lib/date'
 import { formatEmployeeName } from '../../lib/employeeName'
 import { LeaveApplicationForm } from '../../components/leave/LeaveApplicationForm'
 import { CombinedLeaveApplicationForm } from '../../components/leave/CombinedLeaveApplicationForm'
+import { RhDraftApplication } from '../../components/leave/RhDraftApplication'
 import { StandaloneRhApplicationForm } from '../../components/leave/StandaloneRhApplicationForm'
 import { StationLeaveForm } from '../../components/leave/StationLeaveForm'
 import { LeaveRecordCard } from '../../components/leave/LeaveRecordCard'
@@ -30,19 +32,7 @@ const STATUS_TONE: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> 
   CANCELLED: 'neutral',
 }
 
-/**
- * LeaveApplicationController.list() is HR_ADMIN/SUPER_ADMIN only (no
- * self-filtered "my applications" list), so this page can create/edit/
- * submit/cancel and look an application up by ID (all self-accessible), but
- * cannot show a full application history - that needs a self-scoped list
- * endpoint that doesn't exist yet.
- *
- * A DRAFT application looked up here renders as a fully editable
- * LeaveApplicationForm (Save Draft -> PUT, Submit -> PUT then
- * POST .../submit); any other status renders as the read-only summary
- * below, since LeaveApplicationService.update() only permits editing a
- * DRAFT.
- */
+/** Employee leave workspace with self-scoped history and resumable saved drafts. */
 export function LeavePage() {
   const { employeeId: tokenEmployeeId, me } = useAuth()
   const employeeId = me?.employeeId ?? tokenEmployeeId
@@ -83,6 +73,8 @@ export function LeavePage() {
   function onNewApplicationSaved(saved: LeaveApplicationResponse) {
     setLookupId(String(saved.id))
     setActiveId(saved.id)
+    queryClient.setQueryData(['leave-application', saved.id], saved)
+    queryClient.invalidateQueries({ queryKey: ['ess-my-applications'] })
   }
 
   return (
@@ -187,7 +179,11 @@ export function LeavePage() {
             )}
           </Card>
 
-          {lookup.data && lookup.data.status === 'DRAFT' && employeeId !== null && (
+          {lookup.data?.status === 'DRAFT' && lookup.data.leaveTypeCode === 'RH' && (
+            <RhDraftApplication application={lookup.data} onSaved={onNewApplicationSaved} />
+          )}
+
+          {lookup.data && lookup.data.status === 'DRAFT' && lookup.data.leaveTypeCode !== 'RH' && employeeId !== null && (
             <LeaveApplicationForm
               key={`edit-${lookup.data.id}`}
               mode="edit"
@@ -208,6 +204,7 @@ export function LeavePage() {
           {lookup.data && lookup.data.status !== 'DRAFT' && (
             <Card>
               <div className="space-y-3">
+                  {lookup.data && <CombinedLeaveBreakdown application={lookup.data} />}
                 <div className="flex items-center justify-between">
                   <p className="font-medium text-slate-700">
                     {lookup.data.leaveTypeCode}

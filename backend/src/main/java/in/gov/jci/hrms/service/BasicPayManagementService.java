@@ -19,6 +19,7 @@ import in.gov.jci.hrms.entity.EmployeeEmploymentCategory;
 import in.gov.jci.hrms.entity.EmployeeServiceBook;
 import in.gov.jci.hrms.entity.FixationReason;
 import in.gov.jci.hrms.entity.GradeScaleMaster;
+import in.gov.jci.hrms.entity.LeaveApplicationStatus;
 import in.gov.jci.hrms.entity.RegularPayFixation;
 import in.gov.jci.hrms.exception.MasterDataNotFoundException;
 import in.gov.jci.hrms.repository.ApplicationUserRepository;
@@ -29,6 +30,7 @@ import in.gov.jci.hrms.repository.EmployeeEmploymentCategoryRepository;
 import in.gov.jci.hrms.repository.EmployeeRepository;
 import in.gov.jci.hrms.repository.EmployeeServiceBookRepository;
 import in.gov.jci.hrms.repository.GradeScaleMasterRepository;
+import in.gov.jci.hrms.repository.LeaveApplicationRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -54,18 +56,14 @@ import java.util.Optional;
  * (/api/v1/increments) already uses, rather than introducing a parallel pay ledger - that keeps
  * payroll, the Service Book, and this module's own "already effected this year" check all reading
  * one source of truth regardless of which UI/endpoint ran the increment. The 3% IDA rate and
- * round-up-to-ten rule are reused directly from {@link IncrementProcessingService#roundToNearestTen}
+ * final-basic rounding rule are reused directly from {@link IncrementProcessingService#incrementedBasic}
  * rather than re-implemented. The old Reporting Hub tab and its endpoint are left fully intact
  * (not touched by this change) so existing automation/links keep working; it now carries a
  * banner pointing users at this module instead (see IncrementDueListTab.tsx).
  *
- * <p><b>Attendance-aware eligibility (assumption, documented per the module's own spec)</b>:
- * "reported back to duty" is read as the first day on/after the increment month's 1st with
- * {@link AttendanceStatus#PRESENT} or {@link AttendanceStatus#HALF_DAY} in {@code daily_attendance}.
- * An employee on approved leave on the 1st is not "reporting to duty" by being on leave; only an
- * actual present/half-day counts. If no such day exists in {@code daily_attendance} for the
- * increment month at all (attendance for that month not yet captured) or none is found before the
- * month ends, the employee is an EXCEPTION, not silently defaulted to the 1st.
+ * <p>When the due date is a weekly off, qualifying attendance or approved leave on the first
+ * subsequent working day preserves the original effective date. Otherwise, held eligibility
+ * is based on the first recorded return to duty within the increment month.
  *
  * <p><b>Synchronous processing (assumption)</b>: there is no existing async job-queue
  * infrastructure in this codebase for batch work (IncrementProcessingService's own batch is
@@ -98,7 +96,10 @@ public class BasicPayManagementService {
                     + "WHERE cat.employment_category = 'REGULAR' AND cat.deleted_at IS NULL AND cat.is_active = true "
                     + "  AND COALESCE(rpf.basic_pay, cat.regular_basic_pay) IS NOT NULL "
                     + "  AND NOT (sup.superannuation_date IS NOT NULL AND sup.superannuation_date <= CURRENT_DATE) "
-                    + "  AND EXTRACT(MONTH FROM e.date_of_joining) = ? "
+                    // Recorded cycle takes precedence; joining month is a legacy fallback only.
+                    + "  AND COALESCE(array_position(ARRAY['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE',"
+                    + "'JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER']::text[], rpf.increment_cycle), "
+                    + "EXTRACT(MONTH FROM e.date_of_joining)::int) = ? "
                     + "  AND (CAST(? AS BIGINT) IS NULL OR e.department_id = CAST(? AS BIGINT)) "
                     + "ORDER BY e.employee_code";
 
@@ -112,6 +113,9 @@ public class BasicPayManagementService {
     private final BasicPayIncrementBatchRepository batchRepository;
     private final BasicPayIncrementBatchItemRepository batchItemRepository;
     private final ApplicationUserRepository applicationUserRepository;
+    private final ShiftResolutionService shifts;
+    private final LeaveWorkingCalendar workingCalendar;
+    private final LeaveApplicationRepository leaveApplications;
 
     public BasicPayManagementService(JdbcTemplate jdbcTemplate, EmployeeRepository employeeRepository,
                                       EmployeeEmploymentCategoryRepository employmentCategoryRepository,
@@ -121,7 +125,9 @@ public class BasicPayManagementService {
                                       DailyAttendanceRepository dailyAttendanceRepository,
                                       BasicPayIncrementBatchRepository batchRepository,
                                       BasicPayIncrementBatchItemRepository batchItemRepository,
-                                      ApplicationUserRepository applicationUserRepository) {
+                                    ApplicationUserRepository applicationUserRepository,
+                                    ShiftResolutionService shifts, LeaveWorkingCalendar workingCalendar,
+                                    LeaveApplicationRepository leaveApplications) {
         this.jdbcTemplate = jdbcTemplate;
         this.employeeRepository = employeeRepository;
         this.employmentCategoryRepository = employmentCategoryRepository;
@@ -132,6 +138,9 @@ public class BasicPayManagementService {
         this.batchRepository = batchRepository;
         this.batchItemRepository = batchItemRepository;
         this.applicationUserRepository = applicationUserRepository;
+        this.shifts = shifts;
+        this.workingCalendar = workingCalendar;
+        this.leaveApplications = leaveApplications;
     }
 
     // ==================================================================== Basic Pay Register
@@ -244,11 +253,14 @@ public class BasicPayManagementService {
             String remarks = null;
             boolean selectable;
 
-            if (onDueDate.isPresent() && DUTY_STATUSES.contains(onDueDate.get().getStatus())) {
+            String regularReference = onDueDate.filter(a -> DUTY_STATUSES.contains(a.getStatus()))
+                    .map(a -> "Present on " + dueDate)
+                    .orElseGet(() -> weeklyOffReference(employeeId, dueDate, monthEnd, monthAttendance, onDueDate));
+            if (regularReference != null) {
                 effectiveDate = dueDate;
                 incrementType = BasicPayIncrementType.REGULAR;
                 eligibility = "REGULAR_ELIGIBLE";
-                attendanceReference = "Present on " + dueDate;
+                attendanceReference = regularReference;
                 selectable = true;
             } else {
                 Optional<DailyAttendance> reportedBack = monthAttendance.stream()
@@ -258,7 +270,8 @@ public class BasicPayManagementService {
                     effectiveDate = reportedBack.get().getAttendanceDate();
                     incrementType = BasicPayIncrementType.HELD;
                     eligibility = "HELD_ELIGIBLE";
-                    attendanceReference = "Absent on " + dueDate + "; reported back on " + effectiveDate;
+                    attendanceReference = onDueDate.map(a -> a.getStatus() + " on " + dueDate)
+                            .orElse("No attendance record for " + dueDate) + "; reported back on " + effectiveDate;
                     selectable = true;
                 } else {
                     effectiveDate = null;
@@ -273,8 +286,8 @@ public class BasicPayManagementService {
             BigDecimal increment = null;
             BigDecimal newBasic = null;
             if (selectable) {
-                increment = IncrementProcessingService.roundToNearestTen(currentBasic.multiply(new BigDecimal("0.03")));
-                newBasic = currentBasic.add(increment);
+                newBasic = IncrementProcessingService.incrementedBasic(currentBasic);
+                increment = newBasic.subtract(currentBasic);
                 if (maxBasic != null && newBasic.compareTo(maxBasic) > 0) {
                     newBasic = maxBasic;
                     increment = newBasic.subtract(currentBasic);
@@ -285,6 +298,33 @@ public class BasicPayManagementService {
                     rs.getString("grade"), attendanceReference, dueDate, effectiveDate, currentBasic, increment, newBasic,
                     eligibility, incrementType, selectable, remarks);
         }, incrementYear, incrementMonth, departmentId, departmentId);
+    }
+
+    private String weeklyOffReference(Long employeeId, LocalDate dueDate, LocalDate monthEnd,
+                                      List<DailyAttendance> attendance, Optional<DailyAttendance> onDueDate) {
+        boolean recordedWeeklyOff = onDueDate.map(a -> a.getStatus() == AttendanceStatus.WEEKLY_OFF).orElse(false);
+        if (!recordedWeeklyOff && !shifts.resolveShiftForEmployee(employeeId, dueDate).weeklyOff()) {
+            return null;
+        }
+
+        Employee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new MasterDataNotFoundException("Employee", employeeId));
+        for (LocalDate day = dueDate.plusDays(1); !day.isAfter(monthEnd); day = day.plusDays(1)) {
+            if (workingCalendar.nonWorkingReason(employee, day) != null) continue;
+
+            LocalDate firstWorkingDay = day;
+            String prefix = "Weekly off on " + dueDate + "; ";
+            if (attendance.stream().anyMatch(a -> firstWorkingDay.equals(a.getAttendanceDate())
+                    && DUTY_STATUSES.contains(a.getStatus()))) {
+                return prefix + "present on " + firstWorkingDay;
+            }
+            if (!leaveApplications.findByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                    employeeId, LeaveApplicationStatus.APPROVED, firstWorkingDay, firstWorkingDay).isEmpty()) {
+                return prefix + "sanctioned leave on " + firstWorkingDay;
+            }
+            return null;
+        }
+        return null;
     }
 
     // ==================================================================== Annual Increment Batch Run - submission

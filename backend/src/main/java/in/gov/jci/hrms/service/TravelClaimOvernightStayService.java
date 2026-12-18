@@ -72,6 +72,7 @@ public class TravelClaimOvernightStayService {
         requireAtLeastOneJourneyLeg(claimId);
         validateTourPeriod(claim, req.stayDate(),
                 Boolean.TRUE.equals(req.outOfTourException()), req.outOfTourExceptionReason());
+        validateTourPeriod(claim, req.checkOutDateTime().toLocalDate(), Boolean.TRUE.equals(req.outOfTourException()), req.outOfTourExceptionReason());
         rejectIfLocalTour(claim, req.stayDate());
 
         List<TravelClaimOvernightStay> existing = stayRepository.findByClaim_IdOrderBySequenceNoAsc(claimId);
@@ -97,6 +98,7 @@ public class TravelClaimOvernightStayService {
         validateStayFields(req);
         validateTourPeriod(claim, req.stayDate(),
                 Boolean.TRUE.equals(req.outOfTourException()), req.outOfTourExceptionReason());
+        validateTourPeriod(claim, req.checkOutDateTime().toLocalDate(), Boolean.TRUE.equals(req.outOfTourException()), req.outOfTourExceptionReason());
         rejectIfLocalTour(claim, req.stayDate());
 
         applyFields(stay, req);
@@ -137,12 +139,14 @@ public class TravelClaimOvernightStayService {
         if (req.numberOfNights() == null || req.numberOfNights() < 1) {
             throw new BusinessRuleViolationException("Overnight stay numberOfNights must be at least 1");
         }
-        long actualNights = Duration.between(req.checkInDateTime(), req.checkOutDateTime()).toDays();
-        long expectedMinNights = Math.max(1, actualNights);
-        if (req.numberOfNights() < expectedMinNights - 1 || req.numberOfNights() > expectedMinNights + 1) {
-            throw new BusinessRuleViolationException(
-                    "numberOfNights (" + req.numberOfNights() + ") is not consistent with check-in/check-out ("
-                            + actualNights + " night(s) apart)");
+        long actualNights = java.time.temporal.ChronoUnit.DAYS.between(req.checkInDateTime().toLocalDate(), req.checkOutDateTime().toLocalDate());
+        if (actualNights < 1 || req.numberOfNights() != actualNights || !req.stayDate().equals(req.checkInDateTime().toLocalDate())) {
+            throw new BusinessRuleViolationException("Stay date must match check-in; numberOfNights must equal the calendar nights between check-in and check-out");
+        }
+        if (req.claimedAmount() != null && req.claimedAmount().signum() < 0) throw new BusinessRuleViolationException("Accommodation claimed amount cannot be negative");
+        if ((Boolean.TRUE.equals(req.officeArranged()) || "OFFICIAL_ACCOMMODATION".equals(req.accommodationType()))
+                && req.claimedAmount() != null && req.claimedAmount().signum() != 0) {
+            throw new BusinessRuleViolationException("Office-arranged accommodation cannot include employee reimbursement");
         }
         if (req.accommodationType() == null || req.accommodationType().isBlank()) {
             throw new BusinessRuleViolationException("Overnight stay accommodationType is required");
@@ -223,7 +227,8 @@ public class TravelClaimOvernightStayService {
         // tourLocationCityCategory is never written for new edits - it is a legacy column retained
         // only for historical rows. The canonical city class comes solely from the linked Tour Location.
         stay.setTourLocation(resolveTourLocation(stay.getClaim().getId(), req.tourLocationId()));
-        stay.setClaimedAmount(req.claimedAmount());
+        stay.setOfficeArranged(Boolean.TRUE.equals(req.officeArranged()));
+        stay.setClaimedAmount(stay.isOfficeProvided() ? java.math.BigDecimal.ZERO : req.claimedAmount());
     }
 
     /** Resolves a tourLocationId strictly against the same claim and only if the location is active. */

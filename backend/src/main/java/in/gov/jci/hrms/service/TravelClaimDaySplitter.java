@@ -134,7 +134,7 @@ public final class TravelClaimDaySplitter {
             if ("OUTSTATION".equals(tourNature)) {
                 List<String> coveringStayCategories = orderedStays.stream()
                         .filter(stay -> coversDate(stay, date))
-                        .map(stay -> stay.getTourLocation() == null ? null : stay.getTourLocation().getCity().tadaCityClass())
+                        .map(stay -> stay.getTourLocation() == null ? null : stay.getTourLocation().tadaCityClass())
                         .filter(java.util.Objects::nonNull)
                         .distinct()
                         .toList();
@@ -147,7 +147,7 @@ public final class TravelClaimDaySplitter {
                 } else {
                     List<String> coveringLegCategories = orderedLegs.stream()
                             .filter(leg -> coversDate(leg, date))
-                            .map(leg -> leg.getTourLocation() == null ? null : leg.getTourLocation().getCity().tadaCityClass())
+                            .map(leg -> leg.getTourLocation() == null ? null : leg.getTourLocation().tadaCityClass())
                             .filter(java.util.Objects::nonNull)
                             .distinct()
                             .toList();

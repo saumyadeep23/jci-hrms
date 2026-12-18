@@ -1,3 +1,4 @@
+import { leaveReviewFixture } from '../../test/leaveReviewFixtures'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -8,6 +9,7 @@ import { LeaveSanctionQueuePage } from './LeaveSanctionQueuePage'
 import type { WorkbenchInboxItem } from '../../types/api'
 
 vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn() } }))
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ employeeId: 1 }) }))
 
 const item = (over: Partial<WorkbenchInboxItem> & { id: number }): WorkbenchInboxItem => ({
   applicationNumber: `LV-${over.id}`, applicationType: 'LEAVE', applicantPost: 'POST-1', department: 'Accounts', office: 'HO',
@@ -47,9 +49,9 @@ describe('Sanction / Forwarding Workbench inbox', () => {
     mockApi({ 'GET /v1/leave-workbench/inbox/counts': counts, 'GET /v1/leave-workbench/inbox': page([item({ id: 11 })]) })
     renderWithProviders(<LeaveSanctionQueuePage />)
     await screen.findByText(/#11/)
-    expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Sanction' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Forward' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sanction' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Link Officer' })).toBeEnabled()
   })
 
@@ -84,15 +86,26 @@ describe('Sanction / Forwarding Workbench inbox', () => {
     mockApi({
       'GET /v1/leave-workbench/inbox/counts': counts,
       'GET /v1/leave-workbench/inbox': page([item({ id: 12, totalDays: 2, linkOfficer: { required: false, state: 'NOT_REQUIRED', employeeId: null, name: null, acknowledged: false, blockedReason: null } })]),
+      'GET /leave-applications/12': { id: 12, employeeId: 5, employeeCode: 'EMP-5', leaveTypeCode: 'EL', startDate: '2027-03-01', endDate: '2027-03-05', totalDays: 2, reason: 'Personal', status: 'PENDING_APPROVAL', leaveSession: 'FULL_DAY' },
+      'GET /v1/leaves/12/routing-history': [],
+      'GET /v1/leaves/12/applicant-ledger': [],
+      'GET /v1/leave-workbench/leaves/12/review-context': leaveReviewFixture,
       'POST /v1/leaves/12/forward': {},
     })
     renderWithProviders(<LeaveSanctionQueuePage />)
     await screen.findByText(/#12/)
-    await user.click(screen.getByRole('button', { name: 'Forward' }))
-    const dialog = screen.getByText(/Forward \/ Recommend/).closest('div')!.parentElement!
+    await user.click(screen.getByRole('button', { name: 'View details' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Leave application review' })
     expect(within(dialog).queryByPlaceholderText(/Search by employee/)).toBeNull()
-    expect(within(dialog).getByText(/frozen proper-channel route/)).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Forward' }))
+    expect(within(dialog).getByText('Next authority · frozen proper-channel route')).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: /I have reviewed/ })).toBeEnabled())
+    expect(within(dialog).getByRole('button', { name: 'Review forward' })).toBeDisabled()
+    await user.click(within(dialog).getByRole('checkbox', { name: /I have reviewed/ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Review forward' }))
+    const confirmation = screen.getByRole('dialog', { name: 'Confirm forward' })
+    await user.click(within(confirmation).getByRole('button', { name: 'Forward' }))
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/v1/leaves/12/forward', { remarks: null }))
   })
 })
+
+

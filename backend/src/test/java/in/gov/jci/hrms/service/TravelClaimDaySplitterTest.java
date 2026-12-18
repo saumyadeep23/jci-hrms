@@ -262,4 +262,22 @@ class TravelClaimDaySplitterTest {
                 TravelClaimDaySplitter.split(claim("OUTSTATION"), List.of(), List.of());
         assertThat(result.days()).isEmpty();
     }
+    @Test
+    void otherDestinationOnLegAndOvernightStayUsesNonXWithoutCityMaster() {
+        var destination = new TravelClaimTourLocation();
+        destination.setOtherDestination("Siliguri", "WB");
+        var journey = leg(1, LocalDate.of(2026, 3, 1), LocalTime.of(9, 0),
+                LocalDate.of(2026, 3, 1), LocalTime.of(13, 0));
+        journey.setTourLocation(destination);
+        var overnight = stay(1, LocalDate.of(2026, 3, 1), 1,
+                LocalDateTime.of(2026, 3, 1, 14, 0), LocalDateTime.of(2026, 3, 2, 9, 0), null);
+        overnight.setTourLocation(destination);
+        var result = (TravelClaimDaySplitter.DaySplitResult.Success)
+                TravelClaimDaySplitter.split(claim("OUTSTATION"), List.of(journey), List.of(overnight));
+        assertThat(result.days()).isNotEmpty().allSatisfy(day -> {
+            assertThat(day.cityCategory()).isEqualTo("OTHERS");
+            assertThat(day.incompleteInput()).isFalse();
+        });
+    }
+
 }

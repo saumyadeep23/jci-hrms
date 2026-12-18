@@ -64,6 +64,22 @@ public class PostHierarchyDiagnosticService {
             }
             activeScanned++;
 
+            var office = p.getRegionalOffice();
+            var dpc = p.getDepartmentalPurchaseCentre();
+            String postingIssue = null;
+            if (office == null && dpc == null) {
+                postingIssue = "No office or DPC is assigned to this post; leave routing cannot resolve its posting.";
+            } else if (office != null && dpc != null) {
+                postingIssue = "Both an office and a DPC are assigned; leave routing requires exactly one posting location.";
+            } else if (office != null && !office.isActive()) {
+                postingIssue = "The assigned office is inactive; leave routing cannot resolve its posting.";
+            } else if (dpc != null && (!dpc.isActive() || dpc.getRegionalOffice() == null || !dpc.getRegionalOffice().isActive())) {
+                postingIssue = "The assigned DPC or its controlling office is missing or inactive; leave routing cannot resolve its posting.";
+            }
+            if (postingIssue != null) {
+                issues.add(issue(p, PostHierarchyIssueCode.CURRENT_POSTING_NOT_RESOLVED, postingIssue, null, null));
+            }
+
             boolean isHoO = hooPostIds.contains(p.getId());
 
             PostMaster op = p.getOperationalReportingPost();
@@ -214,7 +230,7 @@ public class PostHierarchyDiagnosticService {
             case CYCLE_DETECTED -> 0;
             case HOO_HAS_PARENT -> 1;
             case SELF_REFERENCE_OP, SELF_REFERENCE_ADMIN, SELF_REFERENCE_ACCEPT -> 2;
-            case MISSING_OP_REPORTING -> 3;
+            case MISSING_OP_REPORTING, CURRENT_POSTING_NOT_RESOLVED -> 3;
             case ABOLISHED_TARGET -> 4;
             case INACTIVE_TARGET -> 5;
             case VACANT_TARGET -> 6;

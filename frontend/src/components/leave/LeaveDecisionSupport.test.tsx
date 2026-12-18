@@ -18,32 +18,32 @@ beforeEach(() => vi.clearAllMocks())
 
 describe('Workbench decision support', () => {
   it('separates the PENDING current application from SANCTIONED track-record rows', async () => {
-    mockApi({ 'GET /leave-ledger-entries': ledger })
+    mockApi({ 'GET /v1/leaves/50/applicant-ledger': ledger })
     renderWithProviders(<LeaveDecisionSupport application={app} />)
     expect(screen.getByText(/PENDING - not a confirmed absence/)).toBeInTheDocument()
     expect(screen.getByText(/medical treatment/)).toBeInTheDocument()
     expect(await screen.findAllByText('SANCTIONED')).toHaveLength(2)
     expect(screen.getByText(/EL Availed \(Leave Debit\)/)).toBeInTheDocument()
     expect(screen.getByText('-6')).toBeInTheDocument()
-    expect(vi.mocked(apiClient.get)).toHaveBeenCalledWith('/leave-ledger-entries', { params: { employeeId: 5 } })
+    expect(vi.mocked(apiClient.get)).toHaveBeenCalledWith('/v1/leaves/50/applicant-ledger')
   })
 
-  it('says plainly that unit availability / overlapping absence are not provided by the backend, and shows none', async () => {
-    mockApi({ 'GET /leave-ledger-entries': [] })
+  it('says plainly that unit availability / overlapping absence are loaded separately in the review drawer', async () => {
+    mockApi({ 'GET /v1/leaves/50/applicant-ledger': [] })
     renderWithProviders(<LeaveDecisionSupport application={app} />)
-    expect(screen.getByTestId('unit-availability-unavailable')).toHaveTextContent(/not provided by the\s+backend yet/)
+    expect(screen.getByTestId('unit-availability-unavailable')).toHaveTextContent(/available to the current assignee in the workbench review drawer/)
     expect(await screen.findByText(/No sanctioned ledger entries yet/)).toBeInTheDocument()
   })
 
   it('degrades gracefully when the applicant ledger is outside the officer scope', async () => {
-    mockApi({ 'GET /leave-ledger-entries': apiError(403, 'forbidden') })
+    mockApi({ 'GET /v1/leaves/50/applicant-ledger': apiError(403, 'forbidden') })
     renderWithProviders(<LeaveDecisionSupport application={app} />)
-    expect(await screen.findByText(/not available within your access scope/)).toBeInTheDocument()
+    expect(await screen.findByText(/ledger could not be loaded/)).toBeInTheDocument()
   })
 
   it('exposes Commuted Leave medical evidence with verification actions; Reject needs remarks', async () => {
     const user = userEvent.setup()
-    mockApi({ 'GET /leave-ledger-entries': [], 'POST /leave-applications/50/medical-verification': {} })
+    mockApi({ 'GET /v1/leaves/50/applicant-ledger': [], 'POST /leave-applications/50/medical-verification': {} })
     renderWithProviders(<LeaveDecisionSupport application={app} />)
     expect(screen.getByText(/Medical certificate: document attached/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled()
@@ -52,8 +52,10 @@ describe('Workbench decision support', () => {
   })
 
   it('shows no evidence section for ordinary leave', async () => {
-    mockApi({ 'GET /leave-ledger-entries': [] })
+    mockApi({ 'GET /v1/leaves/50/applicant-ledger': [] })
     renderWithProviders(<LeaveDecisionSupport application={{ ...app, commutedCategory: null, medicalDocumentId: null } as LeaveApplicationResponse} />)
     expect(screen.queryByText(/Evidence/)).toBeNull()
   })
 })
+
+

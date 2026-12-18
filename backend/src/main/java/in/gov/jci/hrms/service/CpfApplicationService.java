@@ -6,6 +6,9 @@ import in.gov.jci.hrms.dto.CpfApplicationDocumentSubmission;
 import in.gov.jci.hrms.dto.CpfApplicationEligibilityResponse;
 import in.gov.jci.hrms.dto.CpfApplicationRequest;
 import in.gov.jci.hrms.dto.CpfApplicationResponse;
+import in.gov.jci.hrms.dto.CpfApplicationQueueItem;
+import in.gov.jci.hrms.dto.CpfSanctionPreviewResponse;
+import org.springframework.beans.factory.annotation.Value;
 import in.gov.jci.hrms.dto.CpfApplicationSanctionRequest;
 import in.gov.jci.hrms.dto.CpfRuleDocumentConfig;
 import in.gov.jci.hrms.dto.HeadAllocationResponse;
@@ -39,6 +42,9 @@ import in.gov.jci.hrms.entity.ScaleType;
 import in.gov.jci.hrms.repository.DaRateHistoryRepository;
 import in.gov.jci.hrms.repository.RegularPayFixationRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -90,6 +96,9 @@ public class CpfApplicationService {
     private final RegularPayFixationRepository regularPayFixationRepository;
     private final DaRateHistoryRepository daRateHistoryRepository;
     private final ObjectMapper objectMapper;
+
+    @Value("${cpf.trust.backlog-sanction-date-enabled:${HRMS_CPF_BACKLOG_SANCTION_DATE_ENABLED:true}}")
+    private boolean backlogSanctionDateEnabled = true;
 
     public CpfApplicationService(CpfApplicationRepository applicationRepository, CpfApplicationLedgerAllocationRepository allocationRepository,
                                   CpfWithdrawalPurposeMasterRepository purposeRepository, CpfWithdrawalRuleService ruleService,
@@ -159,6 +168,13 @@ public class CpfApplicationService {
     public CpfApplicationEligibilityResponse checkEligibility(String employeeCode, String purposeCode,
                                                                BigDecimal basicPlusDa, BigDecimal propertyCost, BigDecimal payrollDeductionCapacity,
                                                                BigDecimal outstandingLoan, BigDecimal requestedAmount, Integer tenureMonths) {
+        return checkEligibility(employeeCode, purposeCode, basicPlusDa, propertyCost, payrollDeductionCapacity,
+                outstandingLoan, requestedAmount, tenureMonths, null);
+    }
+
+    private CpfApplicationEligibilityResponse checkEligibility(String employeeCode, String purposeCode,
+                                                               BigDecimal basicPlusDa, BigDecimal propertyCost, BigDecimal payrollDeductionCapacity,
+                                                               BigDecimal outstandingLoan, BigDecimal requestedAmount, Integer tenureMonths, UUID excludedApplicationId) {
         Employee employee = employeeRepository.findByEmployeeCode(employeeCode)
                 .orElseThrow(() -> new BusinessRuleViolationException("No employee found with code " + employeeCode));
         CpfWithdrawalPurposeMaster purpose = purposeRepository.findByCode(purposeCode)
@@ -176,7 +192,9 @@ public class CpfApplicationService {
         var ceiling = ruleEngine.evaluateCeiling(detail, new CpfWithdrawalRuleEngine.CeilingEvaluationContext(
                 effectiveBasicPlusDa, headBalances, propertyCost, payrollDeductionCapacity, effectiveOutstandingLoan));
         var serviceEligibility = ruleEngine.evaluateServiceEligibility(detail, employee, LocalDate.now());
-        var frequency = ruleEngine.evaluateFrequency(detail, employeeCode, purpose.getId(), LocalDate.now());
+        var frequency = excludedApplicationId == null
+                ? ruleEngine.evaluateFrequency(detail, employeeCode, purpose.getId(), LocalDate.now())
+                : ruleEngine.evaluateFrequency(detail, employeeCode, purpose.getId(), LocalDate.now(), excludedApplicationId);
 
         boolean eligible = serviceEligibility.eligible() && frequency.eligible() && ceiling.finalAmount().signum() > 0;
         String reason = !serviceEligibility.eligible() ? serviceEligibility.reason()
@@ -215,6 +233,11 @@ public class CpfApplicationService {
      * to preview yet" states, not errors, at the point the Simulator/wizard first shows a purpose. */
     private RepaymentPreviewResponse buildRepaymentPreview(CpfWithdrawalPurposeMaster purpose, CpfWithdrawalRuleDetail detail,
                                                              BigDecimal previewAmount, Integer requestedTenureMonths) {
+        return buildRepaymentPreview(purpose, detail, previewAmount, requestedTenureMonths, LocalDate.now());
+    }
+
+    private RepaymentPreviewResponse buildRepaymentPreview(CpfWithdrawalPurposeMaster purpose, CpfWithdrawalRuleDetail detail,
+                                                             BigDecimal previewAmount, Integer requestedTenureMonths, LocalDate sanctionDate) {
         boolean carriesRepaymentSchedule = purpose.getType().isRefundable()
                 && detail.getInterestMethod() != null && !detail.getInterestMethod().isBlank();
         if (!carriesRepaymentSchedule || previewAmount.signum() <= 0) {
@@ -226,7 +249,7 @@ public class CpfApplicationService {
         } catch (BusinessRuleViolationException noTenureYet) {
             return null;
         }
-        BigDecimal rate = resolveInterestRate(detail);
+        BigDecimal rate = resolveInterestRate(detail, sanctionDate);
         BigDecimal monthlyPrincipal = loanApplicationService.computeMonthlyRecovery(previewAmount, tenureMonths);
         BigDecimal totalInterest = loanApplicationService.computeTotalInterest(previewAmount, tenureMonths, rate);
         int interestInstallments = loanApplicationService.resolveInterestInstallmentsFromPolicy(tenureMonths);
@@ -351,15 +374,18 @@ public class CpfApplicationService {
 
     @Transactional
     public CpfApplicationResponse sanction(UUID applicationId, CpfApplicationSanctionRequest request) {
-        CpfApplication application = findOrThrow(applicationId);
+        CpfApplication application = applicationRepository.findByIdForUpdate(applicationId).orElseThrow(() -> new BusinessRuleViolationException("CPF application " + applicationId + " not found"));
         if (application.getStatus() != CpfApplicationStatus.APPLIED) {
             throw new BusinessRuleViolationException("Application " + applicationId + " must be APPLIED to sanction but is " + application.getStatus());
         }
         CpfWithdrawalRuleDetail detail = ruleService.requireDetail(application.getRuleVersion());
+        LocalDate sanctionDate = resolveSanctionDate(request.sanctionDate());
 
         // Re-validate against the live ledger/service facts at sanction time, using re-confirmed context.
         var eligibility = checkEligibility(application.getEmployeeCode(), application.getPurpose().getCode(),
-                request.basicPlusDa(), request.propertyCost(), request.payrollDeductionCapacity(), request.outstandingLoan());
+                request.basicPlusDa(), request.propertyCost(), request.payrollDeductionCapacity(), request.outstandingLoan(),
+                request.sanctionedAmount(), request.tenureMonths(), applicationId);
+        if (!eligibility.eligible()) throw new BusinessRuleViolationException(eligibility.eligibilityReason());
         if (request.sanctionedAmount().compareTo(eligibility.eligibleAmount()) > 0) {
             throw new BusinessRuleViolationException("Sanctioned amount " + request.sanctionedAmount() + " exceeds the maximum eligible amount of "
                     + eligibility.eligibleAmount() + " under rule version " + eligibility.ruleVersionTag());
@@ -378,15 +404,24 @@ public class CpfApplicationService {
         BigDecimal emi = null;
         if (carriesRepaymentSchedule) {
             tenureMonths = resolveTenure(detail, request.tenureMonths());
-            BigDecimal rate = resolveInterestRate(detail);
+            BigDecimal rate = resolveInterestRate(detail, sanctionDate);
             loanApplicationService.computeTotalInterest(request.sanctionedAmount(), tenureMonths, rate); // validated reuse of the existing formula; totalInterest itself isn't tracked on cpf_application (no column for it)
             emi = request.sanctionedAmount().divide(BigDecimal.valueOf(tenureMonths), 2, RoundingMode.HALF_UP);
         }
 
+        Employee employee = employeeRepository.findByEmployeeCode(application.getEmployeeCode()).orElseThrow();
+        Map<String, BigDecimal> balances = resolveHeadBalances(employee.getId());
+        Map<String, BigDecimal> debits = request.headDebits() != null ? request.headDebits()
+                : ruleEngine.allocateDebitAcrossHeads(detail, request.sanctionedAmount(), balances).debitByHeadCode();
+        validateSanctionDebits(detail, request.sanctionedAmount(), balances, debits);
+        persistSanctionDebits(application, debits);
         application.setSanctionedAmount(request.sanctionedAmount());
         application.setTenureMonths(tenureMonths);
         application.setCalculatedEmi(emi);
         application.setSanctionedAt(Instant.now());
+        application.setSanctionDate(sanctionDate);
+        application.setRecoveryStartDate(carriesRepaymentSchedule && sanctionDate.isBefore(LocalDate.now())
+                ? java.time.YearMonth.from(sanctionDate).plusMonths(1).atDay(1) : null);
         application.setStatus(CpfApplicationStatus.SANCTIONED);
         return CpfApplicationResponse.from(application);
     }
@@ -413,7 +448,7 @@ public class CpfApplicationService {
      */
     @Transactional
     public CpfApplicationResponse disburse(UUID applicationId) {
-        CpfApplication application = findOrThrow(applicationId);
+        CpfApplication application = applicationRepository.findByIdForUpdate(applicationId).orElseThrow(() -> new BusinessRuleViolationException("CPF application " + applicationId + " not found"));
         if (application.getStatus() == CpfApplicationStatus.DISBURSED) {
             return CpfApplicationResponse.from(application,
                     loanApplicationRepository.findByCpfApplicationId(application.getId()).map(CpfLoanApplication::getId).orElse(null));
@@ -426,24 +461,18 @@ public class CpfApplicationService {
                 .orElseThrow(() -> new BusinessRuleViolationException("No employee found with code " + application.getEmployeeCode()));
 
         Map<String, BigDecimal> headBalances = resolveHeadBalances(employee.getId());
-        var allocation = ruleEngine.allocateDebitAcrossHeads(detail, application.getSanctionedAmount(), headBalances);
-
-        Map<String, CpfHeadMaster> headsByCode = new LinkedHashMap<>();
-        for (String code : allocation.debitByHeadCode().keySet()) {
-            headRepository.findByCode(code).ifPresent(h -> headsByCode.put(code, h));
-        }
-        for (var entry : allocation.debitByHeadCode().entrySet()) {
-            if (entry.getValue().signum() > 0) {
-                CpfHeadMaster head = headsByCode.get(entry.getKey());
-                if (head != null) {
-                    allocationRepository.save(new CpfApplicationLedgerAllocation(application, head, entry.getValue()));
-                }
-            }
-        }
-
-        postLedgerWithdrawal(employee, application, allocation.debitByHeadCode());
-
+        var savedAllocations = allocationRepository.findByApplication_Id(applicationId);
+        Map<String, BigDecimal> debits = new LinkedHashMap<>();
+        savedAllocations.forEach(row -> debits.merge(row.getHead().getCode(), row.getAllocatedAmount(), BigDecimal::add));
+        // Pre-upgrade sanctions have no saved split; retain their existing automatic allocation path.
+        if (savedAllocations.isEmpty()) debits.putAll(ruleEngine.allocateDebitAcrossHeads(detail, application.getSanctionedAmount(), headBalances).debitByHeadCode());
+        validateSanctionDebits(detail, application.getSanctionedAmount(), headBalances, debits);
+        if (savedAllocations.isEmpty()) persistSanctionDebits(application, debits);
         Instant disbursedAt = Instant.now();
+        if (application.getPurpose().getType().isRefundable() && application.getRecoveryStartDate() == null) {
+            application.setRecoveryStartDate(java.time.YearMonth.from(disbursedAt.atZone(java.time.ZoneId.systemDefault())).plusMonths(1).atDay(1));
+        }
+        postLedgerWithdrawal(employee, application, debits);
         application.setStatus(CpfApplicationStatus.DISBURSED);
         application.setDisbursedAt(disbursedAt);
 
@@ -476,8 +505,9 @@ public class CpfApplicationService {
         CpfLoanApplication loan = new CpfLoanApplication(loanApplicationService.generateLoanApplicationNo(), employee,
                 CpfLoanType.REFUNDABLE_LOAN, application.getPurpose().getCode(), application.getAppliedAmount());
         loan.setCpfApplicationId(application.getId());
+        loan.setRecoveryStartDate(application.getRecoveryStartDate());
         loan.setSanctionOrderNo(application.getApplicationNumber());
-        loan.setSanctionDate(application.getSanctionedAt() != null
+        loan.setSanctionDate(application.getSanctionDate() != null ? application.getSanctionDate() : application.getSanctionedAt() != null
                 ? application.getSanctionedAt().atZone(java.time.ZoneId.systemDefault()).toLocalDate() : LocalDate.now());
         loan.setSanctionedAmount(application.getSanctionedAmount());
         loan.setTotalInstallments(tenureMonths);
@@ -485,7 +515,7 @@ public class CpfApplicationService {
         loan.setOutstandingBalance(application.getSanctionedAmount());
         loan.setRecoveryPhase(CpfLoanRecoveryPhase.PRINCIPAL);
 
-        BigDecimal effectiveRate = resolveInterestRate(detail);
+        BigDecimal effectiveRate = resolveInterestRate(detail, loan.getSanctionDate());
         BigDecimal totalInterest = loanApplicationService.computeTotalInterest(application.getSanctionedAmount(), tenureMonths, effectiveRate);
         int interestInstallments = loanApplicationService.resolveInterestInstallmentsFromPolicy(tenureMonths);
         loan.setInterestRate(effectiveRate);
@@ -501,7 +531,7 @@ public class CpfApplicationService {
 
     @Transactional
     public CpfApplicationResponse reject(UUID applicationId) {
-        CpfApplication application = findOrThrow(applicationId);
+        CpfApplication application = applicationRepository.findByIdForUpdate(applicationId).orElseThrow(() -> new BusinessRuleViolationException("CPF application " + applicationId + " not found"));
         if (application.getStatus() != CpfApplicationStatus.APPLIED) {
             throw new BusinessRuleViolationException("Application " + applicationId + " must be APPLIED to reject but is " + application.getStatus());
         }
@@ -511,6 +541,106 @@ public class CpfApplicationService {
 
     public List<CpfApplicationResponse> findByEmployee(String employeeCode) {
         return applicationRepository.findByEmployeeCodeOrderByCreatedAtDesc(employeeCode).stream().map(CpfApplicationResponse::from).toList();
+    }
+
+    public Page<CpfApplicationQueueItem> listApplications(int page, int size) {
+        var pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)),
+                Sort.by("createdAt").descending().and(Sort.by("id")));
+        return applicationRepository.findAll(pageable).map(application -> new CpfApplicationQueueItem(
+                CpfApplicationResponse.from(application),
+                employeeRepository.findByEmployeeCode(application.getEmployeeCode()).map(Employee::getFullName).orElse(application.getEmployeeCode()),
+                application.getPurpose().getName(), application.getPurpose().getType().isRefundable()));
+    }
+
+    /** Read-only, live sanction workbench. Corpus figures remain current; selecting a backlog date
+     * changes the effective sanction date/rate, never the actual action timestamp or past ledger rows. */
+    public CpfSanctionPreviewResponse previewSanction(UUID id, CpfApplicationSanctionRequest request) {
+        CpfApplication application = findOrThrow(id);
+        LocalDate effectiveDate = resolveSanctionDate(request.sanctionDate());
+        Employee employee = employeeRepository.findByEmployeeCode(application.getEmployeeCode()).orElseThrow();
+        CpfWithdrawalRuleDetail detail = ruleService.requireDetail(application.getRuleVersion());
+        var eligibility = checkEligibility(application.getEmployeeCode(), application.getPurpose().getCode(),
+                request.basicPlusDa(), request.propertyCost(), request.payrollDeductionCapacity(), request.outstandingLoan(),
+                request.sanctionedAmount(), request.tenureMonths(), id);
+        Map<String, BigDecimal> balances = resolveHeadBalances(employee.getId());
+        var allocation = ruleEngine.allocateDebitAcrossHeads(detail, request.sanctionedAmount(), balances);
+        Map<String, BigDecimal> debits = request.headDebits() != null ? request.headDebits() : allocation.debitByHeadCode();
+        var allowedHeads = ruleEngine.resolveEligibleHeadsOrdered(detail).stream().map(h -> h.getHead().getCode()).collect(java.util.stream.Collectors.toSet());
+        var heads = List.of("HEAD_A", "HEAD_B", "HEAD_C").stream().map(code -> {
+            BigDecimal balance = balances.getOrDefault(code, BigDecimal.ZERO);
+            BigDecimal debit = java.util.Objects.requireNonNullElse(debits.get(code), BigDecimal.ZERO);
+            String name = headRepository.findByCode(code).map(CpfHeadMaster::getName).orElse(code);
+            return new CpfSanctionPreviewResponse.HeadBalance(code, name, balance, debit, balance.subtract(debit), allowedHeads.contains(code));
+        }).toList();
+        var history = ledgerRepository.findByEmployee_IdOrderByValueDateAscIdAsc(employee.getId()).stream()
+                .filter(entry -> entry.getEntryType() == CpfLedgerEntryType.LOAN_WITHDRAWAL || entry.getEntryType() == CpfLedgerEntryType.FINAL_SETTLEMENT
+                        || java.util.stream.Stream.of(entry.getSancCpfLoan(), entry.getSancNrwEe(), entry.getSancNrwEr(), entry.getSancNrwVpf())
+                        .filter(java.util.Objects::nonNull).anyMatch(value -> value.signum() > 0))
+                .filter(entry -> withdrawalTotal(entry).signum() > 0)
+                .sorted(java.util.Comparator.comparing(CpfTrustMemberLedgerEntry::getValueDate).reversed()
+                        .thenComparing(CpfTrustMemberLedgerEntry::getId, java.util.Comparator.reverseOrder()))
+                .map(entry -> new CpfSanctionPreviewResponse.PreviousWithdrawal(entry.getId(), entry.getValueDate(),
+                        entry.getReferenceDocNo(), entry.getRemarks(), entry.getEeShareDebit(), entry.getVpfDebit(),
+                        entry.getErShareDebit(), withdrawalTotal(entry))).toList();
+        boolean valid = application.getStatus() == CpfApplicationStatus.APPLIED && eligibility.eligible()
+                && request.sanctionedAmount().compareTo(eligibility.eligibleAmount()) <= 0;
+        String message = valid ? null : application.getStatus() != CpfApplicationStatus.APPLIED ? "Application is no longer awaiting sanction."
+                : !eligibility.eligible() ? eligibility.eligibilityReason() : "Sanctioned amount exceeds the current eligible amount.";
+        RepaymentPreviewResponse repayment = buildRepaymentPreview(application.getPurpose(), detail,
+                request.sanctionedAmount(), request.tenureMonths(), effectiveDate);
+        if (application.getPurpose().getType().isRefundable() && repayment == null) {
+            valid = false;
+            message = "Enter a tenure within the configured limits to preview recovery.";
+        }
+        try { validateSanctionDebits(detail, request.sanctionedAmount(), balances, debits); }
+        catch (BusinessRuleViolationException invalidSplit) { valid = false; message = invalidSplit.getMessage(); }
+        return new CpfSanctionPreviewResponse(LocalDate.now(), effectiveDate, backlogSanctionDateEnabled,
+                ledgerRepository.findFirstByEmployee_IdOrderByValueDateDescIdDesc(employee.getId()).map(CpfTrustMemberLedgerEntry::getValueDate).orElse(null),
+                heads, eligibility, repayment, history, valid, message,
+                repayment == null ? null : java.time.YearMonth.from(effectiveDate).plusMonths(1));
+    }
+
+    private BigDecimal withdrawalTotal(CpfTrustMemberLedgerEntry entry) {
+        if (entry.getTotalDebit() != null && entry.getTotalDebit().signum() > 0) return entry.getTotalDebit();
+        return java.util.stream.Stream.of(entry.getSancCpfLoan(), entry.getSancNrwEe(), entry.getSancNrwEr(), entry.getSancNrwVpf())
+                .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private void validateSanctionDebits(CpfWithdrawalRuleDetail detail, BigDecimal amount,
+                                        Map<String, BigDecimal> balances, Map<String, BigDecimal> debits) {
+        var allowed = ruleEngine.resolveEligibleHeadsOrdered(detail).stream().map(h -> h.getHead().getCode())
+                .collect(java.util.stream.Collectors.toSet());
+        BigDecimal total = BigDecimal.ZERO;
+        for (var entry : debits.entrySet()) {
+            String code = entry.getKey(); BigDecimal value = entry.getValue();
+            if (!balances.containsKey(code)) throw new BusinessRuleViolationException("Unknown CPF debit head: " + code);
+            if (value == null || value.signum() < 0 || value.stripTrailingZeros().scale() > 2) {
+                throw new BusinessRuleViolationException("Debit for " + code + " must be a non-negative amount with at most two decimal places.");
+            }
+            if (value.signum() > 0 && !allowed.contains(code)) throw new BusinessRuleViolationException("Debit from " + code + " is not permitted for this purpose.");
+            if (value.compareTo(balances.get(code)) > 0) throw new BusinessRuleViolationException("Debit from " + code + " exceeds its available balance; review the sanctioned split.");
+            total = total.add(value);
+        }
+        if (total.compareTo(amount) != 0) throw new BusinessRuleViolationException("Head-wise debit total must equal the sanctioned amount.");
+    }
+
+    private void persistSanctionDebits(CpfApplication application, Map<String, BigDecimal> debits) {
+        for (var entry : debits.entrySet()) {
+            if (entry.getValue().signum() > 0) {
+                var head = headRepository.findByCode(entry.getKey()).orElseThrow(() ->
+                        new BusinessRuleViolationException("CPF debit head is not configured: " + entry.getKey()));
+                allocationRepository.save(new CpfApplicationLedgerAllocation(application, head, entry.getValue()));
+            }
+        }
+    }
+
+    private LocalDate resolveSanctionDate(LocalDate requested) {
+        LocalDate today = LocalDate.now();
+        if (requested != null && requested.isAfter(today)) throw new BusinessRuleViolationException("Sanction date cannot be in the future.");
+        if (!backlogSanctionDateEnabled && requested != null && !requested.equals(today)) {
+            throw new BusinessRuleViolationException("Backlog date entry is disabled; sanction date must be the server action date.");
+        }
+        return requested != null && backlogSanctionDateEnabled ? requested : today;
     }
 
     private void postLedgerWithdrawal(Employee employee, CpfApplication application, Map<String, BigDecimal> debitByHeadCode) {
@@ -539,7 +669,8 @@ public class CpfApplicationService {
         entry.setTotalDebit(eeShareDebit.add(erShareDebit).add(vpfDebit));
         entry.setReferenceDocNo(application.getApplicationNumber());
         entry.setRemarks("CPF withdrawal disbursed against rule-driven application " + application.getApplicationNumber()
-                + " (rule " + application.getRuleVersion().getVersionTag() + ")");
+                + " (rule " + application.getRuleVersion().getVersionTag() + "; sanction date " + application.getSanctionDate()
+                + (application.getRecoveryStartDate() == null ? "" : "; recovery from " + java.time.YearMonth.from(application.getRecoveryStartDate())) + ")");
         ledgerRepository.save(entry);
     }
 
@@ -566,10 +697,14 @@ public class CpfApplicationService {
     }
 
     private BigDecimal resolveInterestRate(CpfWithdrawalRuleDetail detail) {
+        return resolveInterestRate(detail, LocalDate.now());
+    }
+
+    private BigDecimal resolveInterestRate(CpfWithdrawalRuleDetail detail, LocalDate sanctionDate) {
         if (detail.getInterestRateAnnual() != null && detail.getInterestRateAnnual().signum() > 0) {
             return detail.getInterestRateAnnual();
         }
-        String finYear = IncomingFundTransferService.financialYearFor(LocalDate.now());
+        String finYear = IncomingFundTransferService.financialYearFor(sanctionDate);
         return rateResolutionService.resolveStatutoryRate(finYear).loanRate();
     }
 

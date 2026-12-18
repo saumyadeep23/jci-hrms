@@ -1,0 +1,9 @@
+# Leave reviewer ledger access and review acknowledgement — 4 November 2026
+
+The denied request reported from the CMD workbench was `/leave-ledger-entries?employeeId=...`, which is protected for self/HR/finance access. The drawer now calls `/api/v1/leaves/{id}/applicant-ledger`. This endpoint applies the same application relationships as routing history (current assignee, original approver, applicant, or HR_ADMIN), resolves the employee from the application, and does not expand the generic employee-ledger permissions. Security tests cover a current assignee without HR/finance roles, unrelated users, anonymous users, and attempts to supply another employee ID.
+
+Inbox Forward/Sanction/Reject shortcuts and legacy station-action dialogs were removed. All inbox requests open the review drawer through View details. Required application, audit, context, ledger and applicable evidence queries must succeed before the acknowledgement checkbox is enabled. Workflow selection and confirmation buttons require the officer to check: "I have reviewed the application details, leave account, evidence and routing information." Changes to the loaded application, Link Officer, account/context or evidence invalidate the local acknowledgement. Technical retrieval failures block decisions and provide retry controls. This is a UI acknowledgement of the officer's review; it cannot prove the officer read every field, and existing server action authorization remains authoritative.
+
+Validation: 72 backend tests and 20 frontend tests passed; TypeScript, lint and production builds passed. Deployed to UAT; backend health UP, workbench HTTP 200, anonymous ledger request 401. No live leave action was performed during verification. CMD-account acceptance requires its signed-in browser session.
+
+Rollback artifacts: `backups/leave-review-gate-20261104/`. Isolated releases: `backend/target-review-gate-release/` and `frontend/dist-review-gate-release/`.

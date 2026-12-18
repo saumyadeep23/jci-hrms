@@ -695,6 +695,27 @@ class LeaveApplicationServiceTest {
     }
 
     @Test
+    void forward_queuesEmailForResolvedOfficerAfterUpdatingAssignment() {
+        LeaveApplication application = applicationFrom(APPLICATION_ID, validRequest());
+        application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);
+        Employee actor = employeeWithId(20L, "EMP-020", "Ravi");
+        Employee next = employeeWithId(21L, "EMP-021", "Next");
+        application.setCurrentAssignedTo(actor);
+        when(leaveApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        when(employeeRepository.findById(20L)).thenReturn(Optional.of(actor));
+        var resolver = org.mockito.Mockito.mock(LeaveSanctionAuthorityResolver.class);
+        when(resolver.nextLeaveAssignee(APPLICATION_ID, 20L)).thenReturn(next);
+        leaveApplicationService.setSanctionAuthorityResolver(resolver);
+        var notifications = org.mockito.Mockito.mock(LeaveForwardingNotificationService.class);
+        leaveApplicationService.setForwardingNotifications(notifications);
+
+        leaveApplicationService.forward(APPLICATION_ID, 99L, "Reviewed", 20L);
+
+        assertThat(application.getCurrentAssignedTo()).isSameAs(next);
+        org.mockito.Mockito.verify(notifications).enqueue(java.util.List.of(application), actor, "Reviewed");
+    }
+
+    @Test
     void forward_whenCompetentAuthorityIsNotConfigured_failsSafely() {
         LeaveApplication application = applicationFrom(APPLICATION_ID, validRequest());
         application.setStatus(LeaveApplicationStatus.PENDING_APPROVAL);

@@ -47,6 +47,25 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class IdaProjectionEngineTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "83560,15,1420.52", "127930,30,4349.62", "89700,20,2033.20",
+            "54650,15,929.05", "23510,32,852.63"
+    })
+    void encashmentArrear_usesHistoricalBasicAndOctoberPaymentWindow(String basic, String days, String expected) {
+        var app = new in.gov.jci.hrms.entity.LeaveEncashmentApplication(employee,
+                in.gov.jci.hrms.entity.EncashmentType.IN_SERVICE_EL, new BigDecimal(days), BigDecimal.ZERO);
+        ReflectionTestUtils.setField(app, "basicPayApplied", new BigDecimal(basic));
+        ReflectionTestUtils.setField(app, "payDivisor", 30);
+        when(encashmentRepository.findSettledInWindow(any(), any(), any())).thenReturn(List.of(app));
+        BigDecimal result = ReflectionTestUtils.invokeMethod(service, "leaveEncashmentArrear", employee,
+                LocalDate.of(2026, 10, 1), java.time.YearMonth.of(2026, 10), new BigDecimal("3.4"));
+        assertThat(result).isEqualByComparingTo(expected);
+        verify(encashmentRepository).findSettledInWindow(1L,
+                LocalDate.of(2026, 10, 1).atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant(),
+                LocalDate.of(2026, 10, 31).atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant());
+    }
+
     @Mock private DaProjectionBatchRepository batchRepository;
     @Mock private DaProjectionEmployeeRepository projectionEmployeeRepository;
     @Mock private DaProjectionMonthlyBreakupRepository monthlyBreakupRepository;
@@ -58,6 +77,9 @@ class IdaProjectionEngineTest {
     @Mock private PayrollStatutoryParameterRepository payrollStatutoryParameterRepository;
     @Mock private LeaveEncashmentApplicationRepository encashmentRepository;
 
+    @Mock private in.gov.jci.hrms.repository.PayrollMonthlyHeadItemRepository headItemRepository;
+    @Mock private in.gov.jci.hrms.repository.TransportAllowanceRateRepository transportRateRepository;
+
     private IdaProjectionEngineService service;
     private Employee employee;
 
@@ -65,7 +87,7 @@ class IdaProjectionEngineTest {
     void setUp() {
         service = new IdaProjectionEngineService(batchRepository, projectionEmployeeRepository, monthlyBreakupRepository,
                 daRateHistoryRepository, employeeRepository, regularPayFixationRepository, payrollBatchRepository,
-                payrollMonthlyRecordRepository, payrollStatutoryParameterRepository, encashmentRepository);
+                payrollMonthlyRecordRepository, payrollStatutoryParameterRepository, encashmentRepository, headItemRepository, transportRateRepository);
 
         Department department = new Department("ENG", "Engineering");
         Designation designation = new Designation("Manager");
@@ -89,7 +111,7 @@ class IdaProjectionEngineTest {
     }
 
     @Test
-    void executeSimulation_retroMonthWithLwp_proratesDeltaDaByPaidDays() {
+    void executeSimulation_retroMonthWithLwp_doesNotProrateEarnedBasicTwice() {
         // Order effective 01-Jul-2026, drawal in Aug-2026 => exactly one retro month: Jul-2026.
         LocalDate effectiveFrom = LocalDate.of(2026, 7, 1);
         when(daRateHistoryRepository.findTopByScaleTypeAndActiveTrueAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
@@ -105,6 +127,9 @@ class IdaProjectionEngineTest {
                 "HO", "Manager", "Z", "IDA", 31);
         record.setBasicPay(new BigDecimal("50000.00"));
         record.setDaysPresent(new BigDecimal("28.0")); // 3 days LWP out of 31
+        ReflectionTestUtils.setField(record, "tranId", 100L);
+        when(headItemRepository.findByRecord_TranIdAndHeadCount(100L, 10))
+                .thenReturn(Optional.of(new in.gov.jci.hrms.entity.PayrollMonthlyHeadItem(record, 10, new BigDecimal("2773.80"))));
         when(payrollMonthlyRecordRepository.findByBatch_IdAndEmployee_Id(50L, 1L)).thenReturn(Optional.of(record));
 
         service.executeSimulation(ScaleType.IDA, new BigDecimal("55.70"), effectiveFrom, 8, 2026, null);
@@ -115,16 +140,23 @@ class IdaProjectionEngineTest {
         assertThat(julyBreakup.getSalMonth()).isEqualTo(7);
         assertThat(julyBreakup.getTotalDays()).isEqualTo(31);
         assertThat(julyBreakup.getPaidDays()).isEqualByComparingTo("28.0");
-        // deltaDa = 50000 * (55.70-54.10)/100 * 28/31 = 800 * 28/31 = 722.58 (HALF_UP to 2dp)
-        assertThat(julyBreakup.getDeltaDa()).isEqualByComparingTo("722.58");
+        // Stored basic is already earned basic: 50000 * (55.70-54.10)/100 = 800.00.
+        assertThat(julyBreakup.getDeltaDa()).isEqualByComparingTo("800.00");
         // CPF scheme: employee 12% of delta, employer (JCPF) 12% of delta.
-        assertThat(julyBreakup.getEmployeeCpfArrear()).isEqualByComparingTo("86.71");
-        assertThat(julyBreakup.getEmployerJcpfArrear()).isEqualByComparingTo("86.71");
+        assertThat(julyBreakup.getEmployeeCpfArrear()).isEqualByComparingTo("96.00");
+        assertThat(julyBreakup.getEmployerJcpfArrear()).isEqualByComparingTo("96.00");
         assertThat(julyBreakup.getEmployeeNpsArrear()).isEqualByComparingTo("0.00");
+        // Paid transport includes old DA: 2773.80 / 1.541 * 1.6% = 28.80.
+        assertThat(julyBreakup.getTransportArrear()).isEqualByComparingTo("28.80");
+        assertThat(julyBreakup.getEmployerNpsArrear()).isEqualByComparingTo("80.00");
+        assertThat(julyBreakup.getEmployerCostMonthly()).isEqualByComparingTo("1004.80");
     }
 
-    @Test
-    void executeSimulation_openCurrentMonth_usesCurrentBasicAndAssumesFullMonthPaid() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void executeSimulation_openCurrentMonth_bothEmployerHeadsApplyForCpfAndNps(boolean nps) {
+        ReflectionTestUtils.setField(employee, "npsEligible", nps);
+        ReflectionTestUtils.setField(employee, "pranNumber", nps ? "TEST-PRAN" : null);
         // Order effective 01-Aug-2026, drawal in Aug-2026 => zero retro months, but the projection window
         // (effectiveFrom..drawal-1) is empty here; use a same-month-as-open-current-month scenario instead:
         // effectiveFrom in the PAST with drawal this same open month, and no payroll_batches row exists for
@@ -149,5 +181,8 @@ class IdaProjectionEngineTest {
         assertThat(augBreakup.getActualBasicPay()).isEqualByComparingTo("60000.00");
         // deltaDa = 60000 * 1.60/100 * 31/31 = 960.00
         assertThat(augBreakup.getDeltaDa()).isEqualByComparingTo("960.00");
+        assertThat(augBreakup.getEmployerJcpfArrear()).isEqualByComparingTo("115.20");
+        assertThat(augBreakup.getEmployerNpsArrear()).isEqualByComparingTo("96.00");
+        assertThat(augBreakup.getEmployerCostMonthly()).isEqualByComparingTo("1171.20");
     }
 }

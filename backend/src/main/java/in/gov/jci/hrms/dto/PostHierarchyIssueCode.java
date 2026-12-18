@@ -2,6 +2,8 @@ package in.gov.jci.hrms.dto;
 
 /** Reason codes for post hierarchy diagnostic findings. */
 public enum PostHierarchyIssueCode {
+    /** Posting cannot resolve to exactly one active office or DPC and controlling office. */
+    CURRENT_POSTING_NOT_RESOLVED,
     /** Active, non-HoO post has no operational reporting parent. */
     MISSING_OP_REPORTING,
     /** The designated HoO post carries a non-null op/admin/accepting parent link. */

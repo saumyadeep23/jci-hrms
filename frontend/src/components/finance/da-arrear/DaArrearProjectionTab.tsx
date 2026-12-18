@@ -141,7 +141,7 @@ export function DaArrearProjectionTab({ onCommitted }: { onCommitted: () => void
           <DaProjectionSummaryCards batch={batch} employees={employeesQuery.data ?? []} />
           {employeesQuery.isLoading && <LoadingState label="Loading employee schedules..." />}
           {employeesQuery.isError && <ErrorState message="Could not load the employee arrear schedule." />}
-          {employeesQuery.data && <EmployeeArrearScheduleTable employees={employeesQuery.data} />}
+          {employeesQuery.data && <EmployeeArrearScheduleTable employees={employeesQuery.data} batchId={batch.id} />}
 
           <Card className="sticky bottom-0 z-10 mt-6">
             <div className="flex flex-wrap justify-end gap-2">

@@ -11,5 +11,14 @@ public record TravelClaimRoadLegCalculation(
         String reason,
         Long policyRowId,
         String fareBasis,
-        BigDecimal eligibleAmount
-) {}
+        BigDecimal eligibleAmount,
+        BigDecimal ceilingAmount,
+        Boolean actualFareClaim,
+        BigDecimal claimedActualAmount,
+        Boolean billProvided
+) {
+    public TravelClaimRoadLegCalculation(Long legId, int sequenceNo, String roadVehicleType, String state,
+            String reason, Long policyRowId, String fareBasis, BigDecimal eligibleAmount) {
+        this(legId, sequenceNo, roadVehicleType, state, reason, policyRowId, fareBasis, eligibleAmount, null, null, null, null);
+    }
+}

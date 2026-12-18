@@ -20,6 +20,6 @@ class IsolatedDatabaseIT {
         // Clean-database path: Flyway applied the authoritative baseline B117 (SQL_BASELINE) and did NOT replay the legacy V1..V116; anything after 117 is a forward migration.
         assertThat(jdbc.queryForList("select version || ':' || type from flyway_schema_history where success and version::int <= 117 order by installed_rank", String.class)).containsExactly("117:SQL_BASELINE");
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version::int < 117", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from roles", Integer.class)).as("RBAC reference data comes from the baseline").isEqualTo(21);
+        assertThat(jdbc.queryForObject("select count(*) from roles", Integer.class)).as("Baseline roles plus the IPR Vigilance Officer and CVO roles (V294)").isEqualTo(23);
     }
 }

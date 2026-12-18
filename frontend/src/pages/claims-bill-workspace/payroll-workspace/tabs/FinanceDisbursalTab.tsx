@@ -20,12 +20,12 @@ import { usePayrollWorkspace } from '../PayrollWorkspaceContext'
  */
 export function FinanceDisbursalTab() {
   const { selectedBatch } = usePayrollWorkspace()
-  const { hasRole } = useAuth()
+  const { hasRole, hasPermission } = useAuth()
   const { show } = useToast()
   const queryClient = useQueryClient()
   const [approveRemarks, setApproveRemarks] = useState('')
 
-  const canActOnFinance = hasRole('HR_ADMIN', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB')
+  const canActOnFinance = hasRole('HR_ADMIN', 'FINANCE_ADMIN', 'FIN_ADMIN_DISB') || hasPermission?.('PAYROLL_FINALIZE')
 
   const approveMutation = useMutation({
     mutationFn: async () =>
@@ -38,9 +38,7 @@ export function FinanceDisbursalTab() {
   })
 
   if (!selectedBatch) return <EmptyState message="Select a payroll batch using the context selector above." />
-  if (selectedBatch.historicalImport) {
-    return <EmptyState message="This is a historical imported batch - it was already disbursed before HRMS." />
-  }
+  const alreadyPaid = selectedBatch.paymentStatus === 'PAID' || selectedBatch.status === 'DISBURSED' || !!selectedBatch.disbursedAt
 
   return (
     <div className="space-y-6">
@@ -78,7 +76,8 @@ export function FinanceDisbursalTab() {
         </Card>
       )}
 
-      {canActOnFinance && selectedBatch.status === 'HR_FINALIZED' && (
+      {selectedBatch.historicalImport && <Card><p className="text-sm text-slate-600">Imported payroll figures are retained. HR finalisation and Finance approval are required before any outstanding payment is released.</p></Card>}
+      {canActOnFinance && !alreadyPaid && selectedBatch.status === 'HR_FINALIZED' && (
         <Card>
           <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700"><ShieldCheck size={16} /> Finance Approval</h2>
           <textarea
@@ -92,7 +91,7 @@ export function FinanceDisbursalTab() {
         </Card>
       )}
 
-      {canActOnFinance && selectedBatch.status === 'FINANCE_APPROVED' && (
+      {canActOnFinance && !alreadyPaid && selectedBatch.status === 'FINANCE_APPROVED' && (
         <Card>
           <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700"><Banknote size={16} /> Disbursement</h2>
           <p className="mb-3 text-xs text-slate-600">
@@ -102,7 +101,7 @@ export function FinanceDisbursalTab() {
         </Card>
       )}
 
-      {selectedBatch.status === 'DISBURSED' && <Card><p className="text-sm text-emerald-700">This batch has been disbursed.</p></Card>}
+      {alreadyPaid && <Card><p className="text-sm text-emerald-700">Payment is already recorded for this batch. No additional disbursement is available.</p></Card>}
     </div>
   )
 }

@@ -194,6 +194,94 @@ class LeaveSanctionAuthorityResolverTest {
   verify(authorityPosts,never()).findEffective(eq("DPC_MANAGER"),any(),any());
  }
 
+ @Test void belowE1_usesApplicantsThreePostStages_andAcceptingAuthorityAsFinal(){
+  acceptingRule(10);
+  Employee admin=employee(4,"ADMIN",department,designation(4,4));
+  PostMaster adminPost=post(4,"ADMIN-POST",admin.getDesignation());
+  applicantPost.setAdministrativeReportingPost(adminPost);
+  when(incumbencies.findByPostIdAndActiveTrue(4L)).thenReturn(List.of(inc(adminPost,admin)));
+  // Deliberately different from the officers' own reporting chain.
+  roPost.setOperationalReportingPost(null);
+  routeToMd();
+  var result=resolver.resolve(1L,date);
+  assertThat(result.route()).extracting(n->n.employee().getId()).containsExactly(2L,4L,3L);
+  assertThat(result.route()).extracting(LeaveSanctionAuthorityResolver.RouteNode::type)
+      .containsExactly("REPORTING_AUTHORITY","REPORTING_AUTHORITY","SANCTIONING_AUTHORITY");
+  assertThat(result.sanctionAuthority()).isSameAs(md);
+  assertThat(result.authority().post()).isSameAs(mdPost);
+  verifyNoInteractions(authorityPosts,postAuthorityResolver);
+ }
+
+ @Test void belowE1_sharedReportingAndAcceptingOfficer_appearsOnceAtEnd(){
+  acceptingRule(15); applicantPost.setAdministrativeReportingPost(roPost);
+  applicantPost.setAcceptingAuthorityPost(roPost);
+  var result=resolver.resolve(1L,date);
+  assertThat(result.route()).hasSize(1);
+  assertThat(result.route().get(0).type()).isEqualTo("SANCTIONING_AUTHORITY");
+  assertThat(result.sanctionAuthority()).isSameAs(ro);
+ }
+
+ @Test void belowE1_missingAcceptingAuthority_isUnresolvedWithoutFallback(){
+  acceptingRule(11); applicantPost.setAcceptingAuthorityPost(null);
+  assertThatThrownBy(()->resolver.resolve(1L,date)).hasMessage("ACCEPTING_AUTHORITY_POST_NOT_CONFIGURED");
+  verifyNoInteractions(authorityPosts,postAuthorityResolver);
+ }
+
+ @Test void belowE1_vacantAcceptingPost_isUnresolved(){
+  acceptingRule(12);
+  when(incumbencies.findByPostIdAndActiveTrue(3L)).thenReturn(List.of());
+  assertThatThrownBy(()->resolver.resolve(1L,date)).hasMessage("REPORTING_POST_HAS_NO_INCUMBENT");
+ }
+
+ @Test void belowE1_selfAcceptingPost_isRejected(){
+  acceptingRule(13); applicantPost.setAcceptingAuthorityPost(applicantPost);
+  assertThatThrownBy(()->resolver.resolve(1L,date)).hasMessage("SELF_SANCTION_NOT_ALLOWED");
+ }
+
+ @Test void e1_keepsExistingDepartmentRule(){
+  LeaveSanctionRule accepting=acceptingRule(9);
+  LeaveSanctionRule existing=rule("EXISTING",90,mdRole,department,8,15,"GLOBAL");
+  when(rules.findEffective(date)).thenReturn(List.of(accepting,existing));
+  postAuthority(PostAuthorityType.HEAD_OF_ORGANISATION,PostAuthorityResolver.ScopeKey.NONE,md,mdPost);
+  routeToMd();
+  assertThat(resolver.resolve(1L,date).rule().getRuleCode()).isEqualTo("EXISTING");
+ }
+
+ @Test void belowE1_leaveCategoryOverrideStillTakesPrecedence(){
+  acceptingRule(10);
+  when(functionalRoles.findByRoleCode("MANAGING_DIRECTOR")).thenReturn(Optional.of(mdRole));
+  postAuthority(PostAuthorityType.HEAD_OF_ORGANISATION,PostAuthorityResolver.ScopeKey.NONE,md,mdPost);
+  applicantPost.setAcceptingAuthorityPost(roPost); routeToMd();
+  assertThat(resolver.resolve(1L,date,"MANAGING_DIRECTOR").sanctionAuthority()).isSameAs(md);
+ }
+
+ private LeaveSanctionRule acceptingRule(int level){
+  applicantPost.setDesignation(designation(10,level));
+  applicantPost.setAcceptingAuthorityPost(mdPost);
+  LeaveSanctionRule rule=rule("HO_BELOW_E1_POST_ACCEPTING_AUTHORITY",110,
+      role("POST_ACCEPTING_AUTHORITY"),null,10,15,"GLOBAL");
+  ReflectionTestUtils.setField(rule,"routingMode","POST_STRUCTURE");
+  when(rules.findEffective(date)).thenReturn(List.of(rule)); return rule;
+ }
+
+ @Test void backdatedLeaveSnapshot_usesCurrentIndianDateForRuleAndRoute(){
+  acceptingRule(15); routeToMd();
+  // UTC is still the previous day: routing must use the Indian submission date.
+  ReflectionTestUtils.setField(resolver,"routingClock",java.time.Clock.fixed(
+      date.minusDays(1).atTime(20,0).toInstant(java.time.ZoneOffset.UTC),java.time.ZoneId.of("Asia/Kolkata")));
+  LeaveApplication leave=mock(LeaveApplication.class);
+  when(leave.getId()).thenReturn(216L); when(leave.getEmployee()).thenReturn(applicant);
+  lenient().when(leave.getStartDate()).thenReturn(date.minusDays(2));
+  var result=resolver.snapshot(leave);
+  assertThat(result.rule().getRuleCode()).isEqualTo("HO_BELOW_E1_POST_ACCEPTING_AUTHORITY");
+  verify(rules).findEffective(date);
+  verify(leave,never()).getStartDate();
+  var saved=org.mockito.ArgumentCaptor.forClass(LeaveApplicationRouteStep.class);
+  verify(steps,times(2)).save(saved.capture());
+  assertThat(saved.getAllValues()).allSatisfy(step ->
+      assertThat(ReflectionTestUtils.getField(step,"businessDate")).isEqualTo(date));
+ }
+
  // ---------------------------------------------------------------- route snapshot is never recalculated
 
  @Test void leaveSnapshot_whenAlreadyExists_isNeverRecalculated(){

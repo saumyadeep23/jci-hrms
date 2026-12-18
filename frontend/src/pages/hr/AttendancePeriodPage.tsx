@@ -7,9 +7,15 @@ import { describeApiError } from '../../lib/apiError'
 import { formatDate } from '../../lib/date'
 import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, PrimaryButton, SecondaryButton } from '../../components/common/ui'
 import { useAuth } from '../../auth/AuthContext'
+import { AttendanceApprovalAuditModal } from '../../components/attendance/AttendanceApprovalAuditModal'
 import type { AttendancePeriodAssessment, AttendancePeriodCorrection, AttendancePeriodStatus, AttendancePeriodTotals } from '../../types/api'
 
 const KEY = 'attendance-period'
+type FinalisationProgress = {
+  id: string; state: 'RUNNING' | 'COMPLETED' | 'FAILED'; stage: string
+  completedDays: number; totalDays: number; startedAt: string; lastProgressAt: string
+  result: AttendancePeriodStatus | null; error: string | null
+}
 
 /** Business wording for the stable exception codes the engine reports (the code itself stays visible for support). */
 export const EXCEPTION_LABEL: Record<string, string> = {
@@ -44,8 +50,11 @@ export function AttendancePeriodPage() {
   const [assessment, setAssessment] = useState<AttendancePeriodAssessment | null>(null)
   const [resultMessage, setResultMessage] = useState<string | null>(null)
   const [checkJobId, setCheckJobId] = useState<string | null>(null)
+  const [finaliseJobId, setFinaliseJobId] = useState<string | null>(null)
+  const [clock, setClock] = useState(Date.now())
   const [reason, setReason] = useState('')
   const [remarks, setRemarks] = useState('')
+  const [auditSelection, setAuditSelection] = useState<{ employeeCode: string; date: string; type: 'LEAVE' | 'REGULARIZATION' } | null>(null)
   const base = `/attendance/periods/${year}/${month}`
 
   const status = useQuery({ queryKey: [KEY, 'status', year, month], queryFn: async () => (await apiClient.get<AttendancePeriodStatus>(base)).data })
@@ -77,14 +86,52 @@ export function AttendancePeriodPage() {
       setCheckJobId(null)
     }
   }, [progress.data, checkJobId])
-  const finalise = useMutation({
-    mutationFn: async () => (await apiClient.post(`${base}/finalise`)).data,
-    onSuccess: () => {
-      setAssessment(null)
-      setResultMessage('Attendance period finalised successfully. Payroll can now use this immutable attendance snapshot.')
-      refresh()
-    },
+  const currentFinalisation = useQuery({
+    queryKey: [KEY, 'current-finalisation', year, month], enabled: hasPermission('ATTENDANCE_PERIOD_FINALISE'),
+    queryFn: async () => (await apiClient.get<FinalisationProgress | null>(`${base}/finalise-jobs/current`)).data || null,
+    refetchInterval: 5000,
   })
+  useEffect(() => {
+    if (currentFinalisation.data?.state === 'RUNNING') setFinaliseJobId(currentFinalisation.data.id)
+  }, [currentFinalisation.data])
+  const finalise = useMutation({
+    mutationFn: async () => (await apiClient.post<FinalisationProgress>(`${base}/finalise-jobs`)).data,
+    onMutate: () => setResultMessage(null),
+    onSuccess: (job) => {
+      queryClient.setQueryData([KEY, 'finalise-job', year, month, job.id], job)
+      setFinaliseJobId(job.id)
+    },
+    onError: () => { void currentFinalisation.refetch(); void status.refetch() },
+  })
+  const finalisation = useQuery({
+    queryKey: [KEY, 'finalise-job', year, month, finaliseJobId], enabled: finaliseJobId !== null,
+    queryFn: async () => (await apiClient.get<FinalisationProgress>(`${base}/finalise-jobs/${finaliseJobId}`)).data,
+    refetchInterval: (q) => q.state.data?.state === 'COMPLETED' || q.state.data?.state === 'FAILED' ? false : 1000,
+  })
+  useEffect(() => {
+    const job = finalisation.data
+    if (!finaliseJobId || !job || job.state === 'RUNNING') return
+    setFinaliseJobId(null)
+    setAssessment(null)
+    queryClient.setQueryData([KEY, 'current-finalisation', year, month], null)
+    if (job.state === 'COMPLETED' && job.result?.finalised) {
+      queryClient.setQueryData([KEY, 'status', year, month], job.result)
+      setResultMessage(`Attendance period finalised successfully (version ${job.result.version}). Payroll can now use this attendance snapshot.`)
+    } else {
+      setResultMessage(job.error ?? 'Finalisation was not confirmed. Check the period status before trying again.')
+    }
+    refresh()
+  }, [finalisation.data, finaliseJobId])
+  const finalisationRunning = finalise.isPending || finaliseJobId !== null
+  const operationBusy = finalisationRunning || prepare.isPending || checkJobId !== null
+  useEffect(() => {
+    if (!finalisationRunning) return
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [finalisationRunning])
+  const finalisationJob = finalisation.data ?? currentFinalisation.data
+  const elapsedSeconds = finalisationJob ? Math.max(0, Math.floor((clock - Date.parse(finalisationJob.startedAt)) / 1000)) : 0
+  const progressAge = finalisationJob ? Math.max(0, Math.floor((clock - Date.parse(finalisationJob.lastProgressAt)) / 1000)) : 0
   const reEvaluateException = useMutation({
     mutationFn: async (exception: AttendancePeriodAssessment['exceptions'][number]) =>
       (await apiClient.post<AttendancePeriodAssessment>(`${base}/exceptions/re-evaluate`, {
@@ -119,22 +166,23 @@ export function AttendancePeriodPage() {
         : <span className="text-slate-500">Attendance preparation permission is required.</span>
     }
     if (exception.code === 'BAS_PENDING_CLASSIFICATION') return <a className="font-medium text-brand-forest underline" href={`/attendance/bas-log-import?${query}`}>Open BAS classification</a>
-    if (exception.code === 'MISSED_PUNCH' || exception.code === 'REGULARIZATION_PENDING') return <a className="font-medium text-brand-forest underline" href={`/attendance/regularization-approvals?${query}`}>Open regularization</a>
-    if (exception.code === 'LEAVE_PENDING_APPROVAL') return <a className="font-medium text-brand-forest underline" href={`/leave-approvals?${query}`}>Open leave approvals</a>
+    if (exception.code === 'MISSED_PUNCH' || exception.code === 'REGULARIZATION_PENDING') return <button type="button" className="font-medium text-brand-forest underline" onClick={() => setAuditSelection({ employeeCode: exception.employeeCode, date: exception.date, type: 'REGULARIZATION' })}>Open regularization</button>
+    if (exception.code === 'LEAVE_PENDING_APPROVAL') return <button type="button" className="font-medium text-brand-forest underline" onClick={() => setAuditSelection({ employeeCode: exception.employeeCode, date: exception.date, type: 'LEAVE' })}>Open leave approvals</button>
     return <span className="text-slate-500">Review the source record and run the check again.</span>
   }
 
   return (
     <div>
       <PageHeader title="Payroll Attendance Period" description="Finalise the 26th-to-25th attendance period. Payroll reads only the finalised snapshot; a later change becomes a correction requirement." />
+      {auditSelection && <AttendanceApprovalAuditModal year={year} month={month} {...auditSelection} onClose={() => setAuditSelection(null)} />}
 
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-xs text-slate-600">Payroll year
-            <input type="number" className="mt-1 block w-24 rounded-md border border-slate-300 px-2 py-1 text-sm" value={year} onChange={(e) => { setYear(Number(e.target.value)); setAssessment(null); setResultMessage(null) }} aria-label="Payroll year" />
+            <input type="number" disabled={operationBusy} className="mt-1 block w-24 rounded-md border border-slate-300 px-2 py-1 text-sm" value={year} onChange={(e) => { setYear(Number(e.target.value)); setAssessment(null); setResultMessage(null) }} aria-label="Payroll year" />
           </label>
           <label className="text-xs text-slate-600">Payroll month
-            <select className="mt-1 block rounded-md border border-slate-300 px-2 py-1 text-sm" value={month} onChange={(e) => { setMonth(Number(e.target.value)); setAssessment(null); setResultMessage(null) }} aria-label="Payroll month">
+            <select disabled={operationBusy} className="mt-1 block rounded-md border border-slate-300 px-2 py-1 text-sm" value={month} onChange={(e) => { setMonth(Number(e.target.value)); setAssessment(null); setResultMessage(null) }} aria-label="Payroll month">
               {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </label>
@@ -145,23 +193,37 @@ export function AttendancePeriodPage() {
       {status.isPending && <LoadingState />}
       {status.isError && <ErrorState message={describeApiError(status.error, 'The period status could not be loaded.')} />}
       {error && <div className="mb-3"><ErrorState message={describeApiError(error, 'The action could not be completed.')} /></div>}
-      {resultMessage && <div className={`mb-3 rounded-lg border px-4 py-3 text-sm ${isReadyToFinalise || finalised ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`} role="status">{resultMessage}</div>}
+      {resultMessage && !finalisationRunning && <div className={`mb-3 rounded-lg border px-4 py-3 text-sm ${isReadyToFinalise || finalised ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`} role="status">{resultMessage}</div>}
 
       {status.data && (
         <Card className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="period-status">
-              {finalised ? <Badge tone="success">Finalised v{status.data.version}</Badge> : <Badge tone="warning">Not finalised</Badge>}
+              {finalised ? <Badge tone="success">Finalised v{status.data.version}</Badge> : finalisationRunning ? <Badge tone="neutral">Finalisation in progress</Badge> : <Badge tone="warning">Not finalised</Badge>}
               {status.data.payrollConsumed && <Badge tone="danger">Consumed by Payroll</Badge>}
               {status.data.openCorrections > 0 && <Badge tone="warning">{status.data.openCorrections} open correction(s)</Badge>}
               {status.data.supersededVersions > 0 && <span className="text-xs text-slate-500">{status.data.supersededVersions} earlier version(s) retained</span>}
             </div>
             <div className="flex gap-2">
-              {canPrepare && !finalised && <SecondaryButton onClick={() => prepare.mutate()} disabled={prepare.isPending || checkJobId !== null}>{checkJobId ? 'Checking…' : 'Re-evaluate and check'}</SecondaryButton>}
-              {canFinalise && !finalised && <PrimaryButton onClick={() => finalise.mutate()} disabled={finalise.isPending || !isReadyToFinalise} title={isReadyToFinalise ? 'Finalise the checked attendance period' : 'Run a clean Re-evaluate and check before finalising'}>{finalise.isPending ? 'Finalising…' : 'Finalise period'}</PrimaryButton>}
+              {canPrepare && !finalised && <SecondaryButton onClick={() => prepare.mutate()} disabled={operationBusy}>{checkJobId ? 'Checking…' : 'Re-evaluate and check'}</SecondaryButton>}
+              {canFinalise && !finalised && <PrimaryButton onClick={() => finalise.mutate()} disabled={operationBusy || !isReadyToFinalise || currentFinalisation.isPending} title={isReadyToFinalise ? 'Finalise the checked attendance period' : 'Run a clean Re-evaluate and check before finalising'}>{finalisationRunning ? 'Finalising…' : 'Finalise period'}</PrimaryButton>}
             </div>
           </div>
-          {!finalised && <p className="mt-2 text-xs text-slate-500">First run “Re-evaluate and check”. Finalisation becomes available only when that check reports no unresolved days. Days after an employee&apos;s last day of service are not counted as absence.</p>}
+          {!finalised && <p className="mt-2 text-xs text-slate-500">First run "Re-evaluate and check". Finalisation becomes available only when that check reports no unresolved days. Days after an employee&apos;s last day of service are not counted as absence.</p>}
+          {finalisationRunning && (
+            <div className="mt-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900" role="status" aria-live="polite">
+              <p className="flex items-center gap-2 font-semibold"><Loader2 className="animate-spin" size={18} />Finalisation in progress</p>
+              <p className="mt-2">{finalisationJob?.stage ?? 'Starting finalisation'}</p>
+              {finalisationJob && finalisationJob.totalDays > 0 && <>
+                <p className="mt-1">Attendance recheck: {finalisationJob.completedDays.toLocaleString()} / {finalisationJob.totalDays.toLocaleString()} employee-days ({Math.floor(finalisationJob.completedDays * 100 / finalisationJob.totalDays)}%).</p>
+                <div role="progressbar" aria-label="Attendance recheck" aria-valuemin={0} aria-valuemax={finalisationJob.totalDays} aria-valuenow={finalisationJob.completedDays} className="mt-2 h-2 overflow-hidden rounded bg-blue-100"><div className="h-full bg-blue-600 transition-all" style={{ width: `${finalisationJob.completedDays * 100 / finalisationJob.totalDays}%` }} /></div>
+              </>}
+              <p className="mt-2 text-xs">Elapsed: {Math.floor(elapsedSeconds / 60)}m {elapsedSeconds % 60}s. Last progress: {progressAge}s ago.</p>
+              <p className="mt-1 text-xs">The final check repeats attendance evaluation before saving. A 100% recheck is followed by snapshot saving and commit; completion will be confirmed here automatically.</p>
+              {finalisation.isError ? <p className="mt-2 font-medium text-amber-800">Unable to retrieve progress. The operation may still be running. Retrying status checks automatically; do not submit again.</p>
+                : progressAge >= 60 && <p className="mt-2 font-medium text-amber-800">No new progress has been reported for over a minute. The operation may be processing a slow step or waiting for a database lock; completion is not yet confirmed.</p>}
+            </div>
+          )}
           {checkJobId && status.data && (
             <div className="mt-3 flex items-start gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-3 text-sm text-blue-900" role="status" aria-live="polite">
               <Loader2 className="mt-0.5 shrink-0 animate-spin" size={18} />
@@ -175,7 +237,7 @@ export function AttendancePeriodPage() {
         </Card>
       )}
 
-      {assessment && (
+      {assessment && !finalisationRunning && (
         <Card className="mb-4">
           <h2 className="mb-2 text-sm font-semibold text-slate-800">{assessment.ready ? 'Ready to finalise' : `${assessment.exceptions.length} unresolved item(s)`} <span className="font-normal text-slate-400">· {assessment.employees} employees · {assessment.days} days</span></h2>
           {assessment.exceptions.length === 0 ? <p className="text-sm text-emerald-700">Every day is resolved.</p> : (<>

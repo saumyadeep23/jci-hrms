@@ -13,5 +13,10 @@ public record TravelClaimFinanceApproveRequest(
         BigDecimal approvedNetClaim,
         BigDecimal deductionAmount,
         String deductionReason,
-        String remarks
-) {}
+        String remarks,
+        java.util.List<Long> actualRoadLegIds
+) {
+    public TravelClaimFinanceApproveRequest(BigDecimal approvedNetClaim, BigDecimal deductionAmount, String deductionReason, String remarks) {
+        this(approvedNetClaim, deductionAmount, deductionReason, remarks, java.util.List.of());
+    }
+}

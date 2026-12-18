@@ -11,12 +11,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.Clock;
+import java.time.ZoneId;
 import java.util.*;
 
 /** DB-driven sanction authority resolution; deliberately separate from Leave eligibility. */
 @Service
 @Transactional(readOnly=true)
 public class LeaveSanctionAuthorityResolver {
+    private Clock routingClock = Clock.system(ZoneId.of("Asia/Kolkata"));
     private static final int MAX_ROUTE_DEPTH=25;
     private static final String CVO="CHIEF_VIGILANCE_OFFICER";
     private static final Set<String> VO_CODES=Set.of("VIGILANCE_OFFICER","VO");
@@ -69,6 +72,9 @@ public class LeaveSanctionAuthorityResolver {
         if(winners.size()!=1)fail("LEAVE_SANCTION_RULE_AMBIGUOUS","More than one highest-priority rule matches.","SANCTION_RULE");
         LeaveSanctionRule rule=winners.get(0);
         FunctionalRoleMaster authorityRole=rule.getSanctionFunctionalRole();
+        if ("POST_STRUCTURE".equals(rule.getRoutingMode()) && authorityRoleOverride == null) {
+            return resolvePostStructure(applicant, applicantPost, posting, rule, businessDate);
+        }
         List<String> functionalRouting=new ArrayList<>();
         Employee firstReporter=firstReportingOfficer(applicantPost,businessDate);
         boolean reporterIsVo=authorityRoleOverride==null&&roles.findActiveByEmployeeId(firstReporter.getId(),businessDate).stream()
@@ -84,6 +90,94 @@ public class LeaveSanctionAuthorityResolver {
         if(authority.employee().getId().equals(employeeId))fail("SELF_SANCTION_NOT_ALLOWED","Applicant resolves as own sanctioning authority.","REPORTING_HIERARCHY");
         List<RouteNode> route=buildRoute(applicantPost,authority.employee(),businessDate);
         return new Resolution(applicant,applicantPost,posting,rule,authority,List.copyOf(functionalRouting),route);
+    }
+
+    private Resolution resolvePostStructure(Employee applicant, PostMaster applicantPost, Posting posting,
+                                            LeaveSanctionRule rule, LocalDate date) {
+        PostMaster acceptingPost = applicantPost.getAcceptingAuthorityPost();
+        if (acceptingPost == null) {
+            fail("ACCEPTING_AUTHORITY_POST_NOT_CONFIGURED", "Applicant POST has no accepting authority configured.", "REPORTING_HIERARCHY");
+        }
+        if (applicantPost.getOperationalReportingPost() == null) {
+            fail("REPORTING_POST_NOT_RESOLVED", "Applicant POST has no operational reporting post.", "REPORTING_HIERARCHY");
+        }
+        PostMaster sanctionPost = "HO_BELOW_E3_POST_SANCTION".equals(rule.getRuleCode())
+                ? headOfficeSanctionPost(applicantPost, acceptingPost, posting, date) : acceptingPost;
+        // Preserve the configured reporting stages and include each officer once.
+        LinkedHashMap<Long, RouteNode> route = new LinkedHashMap<>();
+        PostMaster[] stages = {applicantPost.getOperationalReportingPost(),
+                applicantPost.getAdministrativeReportingPost(), acceptingPost};
+        if (!sanctionPost.getId().equals(acceptingPost.getId())) {
+            stages = Arrays.copyOf(stages, stages.length + 1);
+            stages[stages.length - 1] = sanctionPost;
+        }
+        for (int stage = 0; stage < stages.length; stage++) {
+            PostMaster post = stages[stage];
+            boolean finalStage = stage == stages.length - 1;
+            if (post == null || (!finalStage && post.getId().equals(sanctionPost.getId()))) continue;
+            if (!post.isActive()) {
+                fail("REPORTING_POST_NOT_RESOLVED", "Configured reporting or accepting POST is inactive.", "REPORTING_HIERARCHY");
+            }
+            if (post.getId().equals(applicantPost.getId())) {
+                fail("SELF_SANCTION_NOT_ALLOWED", "Applicant POST is configured as its own reporting or accepting authority.", "REPORTING_HIERARCHY");
+            }
+            Employee officer = currentIncumbent(post, date);
+            if (officer.getId().equals(applicant.getId())) {
+                fail("SELF_SANCTION_NOT_ALLOWED", "Applicant holds a configured reporting or accepting authority POST.", "REPORTING_HIERARCHY");
+            }
+            if (finalStage) route.remove(officer.getId());
+            route.putIfAbsent(officer.getId(), new RouteNode(officer, post,
+                    finalStage ? "SANCTIONING_AUTHORITY" : "REPORTING_AUTHORITY"));
+        }
+        List<RouteNode> nodes = List.copyOf(route.values());
+        Employee acceptingOfficer = nodes.get(nodes.size() - 1).employee();
+        return new Resolution(applicant, applicantPost, posting, rule,
+                new Authority(acceptingOfficer, sanctionPost, rule.getSanctionFunctionalRole(), "POST_ACCEPTING_AUTHORITY"),
+                List.of(sanctionPost.getId().equals(acceptingPost.getId())
+                        ? "Route follows the applicant POST through reporting to its accepting authority."
+                        : "Route follows the applicant POST through reporting and accepting authority to the required sanctioning post."), nodes);
+    }
+
+    private PostMaster headOfficeSanctionPost(PostMaster applicantPost, PostMaster acceptingPost,
+                                              Posting posting, LocalDate date) {
+        PostAuthorityResolver.Resolution md = postAuthorityResolver.resolve(
+                PostAuthorityType.HEAD_OF_ORGANISATION, PostAuthorityResolver.ScopeKey.NONE, date);
+        if (md.post() != null && md.post().getId().equals(acceptingPost.getId())) {
+            return acceptingPost;
+        }
+
+        String departmentName = applicantPost.getDepartment().getName().toUpperCase(Locale.ROOT);
+        PostMaster requiredPost;
+        if (departmentName.contains("OPERATION") || departmentName.contains("MARKETING")
+                || departmentName.equals("O/M")) {
+            FunctionalRoleMaster gmRole = functionalRoles.findByRoleCode("GM_OPERATIONS_MARKETING")
+                    .orElseThrow(() -> new LeaveRouteConfigurationException("SANCTION_AUTHORITY_INCUMBENT_NOT_FOUND",
+                            "GM (Operations/Marketing) is missing from the authority catalogue.", "AUTHORITY_POST"));
+            requiredPost = resolveAuthority(gmRole, "GLOBAL", applicantPost, posting, date).post();
+        } else {
+            PostAuthorityResolver.ScopeKey scope = PostAuthorityResolver.ScopeKey.department(
+                    applicantPost.getDepartment().getId());
+            PostAuthorityResolver.Resolution director = postAuthorityResolver.resolve(PostAuthorityType.DIRECTOR, scope, date);
+            PostAuthorityResolver.Resolution required = director.isNoConfiguration()
+                    ? postAuthorityResolver.resolve(PostAuthorityType.HOD, scope, date) : director;
+            if (required.status() != PostAuthorityResolver.ResolutionStatus.RESOLVED) {
+                fail("HEAD_OFFICE_SANCTION_AUTHORITY_UNRESOLVED", required.message(), "AUTHORITY_POST");
+            }
+            requiredPost = required.post();
+        }
+
+        if (requiredPost.getId().equals(acceptingPost.getId())) {
+            return acceptingPost;
+        }
+        return hierarchyLevel(acceptingPost) > hierarchyLevel(requiredPost) ? requiredPost : acceptingPost;
+    }
+
+    private int hierarchyLevel(PostMaster post) {
+        GradeScaleMaster scale = post.getDesignation() == null ? null : post.getDesignation().getGradeScale();
+        if (scale == null || !scale.isActive()) {
+            fail("DESIGNATION_SCALE_NOT_CONFIGURED", "Authority post has no active grade/scale.", "DESIGNATION_SCALE");
+        }
+        return scale.getHierarchyLevel();
     }
 
     private Posting currentPosting(PostMaster post){
@@ -210,9 +304,10 @@ public class LeaveSanctionAuthorityResolver {
     @Transactional public Resolution snapshot(LeaveApplication leave){
         if(steps.existsByLeaveApplicationId(leave.getId()))return resolutionFromSnapshotNotSupported();
         String override=leave.getPolicySnapshot()==null||leave.getPolicySnapshot().get("authorityRoleCode")==null?null:String.valueOf(leave.getPolicySnapshot().get("authorityRoleCode"));
-        Resolution resolution=resolve(leave.getEmployee().getId(),leave.getStartDate(),override); int sequence=1;
+        LocalDate routingDate = LocalDate.now(routingClock);
+        Resolution resolution=resolve(leave.getEmployee().getId(),routingDate,override); int sequence=1;
         for(RouteNode n:resolution.route())steps.save(new LeaveApplicationRouteStep(leave,null,sequence++,n.employee(),n.post(),
-                "SANCTIONING_AUTHORITY".equals(n.type())?resolution.authorityRole():null,n.type(),resolution.rule(),resolution,leave.getStartDate()));
+                "SANCTIONING_AUTHORITY".equals(n.type())?resolution.authorityRole():null,n.type(),resolution.rule(),resolution,routingDate));
         return resolution;
     }
     @Transactional public Resolution snapshot(StationLeaveRequest station,LocalDate date){
@@ -222,7 +317,19 @@ public class LeaveSanctionAuthorityResolver {
                 "SANCTIONING_AUTHORITY".equals(n.type())?resolution.authorityRole():null,n.type(),resolution.rule(),resolution,date));
         return resolution;
     }
+    public void assertCommonRoute(List<LeaveApplication> group) {
+        List<String> expected=null;
+        for(var app:group){
+            var route=steps.findByLeaveApplicationIdOrderBySequenceNo(app.getId()).stream()
+                    .map(s->s.getSequenceNo()+":"+s.getAuthorityEmployee().getId()+":"+s.getStepType()).toList();
+            if(route.isEmpty() || (expected!=null&&!expected.equals(route)))throw new BusinessRuleViolationException("Combined CL/RH segments require one common authority route; no partial submission was made");
+            expected=route;
+        }
+    }
     private Resolution resolutionFromSnapshotNotSupported(){throw new BusinessRuleViolationException("Route snapshot already exists and cannot be silently recalculated");}
+    // Bulk diagnostics catches expected configuration gaps and returns them as unresolved rows.
+    // Do not poison its shared read transaction when a preview finds such a gap.
+    @Transactional(readOnly = true, noRollbackFor = LeaveRouteConfigurationException.class)
     public LeaveSanctionRoutePreview preview(Long employeeId,LocalDate date){Resolution r=resolve(employeeId,date);
         GradeScaleMaster scale=r.applicantPost().getDesignation().getGradeScale();
         return new LeaveSanctionRoutePreview(r.applicant().getId(),r.applicant().getEmployeeCode(),r.applicant().getFullName(),

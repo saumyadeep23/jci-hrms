@@ -265,18 +265,26 @@ public class AttendancePeriodService {
     // ------------------------------------------------------------------------------------------------------------------------------------------
 
     public Status finalise(int cycleYear, int cycleMonth, Long actorEmployeeId, String actorName) {
+        return finalise(cycleYear, cycleMonth, actorEmployeeId, actorName, null, null);
+    }
+
+    public Status finalise(int cycleYear, int cycleMonth, Long actorEmployeeId, String actorName,
+                           ProgressListener progressListener, java.util.function.Consumer<String> stageListener) {
         PayrollAttendancePeriod period = period(cycleYear, cycleMonth);
         if (activeFinalisationId(period) != null) {
             throw new BusinessRuleViolationException("ATTENDANCE_PERIOD_ALREADY_FINALISED: " + period.label() + " already has a finalised snapshot; reopen it (maker-checker) to re-finalise");
         }
         // 1. re-derive every day (their own transactions), before the period lock is taken
-        Assessment first = assess(period, true).assessment;
+        if (stageListener != null) stageListener.accept("Rechecking attendance days");
+        Assessment first = assess(period, true, progressListener).assessment;
         if (!first.ready()) {
             blocked(period, first, actorEmployeeId);
         }
         // 2. under the period lock: re-read (no re-derivation), and publish
+        if (stageListener != null) stageListener.accept("Waiting for the period lock");
         tx.executeWithoutResult(status -> {
             jdbc.query("SELECT pg_advisory_xact_lock(?, ?)", rs -> { }, LOCK_NAMESPACE, period.cycleYear() * 100 + period.cycleMonth());
+            if (stageListener != null) stageListener.accept("Validating the final attendance results");
             if (activeFinalisationId(period) != null) {
                 throw new BusinessRuleViolationException("ATTENDANCE_PERIOD_ALREADY_FINALISED: " + period.label() + " was finalised concurrently");
             }
@@ -284,6 +292,7 @@ public class AttendancePeriodService {
             if (!locked.assessment.ready()) {
                 blocked(period, locked.assessment, actorEmployeeId);
             }
+            if (stageListener != null) stageListener.accept("Saving the attendance snapshot");
             Integer version = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) + 1 FROM attendance_period_finalisations WHERE cycle_year = ? AND cycle_month = ?", Integer.class,
                     period.cycleYear(), period.cycleMonth());
             List<Long> previous = jdbc.queryForList("SELECT id FROM attendance_period_finalisations WHERE cycle_year = ? AND cycle_month = ? ORDER BY version DESC LIMIT 1", Long.class,
@@ -319,6 +328,7 @@ public class AttendancePeriodService {
                     period.cycleMonth(), period.cycleYear(), Date.valueOf(period.start()), Date.valueOf(period.end()), actorEmployeeId);
             auditService.record(version == 1 ? "PERIOD_FINALISED" : "PERIOD_REFINALISED", actorEmployeeId, null, null, "PERIOD", period.label(), "V" + version,
                     locked.assessment.employees() + " employee(s), " + locked.assessment.days() + " day(s)");
+            if (stageListener != null) stageListener.accept("Committing the attendance snapshot");
         });
         return status(cycleYear, cycleMonth);
     }

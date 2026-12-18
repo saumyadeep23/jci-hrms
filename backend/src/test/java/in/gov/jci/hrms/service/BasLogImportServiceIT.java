@@ -6,6 +6,7 @@ import in.gov.jci.hrms.dto.BasPendingResolutionRequest;
 import in.gov.jci.hrms.dto.BasRowCorrectionRequest;
 import in.gov.jci.hrms.dto.BasRowDispositionRequest;
 import in.gov.jci.hrms.entity.Employee;
+import in.gov.jci.hrms.entity.AttendanceDetailStatus;
 import in.gov.jci.hrms.entity.Gender;
 import in.gov.jci.hrms.entity.LeaveApplication;
 import in.gov.jci.hrms.entity.LeaveApplicationStatus;
@@ -353,7 +354,7 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
                 .isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("BAS_ROW_ALREADY_RESOLVED");
     }
 
-    @Test void officialDutyResolution_requiresAnExistingApprovedTour_thenLinksToIt() {
+    @Test void officialDutyResolution_recordsHrEvidenceWithoutTour_andSurvivesRecalculation() {
         Employee e5 = regular("BI5", Gender.MALE);
         Long batchId = basImport.acceptUpload(file("bas-od.xlsx", workbook(new String[][] { { e5.getEmployeeCode(), iso(DAY_1), null, null } })), approver.getId()).batchId();
         awaitBatch(batchId);
@@ -362,13 +363,18 @@ class BasLogImportServiceIT extends LeavePolicyFixture {
         Long rowId = pendingRowId(e5, DAY_1);
 
         assertThatThrownBy(() -> basImport.resolvePending(rowId, new BasPendingResolutionRequest("OFFICIAL_DUTY", null, null, null), approver.getId()))
-                .isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("NO_APPROVED_OFFICIAL_DUTY");
+                .isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("Remarks are required");
 
-        approvedTour(e5, DAY_1, DAY_1);
-        basImport.resolvePending(rowId, new BasPendingResolutionRequest("OFFICIAL_DUTY", null, null, null), approver.getId());
+        basImport.resolvePending(rowId, new BasPendingResolutionRequest("OFFICIAL_DUTY", null, null, "Approval verified", "Office order 123"), approver.getId());
         Map<String, Object> resolved = rowsOf(batchId, "RESOLVED").get(0);
         assertThat(resolved.get("resolution_type")).isEqualTo("OFFICIAL_DUTY");
-        assertThat(resolved.get("resolution_reference_id")).isNotNull();
+        assertThat(resolved.get("resolution_reference_id")).isNull();
+        assertThat(resolved.get("resolution_remarks").toString()).contains("Office order 123", "Approval verified");
+        aggregation.evaluateDay(e5.getId(), DAY_1);
+        var daily = dailyAttendance.findByEmployeeIdAndAttendanceDate(e5.getId(), DAY_1).orElseThrow();
+        assertThat(daily.getDetailStatus()).isEqualTo(AttendanceDetailStatus.ON_TOUR);
+        assertThat(daily.getResultSource()).isEqualTo("HR_OFFICIAL_DUTY");
+        assertThat(daily.getTourRequest()).isNull();
         assertThat(punches.findByEmployeeIdAndAttendanceDate(e5.getId(), DAY_1)).isEmpty(); // no fabricated punch
     }
 

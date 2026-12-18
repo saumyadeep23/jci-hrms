@@ -275,4 +275,28 @@ class TravelClaimTourLocationIT {
                 .isInstanceOf(BusinessRuleViolationException.class)
                 .hasMessageContaining("not a valid active location");
     }
+    @Test
+    void otherDestinationPersistsAndLinksToOvernightStayWithoutMasterCity() {
+        Employee emp = freshEmployee();
+        var app = draft(emp);
+        addOneLeg(app, emp);
+        Integer referenceCityId = seedCity("Y", "Reference Town");
+        String state = jdbcTemplate.queryForObject("SELECT state_code FROM city_categories WHERE city_id = ?", String.class, referenceCityId);
+        var location = tourLocationService.add(app.id(), emp.getEmployeeCode(),
+                new TravelClaimTourLocationRequest(null, LocalDateTime.of(2026, 3, 1, 13, 0), state, " Siliguri ", "OTHERS"));
+        assertThat(jdbcTemplate.queryForObject("SELECT city_id FROM travel_claim_tour_locations WHERE id = ?", Integer.class, location.id())).isNull();
+        assertThat(tourLocationService.list(app.id(), emp.getEmployeeCode())).anySatisfy(saved -> {
+            assertThat(saved.cityId()).isNull();
+            assertThat(saved.cityName()).isEqualTo("Siliguri");
+            assertThat(saved.stateCode()).isEqualTo(state);
+            assertThat(saved.tadaCityClass()).isEqualTo("OTHERS");
+        });
+        LocalDate date = LocalDate.of(2026, 3, 2);
+        stayService.addStay(app.id(), emp.getEmployeeCode(), new TravelClaimOvernightStayRequest(
+                date, "Siliguri", "Hotel Test", date.atTime(20, 0), date.plusDays(1).atTime(9, 0),
+                1, "HOTEL", "INTIM-OTHER", false, null, null, null, null, location.id()));
+        assertThatThrownBy(() -> tourLocationService.remove(app.id(), location.id(), emp.getEmployeeCode()))
+                .isInstanceOf(BusinessRuleViolationException.class).hasMessageContaining("linked to");
+    }
+
 }

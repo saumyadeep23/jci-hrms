@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { diversionHeads, salaryPassbookRows } from './cpfPassbookRows'
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { Download, Printer } from 'lucide-react'
@@ -10,14 +11,13 @@ import type { CpfPassbookResponse, EmployeeResponse } from '../../../types/api'
 /** CPF Member Statement export - a plain CSV of the currently displayed financial year's ledger entries, same column set as the on-screen table. */
 function exportStatementCsv(employee: EmployeeResponse, finYear: string, data: CpfPassbookResponse) {
   const headers = [
-    'Month/Year', 'Type', 'EMP', 'JCI', 'VPF', 'CPF Loan', 'NRW EMP', 'NRW JCI', 'NRW VPF', 'Loan Repay Principal',
+    'Month/Year', 'Type', 'EMP', 'JCI', 'VPF', 'Debit EMP', 'Debit JCI', 'Debit VPF', 'Loan Repay Principal',
     'Loan Repay Interest', 'Running Balance',
   ]
   const lines = [headers.join(',')]
-  for (const e of data.entries) {
+  for (const e of salaryPassbookRows(data.entries)) {
     lines.push([
-      e.displayPeriod, e.entryType, e.eeShareCredit, e.erShareCredit, e.vpfCredit, e.sancCpfLoan, e.sancNrwEe,
-      e.sancNrwEr, e.sancNrwVpf, e.loanRepayPrincipal, e.loanRepayInterest, e.runningTotalBalance,
+      e.displayPeriod, e.entryType, e.eeShareCredit, e.erShareCredit, e.vpfCredit, ...diversionHeads(e), e.loanRepayPrincipal, e.loanRepayInterest, e.runningTotalBalance,
     ].join(','))
   }
   const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -128,7 +128,7 @@ export function CpfPassbookView() {
       {!employee && <EmptyState message="Select an employee to view their CPF Trust passbook." />}
       {employee && isLoading && <LoadingState label="Loading passbook..." />}
       {forbidden && (
-        <ErrorState message="Your role cannot view CPF Trust passbooks - this is restricted to FINANCE_ADMIN, CPF_ADMIN or SUPER_ADMIN." />
+        <ErrorState message="Your role cannot view CPF Trust passbooks - this is restricted to Fin_Admin_CPF, Fin_Maker_CPF or Fin_Admin." />
       )}
       {isError && !forbidden && <ErrorState message="Could not load the CPF passbook." />}
 
@@ -144,11 +144,15 @@ export function CpfPassbookView() {
 
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <SummaryCard label="Audited Ledger Balance" amount={data.ledgerBalance} />
-            <SummaryCard label="Accrued Interest (FYTD)" amount={data.accruedInterestFytd} />
+            <SummaryCard label={`Accrued Interest through ${new Date(Math.min(new Date(Number(finYear.slice(5)), 2, 31).getTime(), new Date(new Date().getFullYear(), new Date().getMonth(), 0).getTime())).toLocaleDateString('en-GB')}`} amount={data.accruedInterestFytd} />
             <SummaryCard label="Effective Total Corpus" amount={data.effectiveTotalCorpus} emphasize />
             <SummaryCard label="Outstanding Refundable Loan Balance" amount={data.outstandingLoanBalance} />
           </div>
 
+          <div className="mb-3 text-sm text-slate-600">
+            Latest salary contribution: {data.entries.filter(e => e.entryType === 'PAYROLL_MONTHLY').map(e => `${e.salYear ?? e.valueDate.slice(0, 4)}-${String(e.salMonth ?? Number(e.valueDate.slice(5, 7))).padStart(2, '0')}`).sort().at(-1) ?? 'None'}.
+            Interest is a live projection from posted balances; it is not an annual interest credit.
+          </div>
           <Card>
             {data.entries.length === 0 ? (
               <EmptyState message="No ledger activity for this financial year." />
@@ -168,7 +172,7 @@ export function CpfPassbookView() {
                       <th className="py-1 pr-3 text-center" colSpan={3}>
                         Contribution to Fund
                       </th>
-                      <th className="py-1 pr-3 text-center" colSpan={4}>
+                      <th className="py-1 pr-3 text-center" colSpan={3}>
                         Diversion / Loan Sanction
                       </th>
                       <th className="py-1 pr-3 text-center" colSpan={2}>
@@ -184,16 +188,15 @@ export function CpfPassbookView() {
                       <th className="py-1.5 pr-3">EMP</th>
                       <th className="py-1.5 pr-3">JCI</th>
                       <th className="py-1.5 pr-3">VPF</th>
-                      <th className="py-1.5 pr-3">CPF</th>
-                      <th className="py-1.5 pr-3">NRW EMP</th>
-                      <th className="py-1.5 pr-3">NRW JCI</th>
-                      <th className="py-1.5 pr-3">NRW VPF</th>
+                      <th className="py-1.5 pr-3">EMP</th>
+                      <th className="py-1.5 pr-3">JCI</th>
+                      <th className="py-1.5 pr-3">VPF</th>
                       <th className="py-1.5 pr-3">Prin.</th>
                       <th className="py-1.5 pr-3">Int.</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.entries.map((e) => (
+                    {salaryPassbookRows(data.entries).map((e) => (
                       <tr key={e.id} className="border-b border-slate-100">
                         <td className="py-1.5 pr-3 text-left whitespace-nowrap">{e.displayPeriod}</td>
                         <td className="py-1.5 pr-3 text-left whitespace-nowrap">
@@ -212,10 +215,7 @@ export function CpfPassbookView() {
                         <td className="py-1.5 pr-3 text-right tabular-nums">{e.eeShareCredit.toFixed(2)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{e.erShareCredit.toFixed(2)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{e.vpfCredit.toFixed(2)}</td>
-                        <td className="py-1.5 pr-3 text-right tabular-nums">{e.sancCpfLoan.toFixed(2)}</td>
-                        <td className="py-1.5 pr-3 text-right tabular-nums">{e.sancNrwEe.toFixed(2)}</td>
-                        <td className="py-1.5 pr-3 text-right tabular-nums">{e.sancNrwEr.toFixed(2)}</td>
-                        <td className="py-1.5 pr-3 text-right tabular-nums">{e.sancNrwVpf.toFixed(2)}</td>
+                        {diversionHeads(e).map((amount, index) => <td key={index} className="py-1.5 pr-3 text-right tabular-nums">{amount.toFixed(2)}</td>)}
                         <td className="py-1.5 pr-3 text-right tabular-nums">{e.loanRepayPrincipal.toFixed(2)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{e.loanRepayInterest.toFixed(2)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums font-medium">{e.runningTotalBalance.toFixed(2)}</td>

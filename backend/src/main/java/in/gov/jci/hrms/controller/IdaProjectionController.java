@@ -75,6 +75,13 @@ public class IdaProjectionController {
                 .toList();
     }
 
+    @GetMapping("/api/v1/payroll/ida-projections/{id}/export-data")
+    public Map<String, Object> exportData(@PathVariable Long id) {
+        var inputs = projectionEngineService.getExportInputs(id);
+        return Map.of("batch", getBatch(id), "employees", getEmployees(id),
+                "salaryInputs", inputs.salaryInputs(), "encashments", inputs.encashments());
+    }
+
     private List<IdaProjectionMonthlyBreakupResponse> monthlyBreakupsFor(DaProjectionEmployee pe) {
         return projectionEngineService.getMonthlyBreakupsForEmployee(pe.getId()).stream()
                 .map(IdaProjectionMonthlyBreakupResponse::from)

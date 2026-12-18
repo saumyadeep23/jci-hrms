@@ -339,21 +339,35 @@ public class CpfLoanApplicationService {
         return CpfLoanApplicationResponse.from(loan);
     }
 
+    private CpfLoanApplicationResponse reconciledResponse(CpfLoanApplication loan) {
+        var response = CpfLoanApplicationResponse.from(loan);
+        if (response.recoveryStatus() != in.gov.jci.hrms.entity.CpfLoanRecoveryStatus.OVERDUE) return response;
+        // Calendar counters alone cannot establish a missed salary deduction on a legacy loan.
+        // If the last completed salary month was recovered, expose the disagreement for reconciliation.
+        var lastCompleted = java.time.YearMonth.now().minusMonths(1);
+        boolean recentReceipt = batchRecoveryRepository.findByLoan_IdOrderByCreatedAtDesc(loan.getId()).stream()
+                .anyMatch(r -> r.getOutcome() == in.gov.jci.hrms.entity.CpfLoanBatchRecoveryOutcome.RECOVERED
+                    && java.time.YearMonth.of(r.getPayrollBatch().getSalYear(), r.getPayrollBatch().getSalMonth()).equals(lastCompleted)
+                    && r.getAmountRecovered().signum() > 0);
+        return recentReceipt ? CpfLoanApplicationResponse.from(loan,
+                in.gov.jci.hrms.entity.CpfLoanRecoveryStatus.RECONCILIATION_REQUIRED) : response;
+    }
+
     public List<CpfLoanApplicationResponse> findPending() {
         return loanRepository.findByStatusInOrderByCreatedAtDesc(PENDING_STATUSES).stream()
-                .map(CpfLoanApplicationResponse::from).toList();
+                .map(this::reconciledResponse).toList();
     }
 
     public List<CpfLoanApplicationResponse> findByEmployee(Long employeeId) {
         return loanRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId).stream()
-                .map(CpfLoanApplicationResponse::from).toList();
+                .map(this::reconciledResponse).toList();
     }
 
     /** CpfLoansQueueTable's 4-tab filter (Pending Sanction/Pending Disbursement/Active Recoveries/Closed) and the hub page's metric cards - not part of the original spec's own CpfLoanController endpoint list, but both need an org-wide, any-status listing that /pending (APPLIED+SANCTIONED only) and /employee/{id} (one employee only) don't provide. */
     public org.springframework.data.domain.Page<CpfLoanApplicationResponse> findAll(CpfLoanApplicationStatus status,
                                                                                        org.springframework.data.domain.Pageable pageable) {
         var page = status != null ? loanRepository.findByStatus(status, pageable) : loanRepository.findAll(pageable);
-        return page.map(CpfLoanApplicationResponse::from);
+        return page.map(this::reconciledResponse);
     }
 
     /** Loan & Recovery Desk's Recovery History tab - merged payroll-batch-recovery + cash-settlement feed, newest first. */

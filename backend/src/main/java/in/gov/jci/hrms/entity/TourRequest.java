@@ -36,6 +36,7 @@ import java.util.Map;
 @SQLRestriction("deleted_at IS NULL")
 @EntityListeners(AuditableEntityListener.class)
 public class TourRequest implements Auditable {
+    private static final com.fasterxml.jackson.databind.ObjectMapper TOUR_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -89,6 +90,60 @@ public class TourRequest implements Auditable {
 
     @Column(name = "deleted_at")
     private Instant deletedAt;
+
+    @Column(name = "details_json", columnDefinition = "text")
+    private String detailsJson;
+    @Column(name = "route_json", columnDefinition = "text")
+    private String routeJson;
+    @Column(name = "history_json", columnDefinition = "text")
+    private String historyJson;
+    @Column(name = "documents_json", columnDefinition = "text")
+    private String documentsJson;
+    @Column(name = "current_assignee_id")
+    private Long currentAssigneeId;
+    @Column(name = "route_position", nullable = false)
+    private int routePosition;
+    @Column(name = "submitted_at")
+    private Instant submittedAt;
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+    @jakarta.persistence.Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
+    public String getDetailsJson() { return detailsJson; }
+    public void setDetailsJson(String value) { detailsJson = value; }
+    public String getRouteJson() { return routeJson; }
+    public void setRouteJson(String value) { routeJson = value; }
+    public String getHistoryJson() { return historyJson; }
+    public void setHistoryJson(String value) { historyJson = value; }
+    public String getDocumentsJson() { return documentsJson; }
+    public void setDocumentsJson(String value) { documentsJson = value; }
+    public Long getCurrentAssigneeId() { return currentAssigneeId; }
+    public void setCurrentAssigneeId(Long value) { currentAssigneeId = value; }
+    public int getRoutePosition() { return routePosition; }
+    public void setRoutePosition(int value) { routePosition = value; }
+    public Instant getSubmittedAt() { return submittedAt; }
+    public void setSubmittedAt(Instant value) { submittedAt = value; }
+    public Instant getApprovedAt() { return approvedAt; }
+    public void setApprovedAt(Instant value) { approvedAt = value; }
+    public long getVersion() { return version; }
+    public void revise(String purpose, String origin, String destination, LocalDate start, LocalDate end, boolean postFacto) {
+        this.purpose = purpose; this.origin = origin; this.destination = destination;
+        this.startDate = start; this.endDate = end; this.postFacto = postFacto;
+    }
+    /** Session bitmask: first half = 1, second half = 2. Legacy tours cover full days. */
+    public int sessionsOn(LocalDate date) {
+        if (date.isBefore(startDate) || date.isAfter(endDate)) return 0;
+        if (detailsJson == null) return 3;
+        try {
+            var node = TOUR_JSON.readTree(detailsJson);
+            int mask = 3;
+            if (date.equals(startDate) && "SECOND_HALF".equals(node.path("startSession").asText())) mask &= 2;
+            if (date.equals(endDate) && "FIRST_HALF".equals(node.path("endSession").asText())) mask &= 1;
+            return mask;
+        } catch (java.io.IOException e) { throw new IllegalStateException("Invalid stored tour details", e); }
+    }
 
     protected TourRequest() {
     }
@@ -210,6 +265,9 @@ public class TourRequest implements Auditable {
         snapshot.put("endDate", endDate);
         snapshot.put("isPostFacto", postFacto);
         snapshot.put("status", status);
+        snapshot.put("details", detailsJson);
+        snapshot.put("currentAssigneeId", currentAssigneeId);
+        snapshot.put("routePosition", routePosition);
         snapshot.put("deletedAt", deletedAt);
         return snapshot;
     }

@@ -8,5 +8,8 @@ import java.util.Optional;
 
 public interface EmployeeShiftScheduleRepository extends JpaRepository<EmployeeShiftSchedule, Long> {
 
+    java.util.List<EmployeeShiftSchedule> findByEmployeeIdInAndScheduleDateBetween(
+            java.util.Collection<Long> employeeIds, LocalDate from, LocalDate to);
+
     Optional<EmployeeShiftSchedule> findByEmployeeIdAndScheduleDate(Long employeeId, LocalDate scheduleDate);
 }

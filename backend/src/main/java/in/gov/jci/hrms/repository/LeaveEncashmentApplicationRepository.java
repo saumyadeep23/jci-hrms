@@ -56,16 +56,20 @@ public interface LeaveEncashmentApplicationRepository extends JpaRepository<Leav
     /** Rows tagged to this batch, for finalizeBatch() to lock (is_payroll_processed = true). */
     List<LeaveEncashmentApplication> findByPayrollBatch_Id(Long batchId);
 
-    /**
-     * IdaArrearComputationService.materializeRealizedArrears()'s "encashments settled in the retro
-     * window" lookup - dual-approved REGULAR applications (a DA_ARREAR child is never itself eligible
-     * to spawn another arrear) whose finance sanction fell inside [from, to].
-     */
-    @Query("SELECT a FROM LeaveEncashmentApplication a WHERE a.employee.id = :employeeId "
-            + "AND a.applicationType = in.gov.jci.hrms.entity.EncashmentApplicationType.REGULAR "
-            + "AND a.hrApprovalStatus = in.gov.jci.hrms.entity.ApprovalStatus.APPROVED "
-            + "AND a.financeApprovalStatus = in.gov.jci.hrms.entity.ApprovalStatus.APPROVED "
-            + "AND a.financeApprovedAt BETWEEN :from AND :to")
+    /** Paid regular encashments selected by the actual payroll cycle, never approval date. */
+    @Query(value = """
+            SELECT a.* FROM leave_encashment_application a
+            LEFT JOIN payroll_batches b ON b.id = a.payroll_batch_id
+            LEFT JOIN payroll_runs r ON r.id = a.payroll_run_id
+            WHERE a.employee_id = :employeeId
+              AND a.application_type = 'REGULAR'
+              AND a.hr_approval_status = 'APPROVED' AND a.finance_approval_status = 'APPROVED'
+              AND a.is_payroll_processed = true AND a.withdrawn_at IS NULL AND a.reversed_at IS NULL
+              AND (b.status = 'DISBURSED' OR (b.id IS NULL AND r.status = 'FINALIZED'))
+              AND make_date(COALESCE(b.sal_year, r.cycle_year), COALESCE(b.sal_month, r.cycle_month), 1)
+                  BETWEEN CAST(date_trunc('month', CAST(:from AS timestamptz) AT TIME ZONE 'Asia/Kolkata') AS date)
+                  AND CAST(date_trunc('month', CAST(:to AS timestamptz) AT TIME ZONE 'Asia/Kolkata') AS date)
+            """, nativeQuery = true)
     List<LeaveEncashmentApplication> findSettledInWindow(@Param("employeeId") Long employeeId,
                                                           @Param("from") Instant from, @Param("to") Instant to);
 

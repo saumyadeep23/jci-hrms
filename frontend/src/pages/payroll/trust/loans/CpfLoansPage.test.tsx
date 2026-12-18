@@ -62,6 +62,7 @@ const loan = (over: Partial<CpfLoanApplicationResponse> = {}): CpfLoanApplicatio
 
 function mockRoutes(loans: CpfLoanApplicationResponse[] = [loan()], overrides: Record<string, unknown> = {}) {
   mockApi({
+    'GET /v1/payroll/trust/withdrawal-applications': pageOf([]),
     'GET /v1/payroll/trust/loans/all': pageOf(loans),
     'GET /v1/payroll/trust/loans/1/recovery-history': [],
     'GET /v1/payroll/trust/loans/1/projected-schedule': {
@@ -174,8 +175,10 @@ describe('CPF Loan Detail Drawer', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Recovery Schedule' }))
     const scheduleTable = await within(dialog).findByRole('table', { name: 'Projected recovery schedule' })
-    expect(within(scheduleTable).getByText('11')).toBeInTheDocument()
-    expect(within(scheduleTable).getAllByText('PRINCIPAL')).toHaveLength(2)
+    expect(within(scheduleTable).getByRole('columnheader', { name: 'Month' })).toBeInTheDocument()
+    expect(within(scheduleTable).getByRole('columnheader', { name: 'Year' })).toBeInTheDocument()
+    expect(within(scheduleTable).getAllByText('11').length).toBeGreaterThan(0)
+    expect(within(scheduleTable).getAllByText('PRINCIPAL')).toHaveLength(10)
 
     await user.click(within(dialog).getByRole('button', { name: 'Recovery History' }))
     expect(await within(dialog).findByText(/No recovery history recorded/i)).toBeInTheDocument()

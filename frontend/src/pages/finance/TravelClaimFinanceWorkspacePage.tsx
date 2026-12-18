@@ -1,4 +1,7 @@
+import { TravelClaimHistoryEntries } from '../../components/travel/TravelClaimHistoryEntries'
 import { useState } from 'react'
+import { TravelClaimFinanceSanctionModal } from '../../components/travel/TravelClaimFinanceSanctionModal'
+import { TravelClaimHrAssessmentModal } from '../../components/travel/TravelClaimHrAssessmentModal'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../api/client'
 import { useAuth } from '../../auth/AuthContext'
@@ -15,7 +18,7 @@ import type {
 } from '../../types/api'
 
 const BASE = '/v1/travel-claims/finance'
-const PAYMENT_BASE = '/v1/claims-bill/supplementary-bills'
+
 
 const PERMISSIONS = {
   VIEW: 'TRAVEL_CLAIM_FINANCE_VIEW',
@@ -38,7 +41,7 @@ function financeBillTone(status: TravelClaimFinanceBillStatus): 'neutral' | 'suc
 
 function financeBillLabel(status: TravelClaimFinanceBillStatus): string {
   switch (status) {
-    case 'APPROVED': return 'Finance approved'
+    case 'APPROVED': return 'Finance sanctioned'
     case 'RETURNED_TO_HR': return 'Returned to HR'
     case 'UNDER_EXAMINATION': return 'Under examination'
     default: return 'Pending examination'
@@ -127,87 +130,6 @@ function ReturnToHrModal({ item, onClose }: { item: TravelClaimFinanceWorkspaceI
   )
 }
 
-// ---- Approve dialog -----------------------------------------------------------
-
-function ApproveModal({ item, onClose }: { item: TravelClaimFinanceWorkspaceItem; onClose: () => void }) {
-  const { show } = useToast()
-  const queryClient = useQueryClient()
-  const [approvedNetClaim, setApprovedNetClaim] = useState(
-    item.suggestedNetClaim != null ? item.suggestedNetClaim.toFixed(2) : '',
-  )
-  const [deductionAmount, setDeductionAmount] = useState('')
-  const [deductionReason, setDeductionReason] = useState('')
-  const [remarks, setRemarks] = useState('')
-
-  const approvedValue = Number(approvedNetClaim)
-  const deductionValue = deductionAmount.trim() === '' ? 0 : Number(deductionAmount)
-  const netPayable = Number.isFinite(approvedValue) && Number.isFinite(deductionValue) ? approvedValue - deductionValue : null
-  const deductionNeedsReason = deductionValue > 0 && !deductionReason.trim()
-  const canSubmit = approvedNetClaim.trim() !== '' && Number.isFinite(approvedValue) && approvedValue >= 0
-    && deductionValue >= 0 && deductionValue <= approvedValue && !deductionNeedsReason
-
-  const approve = useMutation({
-    mutationFn: async () =>
-      (await apiClient.post<TravelClaimFinanceDetailResponse>(`${BASE}/${item.claimId}/approve`, {
-        approvedNetClaim: approvedValue,
-        deductionAmount: deductionValue > 0 ? deductionValue : null,
-        deductionReason: deductionValue > 0 ? deductionReason.trim() : null,
-        remarks: remarks.trim() || null,
-      })).data,
-    onSuccess: () => {
-      show({ tone: 'success', message: 'Claim Finance-approved and handed off for payment.' })
-      queryClient.invalidateQueries({ queryKey: ['travel-claim-finance-workspace'] })
-      onClose()
-    },
-    onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not approve this claim.') }),
-  })
-
-  return (
-    <Modal title={`Finance Approval - ${item.claimRef ?? item.claimId}`} onClose={onClose} maxWidthClassName="max-w-md">
-      <dl className="grid grid-cols-2 gap-2 text-sm">
-        <div><dt className="text-xs text-slate-500">Claim Total</dt><dd>{formatInr(item.grandTotal)}</dd></div>
-        <div><dt className="text-xs text-slate-500">Advance Received</dt><dd>{formatInr(item.advanceReceived)}</dd></div>
-        <div><dt className="text-xs text-slate-500">Suggested Net Claim</dt><dd>{formatInr(item.suggestedNetClaim)}</dd></div>
-      </dl>
-
-      <label className="mt-3 block text-xs font-medium text-slate-600">
-        Approved net claim *
-        <input type="number" step="0.01" value={approvedNetClaim} onChange={(e) => setApprovedNetClaim(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
-      <label className="mt-3 block text-xs font-medium text-slate-600">
-        Deductions / recoveries
-        <input type="number" step="0.01" value={deductionAmount} onChange={(e) => setDeductionAmount(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
-      {deductionValue > 0 && (
-        <label className="mt-3 block text-xs font-medium text-slate-600">
-          Deduction reason *
-          <textarea value={deductionReason} onChange={(e) => setDeductionReason(e.target.value)} rows={2}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-        </label>
-      )}
-      <label className="mt-3 block text-xs font-medium text-slate-600">
-        Remarks (optional)
-        <textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
-
-      <div className="mt-3 rounded-md bg-slate-50 p-3 text-sm">
-        Net amount to be paid: <span className="font-medium">{netPayable != null ? formatInr(netPayable) : '-'}</span>
-        <div className="text-xs text-slate-500">Approved Net Claim − Deductions/Recoveries = Net Amount Paid</div>
-      </div>
-
-      <div className="mt-4 flex justify-end gap-2">
-        <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
-        <PrimaryButton disabled={!canSubmit || approve.isPending} onClick={() => approve.mutate()}>
-          {approve.isPending ? 'Saving…' : 'Approve'}
-        </PrimaryButton>
-      </div>
-    </Modal>
-  )
-}
-
 // ---- Detail drawer (claim + payment) -------------------------------------------
 //
 // authorize/pay/reverse are RETIRED from this page (Payments & Remittance Workspace, V272-V275) -
@@ -216,26 +138,13 @@ function ApproveModal({ item, onClose }: { item: TravelClaimFinanceWorkspaceItem
 // own maker/checker/bank-submission/reconciliation controls. Only verify-payee remains here, as the
 // upstream preparation step. See the approved plan at curious-cooking-ocean.md.
 
-function DetailModal({ claimId, onClose, canPrepare, canAuthorize }: {
+function DetailModal({ claimId, onClose, canAuthorize }: {
   claimId: number; onClose: () => void; canPrepare: boolean; canAuthorize: boolean
 }) {
-  const { show } = useToast()
-  const queryClient = useQueryClient()
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['travel-claim-finance-detail', claimId],
     queryFn: async () => (await apiClient.get<TravelClaimFinanceDetailResponse>(`${BASE}/${claimId}`)).data,
-  })
-
-  function invalidateAll() {
-    refetch()
-    queryClient.invalidateQueries({ queryKey: ['travel-claim-finance-workspace'] })
-  }
-
-  const verifyPayee = useMutation({
-    mutationFn: async (billId: number) => (await apiClient.patch(`${PAYMENT_BASE}/${billId}/verify-payee`)).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Payee verified.' }); invalidateAll() },
-    onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not verify the payee.') }),
   })
 
   const payment = data?.payment ?? null
@@ -267,7 +176,7 @@ function DetailModal({ claimId, onClose, canPrepare, canAuthorize }: {
             {data.financeReturnReason && <p className="mt-1 text-xs text-slate-500">Return reason: {data.financeReturnReason}</p>}
             {data.financeApprovedNetClaim != null && (
               <p className="mt-1 text-xs text-slate-500">
-                Approved net claim {formatInr(data.financeApprovedNetClaim)}
+                Sanctioned net claim {formatInr(data.financeApprovedNetClaim)}
                 {data.financeDeductionAmount != null && ` − deduction ${formatInr(data.financeDeductionAmount)} (${data.financeDeductionReason})`}
                 {' '}= net payable {formatInr(data.financeNetPayableAmount)}
               </p>
@@ -276,7 +185,7 @@ function DetailModal({ claimId, onClose, canPrepare, canAuthorize }: {
 
           <div>
             <h4 className="text-xs font-semibold uppercase text-slate-500">Payment</h4>
-            {!payment && <p className="text-xs text-slate-500">No payment record yet - created automatically on Finance approval.</p>}
+            {!payment && <p className="text-xs text-slate-500">No payment record is required when the net sanctioned amount is zero; otherwise it is created on sanction.</p>}
             {payment && (
               <div className="space-y-2">
                 <Badge tone={payment.status === 'PAID' ? 'success' : payment.status === 'FAILED' ? 'danger' : 'warning'}>
@@ -290,11 +199,7 @@ function DetailModal({ claimId, onClose, canPrepare, canAuthorize }: {
                   <p className="text-xs text-slate-500">Reference: {payment.paymentReference} on {payment.paymentDate ? formatDate(payment.paymentDate) : '-'}</p>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                  {canPrepare && !payment.payeeVerified && payment.status === 'PENDING_AUTHORIZATION' && (
-                    <SecondaryButton disabled={verifyPayee.isPending} onClick={() => verifyPayee.mutate(payment.supplementaryBillId)}>
-                      Verify payee
-                    </SecondaryButton>
-                  )}
+                  <a href="/remittance-workspace?tab=preparation" className="text-xs font-medium text-brand-forest underline">Verify payee in Payments &amp; Remittance → Payment Preparation</a>
                   {canAuthorize && payment.status !== 'PAID' && payment.status !== 'REVERSED' && payment.status !== 'CANCELLED' && (
                     <a href="/remittance-workspace?tab=ready" className="text-xs font-medium text-brand-forest underline">
                       Authorize / pay / correct in Payments &amp; Remittance Workspace
@@ -318,22 +223,10 @@ function HistoryModal({ claimId, onClose }: { claimId: number; onClose: () => vo
     queryFn: async () => (await apiClient.get<TravelClaimActionHistoryEntry[]>(`${BASE}/${claimId}/history`)).data,
   })
   return (
-    <Modal title={`Claim History - #${claimId}`} onClose={onClose}>
+    <Modal title={`Claim History - #${claimId}`} onClose={onClose} maxWidthClassName="max-w-3xl">
       {isLoading && <LoadingState label="Loading history…" />}
       {isError && <ErrorState message="Could not load claim history." />}
-      {data && data.length === 0 && <EmptyState message="No actions recorded yet." />}
-      {data && data.length > 0 && (
-        <ul className="space-y-2 text-sm text-slate-600">
-          {data.map((entry) => (
-            <li key={entry.id} className="border-t border-slate-100 pt-2 first:border-t-0 first:pt-0">
-              <span className="font-medium">{entry.actionType.replace(/_/g, ' ')}</span>
-              {entry.fromStatus && entry.toStatus && entry.fromStatus !== entry.toStatus && <span> · {entry.fromStatus} → {entry.toStatus}</span>}
-              {' · '}by {entry.actorEmployeeCode} · {formatDate(entry.actedAt)}
-              {entry.actionReason && <div className="text-xs text-slate-400">{entry.actionReason}</div>}
-            </li>
-          ))}
-        </ul>
-      )}
+      {data && <TravelClaimHistoryEntries entries={data} />}
     </Modal>
   )
 }
@@ -347,6 +240,7 @@ export function TravelClaimFinanceWorkspacePage() {
   const canReturnToHr = permissions.includes(PERMISSIONS.RETURN_TO_HR)
   const canApprove = permissions.includes(PERMISSIONS.APPROVE)
   const canHrReforward = permissions.includes(PERMISSIONS.HR_REFORWARD)
+  const canHrEdit = canHrReforward || permissions.includes('TRAVEL_CLAIM_PHYSICAL_RECEIPT_RECORD') || permissions.includes('TRAVEL_CLAIM_PHYSICAL_RECEIPT_CONFIRM')
   const canPreparePayment = permissions.includes(PERMISSIONS.DISBURSEMENT_PREPARE)
   const canAuthorizePayment = permissions.includes(PERMISSIONS.DISBURSEMENT_AUTHORIZE)
 
@@ -364,6 +258,7 @@ export function TravelClaimFinanceWorkspacePage() {
   const [approveTarget, setApproveTarget] = useState<TravelClaimFinanceWorkspaceItem | null>(null)
   const [detailClaimId, setDetailClaimId] = useState<number | null>(null)
   const [historyClaimId, setHistoryClaimId] = useState<number | null>(null)
+  const [assessmentClaimId, setAssessmentClaimId] = useState<number | null>(null)
 
   const filters = {
     claimRef: claimRef.trim(),
@@ -392,11 +287,7 @@ export function TravelClaimFinanceWorkspacePage() {
     queryClient.invalidateQueries({ queryKey: ['travel-claim-finance-workspace'] })
   }
 
-  const hrReforward = useMutation({
-    mutationFn: async (claimId: number) => (await apiClient.post(`${BASE}/${claimId}/hr-reforward`, {})).data,
-    onSuccess: () => { show({ tone: 'success', message: 'Claim re-forwarded to Finance.' }); invalidate() },
-    onError: (err) => show({ tone: 'error', message: describeApiError(err, 'Could not re-forward this claim.') }),
-  })
+
 
   async function viewBill(claimId: number) {
     try {
@@ -411,8 +302,8 @@ export function TravelClaimFinanceWorkspacePage() {
   return (
     <div>
       <PageHeader
-        title="TA/DA Finance Bill Examination & Approval"
-        description="Examine, return, or approve TA/DA claims HR has already cleared and forwarded. Never recalculates entitlement or edits submitted employee data."
+        title="TA/DA Finance Examination & Sanction"
+        description="Review claim lines and supporting documents, record Finance sanctions, or return bills to HR with comments."
       />
 
       <Card className="mb-4">
@@ -435,7 +326,7 @@ export function TravelClaimFinanceWorkspacePage() {
               <option value="PENDING_EXAMINATION">Pending examination</option>
               <option value="UNDER_EXAMINATION">Under examination</option>
               <option value="RETURNED_TO_HR">Returned to HR</option>
-              <option value="APPROVED">Finance approved</option>
+              <option value="APPROVED">Finance sanctioned</option>
             </select>
           </label>
         </div>
@@ -470,17 +361,19 @@ export function TravelClaimFinanceWorkspacePage() {
                 <SecondaryButton onClick={() => viewBill(item.claimId)}>View Claim Bill PDF</SecondaryButton>
                 <SecondaryButton onClick={() => setDetailClaimId(item.claimId)}>View detail</SecondaryButton>
                 <SecondaryButton onClick={() => setHistoryClaimId(item.claimId)}>View history</SecondaryButton>
+                <SecondaryButton onClick={() => setAssessmentClaimId(item.claimId)}>View HR verification</SecondaryButton>
                 {canExamine && isActionable && !isApproved && !isReturned && (
                   <SecondaryButton onClick={() => setExamineTarget(item)}>Add examination note</SecondaryButton>
                 )}
                 {canReturnToHr && isActionable && !isApproved && !isReturned && (
                   <SecondaryButton onClick={() => setReturnTarget(item)}>Return to HR</SecondaryButton>
                 )}
+                {isApproved && <SecondaryButton onClick={() => setApproveTarget(item)}>View sanction details</SecondaryButton>}
                 {canApprove && isActionable && !isApproved && !isReturned && (
-                  <PrimaryButton onClick={() => setApproveTarget(item)}>Approve</PrimaryButton>
+                  <PrimaryButton onClick={() => setApproveTarget(item)}>Sanction</PrimaryButton>
                 )}
                 {canHrReforward && isActionable && isReturned && (
-                  <PrimaryButton disabled={hrReforward.isPending} onClick={() => hrReforward.mutate(item.claimId)}>
+                  <PrimaryButton onClick={() => setAssessmentClaimId(item.claimId)}>
                     HR: Resolve &amp; re-forward
                   </PrimaryButton>
                 )}
@@ -492,11 +385,15 @@ export function TravelClaimFinanceWorkspacePage() {
 
       {examineTarget && <ExaminationModal item={examineTarget} onClose={() => setExamineTarget(null)} />}
       {returnTarget && <ReturnToHrModal item={returnTarget} onClose={() => setReturnTarget(null)} />}
-      {approveTarget && <ApproveModal item={approveTarget} onClose={() => setApproveTarget(null)} />}
+      {approveTarget && <TravelClaimFinanceSanctionModal item={approveTarget} canReturn={canReturnToHr} onClose={() => setApproveTarget(null)} />}
       {detailClaimId !== null && (
         <DetailModal claimId={detailClaimId} onClose={() => setDetailClaimId(null)}
           canPrepare={canPreparePayment} canAuthorize={canAuthorizePayment} />
       )}
+      {assessmentClaimId !== null && <TravelClaimHrAssessmentModal claimId={assessmentClaimId}
+        editable={canHrEdit && rows.some(r => r.claimId === assessmentClaimId && r.financeBillStatus === 'RETURNED_TO_HR')}
+        canForward={canHrReforward && rows.some(r => r.claimId === assessmentClaimId && r.financeBillStatus === 'RETURNED_TO_HR')}
+        forwardEndpoint={`${BASE}/${assessmentClaimId}/hr-reforward`} onSaved={invalidate} onClose={() => setAssessmentClaimId(null)} />}
       {historyClaimId !== null && <HistoryModal claimId={historyClaimId} onClose={() => setHistoryClaimId(null)} />}
     </div>
   )

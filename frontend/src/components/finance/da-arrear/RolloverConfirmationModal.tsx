@@ -66,8 +66,8 @@ export function RolloverConfirmationModal({
           <p className="font-semibold tabular-nums text-slate-800">{formatInr(after.totalArrearGrossOutgo)}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-400">Updated Net Arrear Outgo</p>
-          <p className="font-semibold tabular-nums text-slate-800">{formatInr(after.totalArrearNetOutgo)}</p>
+          <p className="text-xs text-slate-400">Updated Employer Financial Involvement</p>
+          <p className="font-semibold tabular-nums text-slate-800">{formatInr(after.totalEmployerCostOutgo)}</p>
         </div>
         <div>
           <p className="text-xs text-slate-400">Updated Employer Cost Outgo</p>
@@ -86,3 +86,4 @@ export function RolloverConfirmationModal({
     </Modal>
   )
 }
+

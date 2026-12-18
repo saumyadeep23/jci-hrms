@@ -28,11 +28,10 @@ export function SalaryRegisterTab() {
   const payload = { financial_year: filters.financialYear, from_month_year: filters.fromMonthYear, to_month_year: filters.toMonthYear, regional_office_ids: filters.offices, salary_head_components: filters.components, batch_status: filters.status, page, limit, employee_id: employee?.id }
   const register = useQuery({ queryKey: ['salary-register', payload], queryFn: async () => (await apiClient.post<Page<SalaryRegisterRowResponse>>('/v1/payroll/salary-register/query', payload)).data })
   const setFilter = <K extends keyof Filters>(key: K, value: Filters[K]) => { setPage(1); setFilters(old => ({ ...old, [key]: value })) }
-  const monthOptions = Array.from({ length: 36 }, (_, offset) => { const date = new Date(); date.setMonth(date.getMonth() - offset); return { value: monthValue(date), label: `${MONTHS[date.getMonth()]} ${date.getFullYear()}` } })
+  const monthOptions = Array.from({ length: 36 }, (_, offset) => { const now = new Date(); const date = new Date(now.getFullYear(), now.getMonth() - offset, 1); return { value: monthValue(date), label: `${MONTHS[date.getMonth()]} ${date.getFullYear()}` } })
   const years = Array.from({ length: 4 }, (_, offset) => { const year = new Date().getFullYear() - offset; return `${year}-${year + 1}` })
   const exportAs = (format: 'CSV' | 'XLSX') => apiClient.post('/v1/payroll/salary-register/export', payload, { params: { format }, responseType: 'blob' }).then(response => downloadBlob(response.data, `salary-register.${format.toLowerCase()}`, format === 'XLSX' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv'))
   const downloadSlip = (row: SalaryRegisterRowResponse) => apiClient.get(`/v1/payroll/batches/${row.batchId}/employees/${row.employeeId}/salary-slip.pdf`, { responseType: 'blob' }).then(response => downloadBlob(response.data, `salary-slip-${row.empCode}.pdf`, 'application/pdf'))
-  const badge = (status: string) => { const label = status === 'DISBURSED' ? 'DISBURSED' : status === 'DRAFT' || status === 'CALCULATED' ? 'INITIATED' : 'PENDING'; const colour = label === 'DISBURSED' ? 'bg-emerald-100 text-emerald-800' : label === 'INITIATED' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'; return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${colour}`}>{label}</span> }
   const rows = register.data?.content ?? []
   const allHeadColumns = Array.from(new Set(rows.flatMap(row => Object.keys(row.salaryHeadAmounts ?? {}))))
   const totals = rows.reduce((sum, row) => ({

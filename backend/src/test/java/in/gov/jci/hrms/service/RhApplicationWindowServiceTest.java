@@ -67,6 +67,30 @@ class RhApplicationWindowServiceTest {
         assertThat(result.reason()).contains("within 3 working days");
     }
 
+    @Test
+    void combinedRhAfterSixthSkipsSeventhAndEighthWeeklyOffs() {
+        when(holidayService.getMyCalendar(EMPLOYEE_ID, 2026, 11))
+                .thenReturn(new HolidayCalendarResponse("HO", "West Bengal", List.of(), null, null));
+        assertThat(service(RH).adjacentWorkingDate(EMPLOYEE_ID, LocalDate.of(2026, 11, 6), 1))
+                .isEqualTo(LocalDate.of(2026, 11, 9));
+        assertThat(service(RH).adjacentWorkingDate(EMPLOYEE_ID, LocalDate.of(2026, 11, 9), -1))
+                .isEqualTo(LocalDate.of(2026, 11, 6));
+    }
+
+    @Test
+    void combinedRhSkipsGazettedHolidaysInBothDirections() {
+        assertThat(service(RH).adjacentWorkingDate(EMPLOYEE_ID, LocalDate.of(2026, 4, 6), 1))
+                .isEqualTo(LocalDate.of(2026, 4, 8));
+        assertThat(service(RH).adjacentWorkingDate(EMPLOYEE_ID, LocalDate.of(2026, 4, 8), -1))
+                .isEqualTo(LocalDate.of(2026, 4, 6));
+    }
+
+    @Test
+    void combinedRhDoesNotSkipAnOrdinaryWorkingDay() {
+        assertThat(service(RH).adjacentWorkingDate(EMPLOYEE_ID, LocalDate.of(2026, 4, 8), 1))
+                .isEqualTo(LocalDate.of(2026, 4, 9));
+    }
+
     private RhApplicationWindowService service(LocalDate today) {
         Clock clock = Clock.fixed(today.atStartOfDay(RhApplicationWindowService.JCI_ZONE).toInstant(),
                 RhApplicationWindowService.JCI_ZONE);

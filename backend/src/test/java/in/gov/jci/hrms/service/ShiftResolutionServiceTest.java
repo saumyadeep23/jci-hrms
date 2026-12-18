@@ -60,6 +60,27 @@ class ShiftResolutionServiceTest {
         when(employeeShiftScheduleRepository.findByEmployeeIdAndScheduleDate(any(), any())).thenReturn(Optional.empty());
     }
 
+    @Test
+    void batchCalendarPreservesOverridesAndAvoidsPerDayQueries() {
+        org.mockito.Mockito.reset(employeeShiftScheduleRepository);
+        Employee employee = employeeWithoutOffice();
+        LocalDate saturday = LocalDate.of(2026, 12, 5);
+        LocalDate monday = saturday.plusDays(2);
+        when(employeeShiftScheduleRepository.findByEmployeeIdInAndScheduleDateBetween(
+                java.util.List.of(EMPLOYEE_ID), saturday, monday)).thenReturn(java.util.List.of(
+                new EmployeeShiftSchedule(employee, saturday, hoRo),
+                new EmployeeShiftSchedule(employee, monday, null)));
+        var calendar = service.weeklyOffCalendar(java.util.List.of(employee), saturday, monday);
+        assertThat(calendar.test(employee, saturday)).isFalse();
+        assertThat(calendar.test(employee, saturday.plusDays(1))).isTrue();
+        assertThat(calendar.test(employee, monday)).isTrue();
+        org.mockito.Mockito.verify(employeeShiftScheduleRepository).findByEmployeeIdInAndScheduleDateBetween(
+                java.util.List.of(EMPLOYEE_ID), saturday, monday);
+        org.mockito.Mockito.verifyNoMoreInteractions(employeeShiftScheduleRepository);
+        org.mockito.Mockito.verifyNoInteractions(employeeRepository, shiftMasterRepository);
+        assertThatThrownBy(() -> calendar.test(employee, monday.plusDays(1))).isInstanceOf(IllegalArgumentException.class);
+    }
+
     private ShiftMaster shift(String code, LocalTime start, LocalTime end, int grace) {
         return new ShiftMaster(code, code, start, end, grace, false, true);
     }

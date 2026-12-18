@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../api/client'
 import { describeApiError } from '../../lib/apiError'
 import { formatDate } from '../../lib/date'
-import { Modal } from '../common/Modal'
+import { ReviewDialog } from '../common/ReviewDialog'
 import { Badge, EmptyState, ErrorState, LoadingState, PrimaryButton, SecondaryButton } from '../common/ui'
 import type { LinkOfficerAssignment, LinkOfficerCandidate, WorkbenchLinkOfficerView } from '../../types/api'
 
@@ -61,7 +61,7 @@ export function LinkOfficerDialog({ application, current, onClose }: { applicati
   const needsAck = (pick?.warnings.length ?? 0) > 0
 
   return (
-    <Modal title={`Link Officer - App #${application.id}`} onClose={onClose} maxWidthClassName="max-w-4xl">
+    <ReviewDialog title={`Link Officer - App #${application.id}`} onClose={onClose} locked={select.isPending}>
       <div className="space-y-4 text-sm">
         <p className="text-slate-600">
           {application.applicantCode} · {application.applicantName} · {formatDate(application.startDate)} to {formatDate(application.endDate)} ({application.totalDays} days)
@@ -123,6 +123,7 @@ export function LinkOfficerDialog({ application, current, onClose }: { applicati
           <PrimaryButton onClick={() => select.mutate()} disabled={!pick || (needsAck && !acceptWarnings) || select.isPending}>Designate Link Officer</PrimaryButton>
         </div>
       </div>
-    </Modal>
+    </ReviewDialog>
   )
 }
+

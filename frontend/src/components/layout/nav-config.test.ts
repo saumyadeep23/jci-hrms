@@ -292,11 +292,17 @@ describe('DB-backed finance and co-op navigation', () => {
   it('shows CPF Trust to the assigned CPF maker/checker roles', () => {
     expect(groups(['FIN_MAKER_CPF']).find((g) => g.label === 'CPF Trust')).toBeDefined()
     expect(groups(['FIN_ADMIN_CPF']).find((g) => g.label === 'CPF Trust')).toBeDefined()
+    expect(groups(['FIN_ADMIN']).find((g) => g.label === 'CPF Trust')).toBeDefined()
+    for (const role of ['FINANCE_ADMIN', 'CPF_ADMIN', 'SUPER_ADMIN']) {
+      expect(groups([role]).find((g) => g.label === 'CPF Trust')).toBeUndefined()
+    }
   })
 
   it('shows Co-op workspaces to the assigned JCIECCS maker/checker roles', () => {
     const labels = groups(['JCIECCS_MAKER']).map((g) => g.label)
-    expect(labels).toEqual(expect.arrayContaining(['Co-op: Members & Thrift', 'Co-op: Loan Servicing', 'Co-op: Payroll & Recovery']))
+    expect(labels).toContain('JCIECCS Workspace')
+    expect(groups(['JCIECCS_MAKER']).find((g) => g.label === 'JCIECCS Workspace')?.children.map((item) => item.to))
+      .toEqual(expect.arrayContaining(['/jcieccs', '/jcieccs/members/directory', '/jcieccs/loans/active', '/jcieccs/payroll-recovery/demands']))
     expect(flatNavItemsForRoles(['JCIECCS_ADMIN']).map((item) => item.to)).toContain('/jcieccs')
   })
 })
@@ -374,11 +380,9 @@ describe('Payroll Workspace navigation', () => {
     expect(claimsBillGroup(['EMPLOYEE'], ['LEAVE_APPROVE'])).toBeUndefined()
   })
 
-  it('group header stays visible via the Payroll Masters role set alone, but the permission-gated Payroll Workspace tile (like its CLAIMS_BILL_* siblings) still needs the CLAIMS_BILL_* permission itself', () => {
+  it('hides an empty claims group for a Payroll Masters role until a child permission is granted', () => {
     const group = claimsBillGroup(['HR_ADMIN_BILL'])
-    expect(group).toBeDefined()
-    expect(group?.children.map((c) => c.to)).not.toContain('/claims-bill-workspace/payroll-workspace')
-    expect(group?.children.map((c) => c.to)).not.toContain('/claims-bill-workspace/payroll-batches')
+    expect(group).toBeUndefined()
 
     const withPermission = claimsBillGroup(['HR_ADMIN_BILL'], ['CLAIMS_BILL_VIEW'])
     expect(withPermission?.children.map((c) => c.to)).toContain('/claims-bill-workspace/payroll-workspace')
@@ -417,10 +421,10 @@ describe('Employee Claims & Reimbursement self-service access', () => {
 
 describe('requested sidebar order and nesting', () => {
   it('orders all visible workspaces and nests the moved destinations', () => {
-    const roles = ['USER', 'HR_ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'CPF_ADMIN', 'COOP_ADMIN']
+    const roles = ['USER', 'HR_ADMIN', 'SUPER_ADMIN', 'FIN_ADMIN', 'COOP_ADMIN']
     const entries = navEntriesForRoles(roles, null, ['USER_VIEW', 'REMITTANCE_VIEW', 'POST_RP_CASE_VIEW'])
     expect(entries.map((entry) => entry.label)).toEqual([
-      'Dashboard', 'System Administration', 'Master Data Console', 'PIMS Workspace',
+      'Dashboard', 'IPR Workspace', 'System Administration', 'Master Data Console', 'PIMS Workspace',
       'Attendance & Shifts', 'Leave Management', 'ALMS Reports & Muster',
       'Employee Claims & Reimbursements', 'TDS Workspace', 'Payments & Remittances',
       'CPF Trust', 'JCIECCS Workspace',
@@ -438,5 +442,43 @@ describe('requested sidebar order and nesting', () => {
     expect(employee).not.toContain('/disciplinary')
     expect(employee).not.toContain('/payroll/trust/reports')
     expect(groups([], ['POST_RP_CASE_VIEW']).find((group) => group.label === 'PIMS Workspace')?.children.map((item) => item.to)).toContain('/pims/post-management/rp-cases')
+  })
+})
+
+describe('Leave Application Log navigation', () => {
+  it('shows the submenu only after the report access check grants it', () => {
+    const path = '/leave/application-log'
+    expect(flatNavItemsForRoles(['USER']).map(item => item.to)).not.toContain(path)
+    expect(flatNavItemsForRoles(['USER'], null, ['LEAVE_APPLICATION_LOG_VIEW']).map(item => item.to)).toContain(path)
+  })
+})
+
+describe('IPR employee and restricted workspace navigation', () => {
+  it.each([['USER'], ['EMPLOYEE'], ['FIN_ADMIN_CPF'], ['HR_MAKER_PERS'], ['CUSTOM_STAFF'], []])(
+    'shows My IPR in the workspace and dashboard regardless of assigned roles: %j', (...roles) => {
+      const workspace = groups(roles).find((group) => group.label === 'IPR Workspace')
+      expect(workspace?.children.map((item) => item.to)).toEqual(['/self-service/ipr'])
+      const dashboard = dashboardNavItemsForRoles(roles).map((item) => item.to)
+      expect(dashboard.filter((path) => path === '/self-service/ipr')).toHaveLength(1)
+      expect(dashboard).not.toContain('/hr/ipr')
+      expect(dashboard).not.toContain('/vigilance/ipr')
+    },
+  )
+
+  it.each([
+    ['IPR_COLLECTION_MANAGE', '/hr/ipr', '/vigilance/ipr'],
+    ['IPR_ANALYTICS_VIEW', '/vigilance/ipr', '/hr/ipr'],
+  ])('limits privileged siblings to their specific permission: %s', (permission, allowed, denied) => {
+    const workspace = groups(['USER'], [permission]).find((group) => group.label === 'IPR Workspace')
+    expect(workspace?.children.map((item) => item.to)).toEqual(['/self-service/ipr', allowed])
+    const dashboard = dashboardNavItemsForRoles(['USER'], null, [permission]).map((item) => item.to)
+    expect(dashboard).toContain(allowed)
+    expect(dashboard).not.toContain(denied)
+  })
+
+  it('shows all three actions only when both administrative permissions are present', () => {
+    const permissions = ['IPR_COLLECTION_MANAGE', 'IPR_ANALYTICS_VIEW']
+    expect(groups(['HR_ADMIN'], permissions).find((group) => group.label === 'IPR Workspace')?.children.map((item) => item.to))
+      .toEqual(['/self-service/ipr', '/hr/ipr', '/vigilance/ipr'])
   })
 })

@@ -1,3 +1,4 @@
+import { canonicalCategory } from '../../lib/travelClasses'
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../api/client'
 import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader } from '../../components/common/ui'
@@ -74,7 +75,7 @@ export function TadaEntitlementPage() {
                   {data.journeyEntitlements.map((row) => (
                     <tr key={row.id} className="border-t border-slate-100">
                       <td className="p-2">{row.journeyMode}</td>
-                      <td className="p-2">{row.travelCategory}</td>
+                      <td className="p-2">{canonicalCategory(row.travelCategory)}</td>
                       <td className="p-2">{row.classLabel ?? row.classCode ?? '-'}</td>
                       <td className="p-2">{row.fareBasis ?? '-'}{row.fareLimit != null ? ` · ₹${row.fareLimit.toFixed(2)}` : ''}</td>
                       <td className="p-2">{[row.applicableForTour ? 'Tour' : null, row.applicableForLtc ? 'LTC' : null].filter(Boolean).join(' / ') || '-'}</td>

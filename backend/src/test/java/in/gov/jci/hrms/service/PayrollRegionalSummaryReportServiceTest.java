@@ -36,6 +36,34 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PayrollRegionalSummaryReportServiceTest {
 
     @Test
+    void octoberSpecialChargeAllowanceUsesHead18ExactlyOnceAndDoesNotUseTeaAllowance() {
+        var batches = mock(PayrollBatchRepository.class);
+        var records = mock(PayrollMonthlyRecordRepository.class);
+        var heads = mock(PayrollMonthlyHeadItemRepository.class);
+        var stats = mock(in.gov.jci.hrms.repository.PayrollMonthlyStatutoryItemRepository.class);
+        var offices = mock(RegionalOfficeRepository.class);
+        var rbac = mock(RbacSecurity.class);
+        var batch = mock(PayrollBatch.class);
+        var record = mock(PayrollMonthlyRecord.class);
+        var office = mock(RegionalOffice.class);
+        when(batch.getId()).thenReturn(1L);
+        when(batches.findBySalMonthAndSalYear(10, 2026)).thenReturn(Optional.of(batch));
+        when(records.findByBatch_Id(1L)).thenReturn(List.of(record));
+        when(record.getTranId()).thenReturn(10L); when(record.getLocCode()).thenReturn("HO");
+        when(offices.findByCode("HO")).thenReturn(Optional.of(office));
+        when(office.getId()).thenReturn(1L); when(office.getCode()).thenReturn("HO"); when(office.getName()).thenReturn("Head Office");
+        when(rbac.resolveScopedAccess(any(),eq("PAYROLL_VIEW"))).thenReturn(ScopedAccess.allJci());
+        when(heads.findByRecord_TranId(10L)).thenReturn(List.of(
+                new in.gov.jci.hrms.entity.PayrollMonthlyHeadItem(null,18,new BigDecimal("1234.56")),
+                new in.gov.jci.hrms.entity.PayrollMonthlyHeadItem(null,19,new BigDecimal("999.99")),
+                new in.gov.jci.hrms.entity.PayrollMonthlyHeadItem(null,21,new BigDecimal("250"))));
+        var service = new PayrollRegionalSummaryReportService(batches,records,heads,stats,offices,mock(DepartmentalPurchaseCentreRepository.class),rbac);
+        var row=service.tabular(2026,10,null,null).rows().get(0);
+        assertThat(row.get("SPL_CHG_ALLOW")).isEqualTo(new BigDecimal("1234.56"));
+        assertThat(row.get("SPL_DUTY_ALLOW")).isEqualTo(new BigDecimal("250"));
+    }
+
+    @Test
     void suppliedRegionalSummaryTemplateCompilesWithoutALegacyDatabaseConnection() {
         assertDoesNotThrow(() -> new PayrollRegionalSummaryReportService(null, null, null, null, null, null, null));
     }

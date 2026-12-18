@@ -17,6 +17,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -96,6 +97,12 @@ public class CpfApplication {
 
     @Column(name = "sanctioned_at")
     private Instant sanctionedAt;
+
+    @Column(name = "sanction_date")
+    private LocalDate sanctionDate;
+
+    @Column(name = "recovery_start_date")
+    private LocalDate recoveryStartDate;
 
     @Column(name = "disbursed_at")
     private Instant disbursedAt;
@@ -201,6 +208,14 @@ public class CpfApplication {
     public void setSanctionedAt(Instant sanctionedAt) {
         this.sanctionedAt = sanctionedAt;
     }
+
+    public LocalDate getSanctionDate() { return sanctionDate; }
+
+    public void setSanctionDate(LocalDate sanctionDate) { this.sanctionDate = sanctionDate; }
+
+    public LocalDate getRecoveryStartDate() { return recoveryStartDate; }
+
+    public void setRecoveryStartDate(LocalDate recoveryStartDate) { this.recoveryStartDate = recoveryStartDate; }
 
     public Instant getDisbursedAt() {
         return disbursedAt;

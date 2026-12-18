@@ -36,10 +36,13 @@ function cspMetaTagPlugin() {
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data:",
+        "img-src 'self' data: blob:",
         "font-src 'self' data:",
         "connect-src 'self'",
-        "object-src 'none'",
+        // Authenticated evidence is fetched as a Blob and opened locally. Chromium's
+        // native PDF renderer can also require object-src for its embedded viewer.
+        "frame-src 'self' blob:",
+        "object-src blob:",
         "base-uri 'self'",
         "form-action 'self'",
         "frame-ancestors 'none'",
@@ -102,7 +105,7 @@ export default defineConfig(({ mode }) => {
           // Attendance punches and payroll data must never be served stale from
           // cache - only precache the app shell itself, let every /api/* call
           // hit the network live.
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/leave-review-demo\//],
           // Workbox's own default cap is 2 MiB; the app shell bundle is already past that (PWA/offline
           // operation is a hard requirement, so it must stay precached rather than excluded). 3 MiB is a
           // documented, modest headroom above the current bundle size - not a blanket "cache anything"
@@ -147,3 +150,4 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
+

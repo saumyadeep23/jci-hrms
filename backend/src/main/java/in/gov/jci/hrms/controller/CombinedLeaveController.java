@@ -32,6 +32,17 @@ public class CombinedLeaveController {
         this.combinedLeaveApplicationService = combinedLeaveApplicationService;
     }
 
+    public record RhDateResponse(java.time.LocalDate rhDate) { }
+
+    @org.springframework.web.bind.annotation.GetMapping("/rh-date")
+    public RhDateResponse rhDate(
+            @org.springframework.web.bind.annotation.RequestParam java.time.LocalDate boundary,
+            @org.springframework.web.bind.annotation.RequestParam boolean before,
+            Authentication authentication) {
+        return new RhDateResponse(combinedLeaveApplicationService.rhDate(
+                SecurityUtils.currentEmployeeId(authentication), boundary, before));
+    }
+
     @PostMapping
     public ResponseEntity<CombinedLeaveApplicationResponse> create(@Valid @RequestBody CombinedLeaveApplicationRequest request,
             Authentication authentication) {

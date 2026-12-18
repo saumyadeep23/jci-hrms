@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { apiClient } from '../../api/client'
+import { formatDate } from '../../lib/date'
 import { Card, ErrorState, PrimaryButton, SecondaryButton } from '../common/ui'
 import { OutstationDetailsFields } from './OutstationDetailsFields'
 import { outstationComplete, outstationPayload, type OutstationDetailsValue } from './outstationDetails'
@@ -48,6 +49,8 @@ export function StandaloneRhApplicationForm({
     setReason('')
     setOutstation({ outstationIntent: false, departureAt: '', returnAt: '', address: '', contact: '' })
     queryClient.invalidateQueries({ queryKey: ['leave-balances-mine'] })
+    queryClient.invalidateQueries({ queryKey: ['ess-my-applications'] })
+    queryClient.invalidateQueries({ queryKey: ['holidays-my-restricted-standalone'] })
     onSaved(saved)
   }
 
@@ -55,13 +58,17 @@ export function StandaloneRhApplicationForm({
   const submitMutation = useMutation({
     mutationFn: async () => {
       const draft = await createDraft()
+      queryClient.invalidateQueries({ queryKey: ['ess-my-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['holidays-my-restricted-standalone'] })
+      onSaved(draft)
       return (await apiClient.post<LeaveApplicationResponse>(`/leave-applications/${draft.id}/submit`)).data
     },
     onSuccess: afterSave,
   })
 
   const mutationError = draftMutation.error ?? submitMutation.error
-  const selectedRh = holidaysQuery.data?.find((holiday) => String(holiday.holidayId) === rhHolidayId)
+  const eligibleHolidays = (holidaysQuery.data ?? []).filter(holiday => holiday.eligible)
+  const selectedRh = eligibleHolidays.find((holiday) => String(holiday.holidayId) === rhHolidayId)
   const canSave = Boolean(rhHolidayId) && selectedRh?.eligible === true && reason.trim().length > 0
     && outstationComplete(outstation) && !draftMutation.isPending && !submitMutation.isPending
 
@@ -99,15 +106,14 @@ export function StandaloneRhApplicationForm({
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           >
             <option value="">Select an RH date...</option>
-            {(holidaysQuery.data ?? []).map((holiday) => (
-              <option key={holiday.holidayId} value={holiday.holidayId} disabled={!holiday.eligible}>
-                {holiday.holidayDate} — {holiday.holidayName}{holiday.eligible ? '' : ` — ${holiday.reason}`}
+            {eligibleHolidays.map((holiday) => (
+              <option key={holiday.holidayId} value={holiday.holidayId}>
+                {formatDate(holiday.holidayDate)} — {holiday.holidayName}
               </option>
             ))}
           </select>
-          {selectedRh && !selectedRh.eligible && <p className="mt-1 text-xs text-amber-700">{selectedRh.reason}</p>}
-          {!holidaysQuery.isLoading && holidaysQuery.data?.length === 0 && (
-            <p className="mt-1 text-xs text-amber-700">No applicable RH dates are published for this year.</p>
+          {holidaysQuery.isSuccess && eligibleHolidays.length === 0 && (
+            <p className="mt-1 text-xs text-amber-700">No RH dates are currently available for you to apply for in this year.</p>
           )}
         </div>
         <OutstationDetailsFields value={outstation} onChange={setOutstation} />

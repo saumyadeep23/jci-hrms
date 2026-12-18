@@ -35,5 +35,6 @@ public enum UploadCategory {
     PERMANENT_ADDRESS_CHANGE_REQUEST_PROOF,
     /** CEA/Hostel Subsidy claim evidence (school/bonafide certificate, fee receipt, hostel certificate) - unlike OTHER (PDF-only), allows PDF/JPG/PNG since fee receipts are commonly photographed. The resulting fileS3Key is threaded onto an EmployeeCeaClaimDocument link row by CeaClaimDocumentService, the same "caller links it back" pattern as TravelClaimDocumentService. */
     CEA_CLAIM_DOCUMENT,
+    TOUR_SUPPORTING_DOCUMENT,
     OTHER
 }

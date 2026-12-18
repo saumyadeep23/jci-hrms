@@ -78,7 +78,7 @@ class BasicPayManagementServiceTest {
 
     @Spy
     private BasicPayManagementService service = new BasicPayManagementService(
-            null, null, null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     private Employee employee;
     private EmployeeEmploymentCategory category;

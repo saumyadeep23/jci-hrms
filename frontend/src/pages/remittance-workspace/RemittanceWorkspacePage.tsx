@@ -14,7 +14,7 @@ import { PaymentRegisterTab } from './tabs/PaymentRegisterTab'
 const ALL_TABS = [
   { key: 'overview', label: 'Overview', permissions: ['REMITTANCE_VIEW'] },
   { key: 'ready', label: 'Ready for Payment', permissions: ['REMITTANCE_VIEW'] },
-  { key: 'preparation', label: 'Payment Preparation', permissions: ['REMITTANCE_PREPARE'] },
+  { key: 'preparation', label: 'Payment Preparation', permissions: ['REMITTANCE_PREPARE', 'REMITTANCE_PAYEE_ENTITLEMENT_VERIFY'] },
   { key: 'authorization', label: 'Authorization', permissions: ['REMITTANCE_AUTHORIZE'] },
   { key: 'bank-submission', label: 'Bank Submission', permissions: ['REMITTANCE_BANK_SUBMIT'] },
   { key: 'reconciliation', label: 'Reconciliation', permissions: ['REMITTANCE_RECONCILE', 'REMITTANCE_REVERSE'] },

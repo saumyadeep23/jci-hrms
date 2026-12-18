@@ -12,6 +12,52 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface LeaveApplicationRepository extends JpaRepository<LeaveApplication, Long>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<LeaveApplication> {
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"employee", "employee.department", "employee.designation.gradeScale", "leaveType"})
+    @Query("""
+            select a from LeaveApplication a
+            left join a.approverEmployee approver
+            left join a.currentAssignedTo assignee
+            where a.status in :statuses and a.startDate <= :to and a.endDate >= :from
+              and (assignee.id = :officer or exists (select s.id from LeaveApplicationRouteStep s join s.leaveApplication routed
+                           where (routed.id = a.id or routed.groupApplicationId = a.groupApplicationId)
+                             and s.authorityEmployee.id = :officer)
+                   or exists (select action.id from LeaveApplicationAction action join action.application acted
+                              where (acted.id = a.id or acted.groupApplicationId = a.groupApplicationId)
+                                and action.actionBy.id = :officer and action.actionType in :routeActions)
+                   or (approver.id = :officer
+                       and not exists (select s.id from LeaveApplicationRouteStep s join s.leaveApplication routed
+                                       where routed.id = a.id or routed.groupApplicationId = a.groupApplicationId)))
+            """)
+    List<LeaveApplication> findCalendarOverlaps(@Param("officer") Long officer,
+            @Param("statuses") List<LeaveApplicationStatus> statuses,
+            @Param("routeActions") List<in.gov.jci.hrms.entity.LeaveActionType> routeActions,
+            @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    @Query("""
+            select a.id from LeaveApplication a
+            where a.id in :applicationIds and exists (
+                select s.id from LeaveApplicationRouteStep s join s.leaveApplication routed
+                where (routed.id = a.id or routed.groupApplicationId = a.groupApplicationId)
+                  and s.sequenceNo = 1 and s.stepType = 'REPORTING_AUTHORITY'
+                  and s.authorityEmployee.id = :officer)
+            """)
+    List<Long> findCalendarReportingApplications(@Param("officer") Long officer,
+            @Param("applicationIds") List<Long> applicationIds);
+
+    @Query("""
+            select a.id from LeaveApplication a where a.id in :applicationIds and exists (
+                select action.id from LeaveApplicationAction action join action.application acted
+                where (acted.id = a.id or acted.groupApplicationId = a.groupApplicationId)
+                  and action.actionBy.id = :officer and action.actionType in :routeActions)
+            """)
+    List<Long> findCalendarActionedApplications(@Param("officer") Long officer,
+            @Param("applicationIds") List<Long> applicationIds,
+            @Param("routeActions") List<in.gov.jci.hrms.entity.LeaveActionType> routeActions);
+
+    @Query("select a from LeaveApplication a join fetch a.employee where a.employee.id in :employeeIds and a.status in :statuses and a.startDate <= :to and a.endDate >= :from")
+    List<LeaveApplication> findTeamOverlaps(@Param("employeeIds") java.util.Collection<Long> employeeIds,
+            @Param("statuses") java.util.Collection<LeaveApplicationStatus> statuses,
+            @Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /** Workbench inbox page: applicant and leave type loaded with the page (no per-row lazy loads). */
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"employee", "leaveType"})
@@ -27,6 +73,10 @@ public interface LeaveApplicationRepository extends JpaRepository<LeaveApplicati
     java.util.Optional<LeaveApplication> findForUpdate(@Param("id") Long id);
 
     List<LeaveApplication> findByEmployeeId(Long employeeId);
+    List<LeaveApplication> findByGroupApplicationIdOrderByIdAsc(java.util.UUID groupApplicationId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from LeaveApplication a where a.groupApplicationId=:groupId order by a.id")
+    List<LeaveApplication> lockCombinedGroup(@Param("groupId") java.util.UUID groupId);
 
     boolean existsByConvertedFromApplicationId(Long convertedFromApplicationId);
 
@@ -51,3 +101,5 @@ public interface LeaveApplicationRepository extends JpaRepository<LeaveApplicati
     /** Sanctioned applications starting on this date - used to detect a new application ending the day before (contiguous-CL rule). */
     List<LeaveApplication> findByEmployeeIdAndStatusAndStartDate(Long employeeId, LeaveApplicationStatus status, LocalDate startDate);
 }
+
+

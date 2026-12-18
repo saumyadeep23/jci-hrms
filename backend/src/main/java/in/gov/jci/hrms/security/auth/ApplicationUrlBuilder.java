@@ -15,6 +15,11 @@ public class ApplicationUrlBuilder {
     public String passwordResetUrl(String token) { return tokenUrl("reset-password", token); }
     public String activationUrl(String token) { return tokenUrl("activate", token); }
 
+    public String leaveForwardingUrl() {
+        return UriComponentsBuilder.fromUri(publicUrl.publicUrl())
+                .pathSegment("leave-approvals").build().encode().toUriString();
+    }
+
     /** An ordinary authenticated in-app link - no token, since the viewer must sign in and the backend re-checks scope/permission anyway. */
     public String tdsReviewUrl(Long batchId) {
         return UriComponentsBuilder.fromUri(publicUrl.publicUrl())

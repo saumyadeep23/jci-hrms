@@ -1,3 +1,4 @@
+import type { DaExportData } from './daArrearWorkbook'
 import { apiClient } from '../../../api/client'
 import type {
   DaRateHistoryRequest,
@@ -19,9 +20,7 @@ import type {
  * shaped differently than assumed:
  * - There is no dedicated "/active-rate" endpoint - DaRateHistoryController already exposes exactly this
  *   at GET /da-rates/current?scaleType=&effectiveDate= (Tab 1's own data source), reused here as-is.
- * - There is no "/export-schedule" blob endpoint on the backend - EmployeeArrearScheduleTable exports its
- *   own CSV client-side instead, the same pattern already used by EncashmentApprovalHistoryTab and
- *   CeaClaimsPage's History/Log tab elsewhere in this app.
+ * - Detailed Excel exports use the projection export-data endpoint for historical calculation inputs.
  * - commitOrder takes no forceRollover flag - IdaProjectionController's commit-order endpoint always
  *   (idempotently) re-runs the Scenario A rollover check itself before committing, so there is nothing to
  *   force. checkRollover is a separate, side-effect-bearing preview call (see RolloverConfirmationModal's
@@ -29,6 +28,8 @@ import type {
  *   confirmation modal before calling commitOrder.
  */
 export const daArrearApi = {
+  getExportData: async (id: number): Promise<DaExportData> =>
+    (await apiClient.get<DaExportData>(`/v1/payroll/ida-projections/${id}/export-data`)).data,
   getActiveDaRate: async (scaleType: ScaleType, effectiveDate: string): Promise<DaRateHistoryResponse> =>
     (await apiClient.get<DaRateHistoryResponse>('/da-rates/current', { params: { scaleType, effectiveDate } })).data,
 

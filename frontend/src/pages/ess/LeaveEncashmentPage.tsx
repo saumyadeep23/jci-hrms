@@ -358,6 +358,7 @@ export function LeaveEncashmentPage() {
     queryKey: ['leave-encashment-mine'],
     queryFn: async () => (await apiClient.get<LeaveEncashmentResponse[]>('/v1/self-service/leave/encashment/mine')).data,
   })
+  const visibleApplications = myApplicationsQuery.data?.filter((app) => app.withdrawnAt == null)
 
   // Frontend mirror of LeaveEncashmentService.enforceOncePerCalendarYear(): a not-yet-rejected
   // IN_SERVICE_EL claim already applied for this calendar year blocks a second submission - this
@@ -580,9 +581,9 @@ export function LeaveEncashmentPage() {
       <Card className="mb-6">
         <h2 className="mb-3 text-sm font-semibold text-slate-700">My Encashment Claims</h2>
         {myApplicationsQuery.isLoading && <LoadingState />}
-        {myApplicationsQuery.data && myApplicationsQuery.data.length === 0 && <EmptyState message="No encashment claims yet." />}
+        {visibleApplications && visibleApplications.length === 0 && <EmptyState message="No encashment claims yet." />}
         <div className="space-y-4">
-          {myApplicationsQuery.data?.map((app) => {
+          {visibleApplications?.map((app) => {
             const withdrawable = app.withdrawnAt == null && app.hrApprovalStatus === 'PENDING' && app.financeApprovalStatus === 'PENDING'
             return (
             <div key={app.id}>
@@ -607,7 +608,7 @@ export function LeaveEncashmentPage() {
                 )}
                 {!app.withdrawnAt && <GateRemarks app={app} />}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {app.grossAmount != null && (
+                  {app.withdrawnAt == null && app.hrApprovalStatus === 'APPROVED' && app.financeApprovalStatus === 'APPROVED' && app.grossAmount != null && (
                     <SecondaryButton onClick={() => setMemoTarget(toMemoData(app))}>Print / Download Sanction Memo</SecondaryButton>
                   )}
                   {withdrawable && (

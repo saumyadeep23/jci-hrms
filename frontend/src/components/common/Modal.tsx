@@ -18,7 +18,7 @@ export function Modal({
       <div role="dialog" aria-modal="true" className={`max-h-[90vh] w-full ${maxWidthClassName} overflow-y-auto rounded-xl bg-white p-6 shadow-xl`}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-800">{title}</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button type="button" aria-label="Close dialog" onClick={onClose} className="text-slate-400 hover:text-slate-600">
             <X size={20} />
           </button>
         </div>

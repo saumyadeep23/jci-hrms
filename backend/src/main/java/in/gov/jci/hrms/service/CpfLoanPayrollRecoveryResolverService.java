@@ -90,8 +90,9 @@ public class CpfLoanPayrollRecoveryResolverService {
             throw new BusinessRuleViolationException(
                     "CPF loan recovery commencement mode " + mode + " is configured but not implemented by this resolver.");
         }
-        YearMonth disbursedPeriod = YearMonth.from(loan.getDisbursedAt().atZone(ZoneId.systemDefault()));
+        // An explicitly persisted backlog start takes precedence; legacy loans retain the disbursement rule.
+        YearMonth firstRecoveryPeriod = YearMonth.from(loan.getEffectiveRecoveryStartDate());
         YearMonth batchPeriod = YearMonth.of(batch.getSalYear(), batch.getSalMonth());
-        return batchPeriod.isAfter(disbursedPeriod);
+        return !batchPeriod.isBefore(firstRecoveryPeriod);
     }
 }

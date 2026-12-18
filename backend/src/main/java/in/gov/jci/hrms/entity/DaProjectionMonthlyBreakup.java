@@ -23,6 +23,10 @@ import java.math.BigDecimal;
 @Entity
 @Table(name = "da_projection_monthly_breakups")
 public class DaProjectionMonthlyBreakup {
+    /** Employer cost comprises DA, transport and the employer's pension share. */
+    public BigDecimal getTransportArrear() {
+        return employerCostMonthly.subtract(deltaDa).subtract(employerJcpfArrear).subtract(employerNpsArrear);
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

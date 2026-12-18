@@ -43,3 +43,18 @@ backups/
 # Biometric anti-spoofing local sidecar (docs/security/BIOMETRIC_DEVICE_GATE.md,
 # docker/minivision/README.md) - model weights are obtained manually, never committed.
 docker/minivision/models/
+
+# Local UAT build outputs, release bundles, and temporary work
+/backend/target-*/
+/backend/releases/
+/frontend/dist-*/
+/frontend/releases/
+/frontend/uat-build-fix-backup-*/
+/.tmp/
+/.db-backups/
+/.claude/
+/logs/
+/ocr-eval/fixtures;C/
+__pycache__/
+*.pyc
+*.before-date-fix
