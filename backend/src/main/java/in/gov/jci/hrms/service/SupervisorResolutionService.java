@@ -70,6 +70,13 @@ public class SupervisorResolutionService {
     private final EmployeeRepository employeeRepository;
     private final EmployeeFunctionalRoleAssignmentRepository functionalRoleAssignments;
     private final PostAuthorityResolver postAuthorityResolver;
+    private ReportingAuthorityService reportingAuthorityService;
+    private ExternalOfficerChargeEligibility chargeEligibility;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setChargeEligibility(ExternalOfficerChargeEligibility service) { this.chargeEligibility=service; }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setReportingAuthorityService(ReportingAuthorityService service) { this.reportingAuthorityService=service; }
 
     public SupervisorResolutionService(PostIncumbencyRepository postIncumbencyRepository,
                                         EmployeeRepository employeeRepository,
@@ -85,11 +92,19 @@ public class SupervisorResolutionService {
     }
 
     public Optional<SupervisorResolution> resolveSupervisor(Long employeeId) {
-        Optional<SupervisorResolution> cvo = resolveCvoForVigilance(employeeId);
+        return resolveSupervisor(employeeId, LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")));
+    }
+
+    public Optional<SupervisorResolution> resolveSupervisor(Long employeeId, LocalDate on) {
+        if (reportingAuthorityService != null) {
+            var configured = reportingAuthorityService.resolve(employeeId,on);
+            if(configured.isPresent()) return configured;
+        }
+        Optional<SupervisorResolution> cvo = resolveCvoForVigilance(employeeId,on);
         if (cvo.isPresent()) {
             return cvo;
         }
-        Optional<SupervisorResolution> postHod = resolvePostHod(employeeId);
+        Optional<SupervisorResolution> postHod = resolvePostHod(employeeId,on);
         if (postHod.isPresent()) {
             return postHod;
         }
@@ -125,16 +140,18 @@ public class SupervisorResolutionService {
      * HoDs remain post-master authorities; CVO is deliberately not represented as a sanctioned
      * post. A missing or ambiguous CVO assignment fails closed instead of falling back to a HoD.
      */
-    private Optional<SupervisorResolution> resolveCvoForVigilance(Long employeeId) {
+    private Optional<SupervisorResolution> resolveCvoForVigilance(Long employeeId,LocalDate on) {
         Employee applicant = employeeRepository.findById(employeeId).orElse(null);
         if (applicant == null || applicant.getDepartment() == null || !isVigilance(applicant.getDepartment().getName())) {
             return Optional.empty();
         }
 
         Map<Long, Employee> holders = new LinkedHashMap<>();
-        for (EmployeeFunctionalRoleAssignment assignment : functionalRoleAssignments
-                .findActiveByRoleCode("CHIEF_VIGILANCE_OFFICER", LocalDate.now())) {
-            if (assignment.getRole().isActive() && assignment.getEmployee().getStatus() == in.gov.jci.hrms.entity.EmployeeStatus.ACTIVE) {
+        var effective=functionalRoleAssignments.findActiveByRoleCode("CHIEF_VIGILANCE_OFFICER",on);
+        if(effective.isEmpty() && on.isBefore(ExternalOfficerService.today())) effective=functionalRoleAssignments.findEffectiveByRoleCode("CHIEF_VIGILANCE_OFFICER",on);
+        for (EmployeeFunctionalRoleAssignment assignment : effective) {
+            if (assignment.getRole().isActive() && assignment.getEmployee().getStatus() == in.gov.jci.hrms.entity.EmployeeStatus.ACTIVE
+                    && (chargeEligibility!=null?chargeEligibility.eligible(assignment.getEmployee(),on):!assignment.getEmployee().isExternalOfficer() || assignment.getEmployee().hasActiveExternalCharge(on))) {
                 holders.putIfAbsent(assignment.getEmployee().getId(), assignment.getEmployee());
             }
         }
@@ -168,7 +185,7 @@ public class SupervisorResolutionService {
      * that IS configured but currently resolves to nothing usable (VACANT-with-configuration or
      * AMBIGUOUS) fails closed instead: see the class javadoc.
      */
-    private Optional<SupervisorResolution> resolvePostHod(Long employeeId) {
+    private Optional<SupervisorResolution> resolvePostHod(Long employeeId,LocalDate on) {
         Employee applicant = employeeRepository.findById(employeeId).orElse(null);
         if (applicant == null || applicant.getDepartment() == null) {
             return Optional.empty();
@@ -177,7 +194,7 @@ public class SupervisorResolutionService {
         PostAuthorityResolver.Resolution resolution = postAuthorityResolver.resolve(
                 PostAuthorityType.HOD,
                 PostAuthorityResolver.ScopeKey.department(applicant.getDepartment().getId()),
-                LocalDate.now());
+                on);
 
         if (resolution.status() == PostAuthorityResolver.ResolutionStatus.RESOLVED) {
             if (resolution.holder().getId().equals(employeeId)) {

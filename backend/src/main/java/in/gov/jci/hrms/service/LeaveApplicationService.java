@@ -162,6 +162,7 @@ public class LeaveApplicationService {
                     "Not authorized to create a leave application for employee " + request.employeeId() + " on behalf of another employee");
         }
         Employee employee = resolveEmployee(request.employeeId());
+        if(employee.isExternalOfficer()) throw new BusinessRuleViolationException("JCI leave is not applicable to external officers on additional charge");
         LeaveType leaveType = resolveLeaveType(request.leaveTypeId());
         rejectRhOutsideDedicatedFlow(leaveType);
         LeaveSession session = resolveSession(request.leaveSession());

@@ -239,7 +239,7 @@ public class AttendancePeriodService {
                         + "(SELECT x.target_release_date FROM exit_clearance_requests x WHERE x.employee_id = e.id AND x.status = 'RELEASE_ORDER_ISSUED' ORDER BY x.id DESC LIMIT 1) AS last_day, "
                         + "(EXISTS (SELECT 1 FROM daily_attendance d WHERE d.employee_id = e.id AND d.attendance_date BETWEEN ? AND ?) "
                         + " OR EXISTS (SELECT 1 FROM mobile_punches p WHERE p.employee_id = e.id AND p.attendance_date BETWEEN ? AND ?)) AS has_evidence "
-                        + "FROM employees e WHERE e.deleted_at IS NULL AND e.date_of_joining <= ? ORDER BY e.employee_code",
+                        + "FROM employees e WHERE e.deleted_at IS NULL AND NOT e.external_officer AND e.date_of_joining <= ? ORDER BY e.employee_code",
                 rs -> {
                     LocalDate joining = rs.getDate("date_of_joining").toLocalDate();
                     Date lastDayRaw = rs.getDate("last_day");

@@ -496,6 +496,7 @@ public class PayrollBatchComputationService {
         int processedCount = 0;
 
         for (Employee employee : employeeRepository.findByStatus(EmployeeStatus.ACTIVE)) {
+            if (employee.isExternalOfficer()) continue;
             OfficeWindowResult officeWindowResult = buildOfficeWindows(employee, batch.getSalMonth(), batch.getSalYear(),
                     periodStart, periodEnd, daysInMonth);
 
@@ -611,6 +612,7 @@ public class PayrollBatchComputationService {
         BigDecimal net = BigDecimal.ZERO;
 
         for (Employee employee : employeeRepository.findByStatus(EmployeeStatus.SUSPENDED)) {
+            if (employee.isExternalOfficer()) continue;
             EmployeeSuspensionRecord suspension = suspensionRecordRepository
                     .findByEmployee_IdAndStatus(employee.getId(), SuspensionStatus.UNDER_SUSPENSION)
                     .orElse(null);

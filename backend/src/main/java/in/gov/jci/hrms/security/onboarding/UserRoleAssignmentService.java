@@ -68,7 +68,11 @@ public class UserRoleAssignmentService {
         }
         ApplicationUser targetUser = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new MasterDataNotFoundException("Application User", targetUserId));
-        if (OnboardingEmailPolicy.personalAccount(targetUser.getUsername())
+        if(targetUser.getEmployee().isExternalOfficer() && ApplicationRole.SYSTEM_ADMIN.equals(roleCode))
+            throw new BusinessRuleViolationException("External-officer appointments cannot grant System Administrator access");
+        if(targetUser.getEmployee().isExternalOfficer() && !targetUser.getEmployee().hasActiveExternalCharge(in.gov.jci.hrms.service.ExternalOfficerService.today())
+                && !ApplicationRole.USER.equals(roleCode)) throw new BusinessRuleViolationException("External charge is not active; approval roles cannot be assigned");
+        if (OnboardingEmailPolicy.personalAccount(targetUser.getEmployee(), targetUser.getUsername())
                 && (!ApplicationRole.USER.equals(roleCode) || scopeType != ScopeType.SELF)) {
             throw new BusinessRuleViolationException("Personal email accounts may only have USER access with SELF scope");
         }

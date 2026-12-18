@@ -18,6 +18,9 @@ import java.util.*;
 @Transactional(readOnly=true)
 public class TourWorkflowService {
     private final TourRequestRepository tours;
+    private ReportingAuthorityService reportingAuthorities;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setReportingAuthorities(ReportingAuthorityService service) { this.reportingAuthorities=service; }
     private final EmployeeRepository employees;
     private final LeaveApplicationRepository leaves;
     private final LeaveSanctionAuthorityResolver resolver;
@@ -94,6 +97,16 @@ public class TourWorkflowService {
         return resolveRoute(actor);
     }
     private List<RouteStep> resolveRoute(Long actor) {
+        if(employee(actor).isExternalOfficer()) {
+            if(reportingAuthorities==null) throw new BusinessRuleViolationException("External officer tour authority is not configured");
+            var sanction=reportingAuthorities.resolve(actor,today(),"TOUR_SANCTION")
+                .orElseThrow(()->new BusinessRuleViolationException("Configure an authorised Tour Sanction mapping for this external officer"));
+            List<RouteStep> externalRoute=new ArrayList<>();
+            reportingAuthorities.resolve(actor,today()).filter(r->!r.employee().getId().equals(sanction.employee().getId()))
+                .ifPresent(r->externalRoute.add(new RouteStep(r.employee().getId(),r.employee().getFullName(),r.employee().getDesignation().getTitle(),"REPORTING_AUTHORITY")));
+            externalRoute.add(new RouteStep(sanction.employee().getId(),sanction.employee().getFullName(),sanction.employee().getDesignation().getTitle(),"SANCTIONING_AUTHORITY"));
+            return List.copyOf(externalRoute);
+        }
         var r=resolver.resolve(actor,today());
         var steps=r.route().stream().map(n->new RouteStep(n.employee().getId(),n.employee().getFullName(),
             n.post()!=null && n.post().getDesignation()!=null?n.post().getDesignation().getTitle():null,n.type())).toList();
@@ -201,6 +214,7 @@ public class TourWorkflowService {
         return view(t);
     }
     private void recalculate(TourRequest t) {
+        if(t.getEmployee().isExternalOfficer()) return;
         for(LocalDate d=t.getStartDate();!d.isAfter(t.getEndDate())&&!d.isAfter(today());d=d.plusDays(1))
             attendance.evaluateRecordedOfficialDuty(t.getEmployee().getId(),d);
     }

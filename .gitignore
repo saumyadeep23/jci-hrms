@@ -58,3 +58,6 @@ docker/minivision/models/
 __pycache__/
 *.pyc
 *.before-date-fix
+
+# Machine-specific deployment receipts; release procedures and verification remain tracked.
+/deploy/windows/*-result.json

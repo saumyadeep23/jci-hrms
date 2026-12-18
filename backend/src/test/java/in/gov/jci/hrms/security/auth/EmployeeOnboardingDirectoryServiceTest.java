@@ -50,7 +50,7 @@ class EmployeeOnboardingDirectoryServiceTest {
         assertThat(pending.userId()).isNull();
         assertThat(pending.onboardingStatus()).isEqualTo("Not invited");
         assertThat(EmployeeOnboardingSummaryResponse.class.getRecordComponents()).extracting(component -> component.getName())
-                .containsExactly("employeeId", "userId", "invitationId", "invitationStatus", "employeeCode", "employeeName", "designation", "officialEmail", "location", "onboardingStatus", "accountStatus", "onboarded", "personalEmail");
+                .containsExactly("employeeId", "userId", "invitationId", "invitationStatus", "employeeCode", "employeeName", "designation", "officialEmail", "location", "onboardingStatus", "accountStatus", "onboarded", "personalEmail", "officialAccountEligible");
     }
 
     private Employee employee(Long id, String code, String firstName) {

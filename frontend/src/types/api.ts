@@ -488,7 +488,7 @@ export interface PastServiceRecordResponse extends PastServiceRecordRequest {
 
 // --- Onboarding wizard (EmployeeOnboardingController, PIMS_SPEC.md Features 3 & 4) ---
 export type OnboardingStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'CANCELLED'
-export type EmploymentCategory = 'REGULAR' | 'CASUAL' | 'CONTRACTUAL' | 'OUTSOURCED'
+export type EmploymentCategory = 'REGULAR' | 'CASUAL' | 'CONTRACTUAL' | 'OUTSOURCED' | 'EXTERNAL_OFFICER'
 export type RecruitmentMode = 'DIRECT_RECRUITMENT' | 'PROMOTION' | 'DEPUTATION' | 'COMPASSIONATE' | 'ABSORPTION'
 /** REGULAR only - which half-year cycle this employee's future annual increments fall on (regular_pay_fixations.increment_cycle, V50). */
 export type IncrementCycle = 'JULY' | 'JANUARY'
@@ -3437,6 +3437,7 @@ export interface ReportExportRequest {
 export type RoleCategory = 'FUNCTIONAL' | 'STATUTORY' | 'GOVERNANCE' | 'TRUST'
 
 export interface FunctionalRoleMasterResponse {
+  managedThroughPostAuthority: boolean
   id: string
   roleCode: string
   roleName: string
@@ -3448,6 +3449,7 @@ export interface FunctionalRoleMasterResponse {
 }
 
 export interface FunctionalRoleAssignmentResponse {
+  managedThroughPostAuthority: boolean
   id: string
   roleId: string
   roleCode: string

@@ -77,6 +77,7 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
     /** PayrollBatchComputationService.processBatch()'s "active employees eligible for payroll" source set - see its javadoc for why status alone (plus a current RegularPayFixation, checked per-employee) is the eligibility gate. */
     @EntityGraph(attributePaths = {"regionalOffice", "designation", "department"})
     List<Employee> findByStatus(EmployeeStatus status);
+    List<Employee> findByExternalOfficerTrue();
 
     /** Batch-fetch for JciEccsMemberService (JciEccsMember only stores a plain employee_id Long, no
      * JPA association) - eager RO/DPC avoids N+1 when resolving each member's place-of-posting string. */

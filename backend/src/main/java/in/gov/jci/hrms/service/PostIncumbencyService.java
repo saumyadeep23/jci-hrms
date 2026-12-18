@@ -67,6 +67,13 @@ public class PostIncumbencyService {
     public PostIncumbencyResponse create(PostIncumbencyRequest request) {
         PostMaster post = resolvePost(request.postId());
         Employee employee = resolveEmployee(request.employeeId());
+        if (employee.isExternalOfficer() && request.assignmentType() != AssignmentType.ADDITIONAL_CHARGE) {
+            throw new MasterDataValidationException("External officers may hold posts only through Additional Charge");
+        }
+        if (employee.isExternalOfficer() && (request.startDate().isBefore(employee.getExternalChargeFrom())
+                || (employee.getExternalChargeTo() != null && (request.endDate() == null || request.endDate().isAfter(employee.getExternalChargeTo()))))) {
+            throw new MasterDataValidationException("Post assignment must be within the external officer's authorised charge period");
+        }
 
         if (post.getVacancyStatus() == VacancyStatus.FROZEN) {
             throw new BusinessRuleViolationException(

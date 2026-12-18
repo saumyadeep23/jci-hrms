@@ -141,6 +141,21 @@ class LeaveSanctionAuthorityResolverTest {
   LeaveSanctionRule rule=rule("A",90,mdRole,department,7,15,"GLOBAL");when(rules.findEffective(date)).thenReturn(List.of(rule));
   assertThatThrownBy(()->resolver.resolve(1L,date)).hasMessage("MULTIPLE_FUNCTIONAL_CHARGE_HOLDERS");}
 
+ @Test void voCanReportToFunctionalCvoWithoutASanctionedCvoPost(){
+  FunctionalRoleMaster cvo=role("CHIEF_VIGILANCE_OFFICER");
+  when(rules.findEffective(date)).thenReturn(List.of(rule("VIG",90,cvo,department,7,15,"GLOBAL")));
+  when(roleAssignments.findActiveByRoleCode("CHIEF_VIGILANCE_OFFICER",date)).thenReturn(List.of(assignment(cvo,md,null)));
+  ReportingAuthorityService reporting=mock(ReportingAuthorityService.class);
+  when(reporting.resolve(1L,date)).thenReturn(Optional.of(new SupervisorResolutionService.SupervisorResolution(md,null)));
+  resolver.setReportingAuthorities(reporting);
+  var resolution=resolver.resolve(1L,date);
+  assertThat(resolution.sanctionAuthority()).isSameAs(md);
+  assertThat(resolution.authority().post()).isNull();
+  assertThat(resolution.route()).hasSize(1);
+  assertThat(resolution.route().getFirst().post()).isNull();
+  assertThat(resolver.preview(1L,date).route()).hasSize(1);
+ }
+
  // ---------------------------------------------------------------- POST-08: MD/HOD/DIRECTOR/RM/DPC_MANAGER never consult Functional Role
 
  @Test void md_resolvesViaPostAuthority_neverFunctionalRoleOrLeaveAuthorityPostAssignment(){

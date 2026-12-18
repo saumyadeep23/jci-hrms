@@ -2,6 +2,7 @@ package in.gov.jci.hrms.dto;
 
 import in.gov.jci.hrms.entity.EmployeeFunctionalRoleAssignment;
 import in.gov.jci.hrms.entity.RoleCategory;
+import in.gov.jci.hrms.service.PostAuthorityRoleCodes;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -28,7 +29,8 @@ public record FunctionalRoleAssignmentResponse(
         LocalDate validTo,
         boolean isPrimaryRole,
         boolean active,
-        Instant createdAt
+        Instant createdAt,
+        boolean managedThroughPostAuthority
 ) {
     public static FunctionalRoleAssignmentResponse from(EmployeeFunctionalRoleAssignment assignment) {
         return new FunctionalRoleAssignmentResponse(
@@ -52,7 +54,8 @@ public record FunctionalRoleAssignmentResponse(
                 assignment.getValidTo(),
                 assignment.isPrimaryRole(),
                 assignment.isActive(),
-                assignment.getCreatedAt()
+                assignment.getCreatedAt(),
+                PostAuthorityRoleCodes.forRoleCode(assignment.getRole().getRoleCode()).isPresent()
         );
     }
 }

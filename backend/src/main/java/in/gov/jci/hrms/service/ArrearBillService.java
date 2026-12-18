@@ -60,6 +60,7 @@ public class ArrearBillService {
             throw rule("ARREAR_BATCH_NOT_EDITABLE");
         }
         Employee emp = employee(employeeId);
+        if(emp.isExternalOfficer()) throw rule("EXTERNAL_OFFICER_NOT_ELIGIBLE_FOR_SALARY_ARREARS");
         if (lineRepository.existsByEmployee_IdAndArrearTypeAndSourceOrderRef(employeeId, batch.getArrearType(), batch.getSourceOrderRef())) {
             throw rule("ARREAR_ALREADY_ENTERED_FOR_THIS_ORDER");
         }
@@ -73,7 +74,7 @@ public class ArrearBillService {
 
     /** Mirrors PayrollBatchComputationService.processBatch()'s own employeeRepository.findByStatus(EmployeeStatus.ACTIVE) selection. */
     public static boolean isSalaryBatchEligible(Employee employee) {
-        return employee.getStatus() == EmployeeStatus.ACTIVE;
+        return employee.getStatus() == EmployeeStatus.ACTIVE && !employee.isExternalOfficer();
     }
 
     private PaymentChannel resolvePaymentChannel(Employee employee, PaymentChannel requestedChannel) {

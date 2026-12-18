@@ -204,7 +204,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Menu size={22} />
           </button>
           <BrandMark size={30} className="min-w-0 flex-1" />
-          <div className="shrink-0"><UserProfileMenu me={me} subject={subject} onSignOut={logout} /></div>
+          <div className="shrink-0"><UserProfileMenu me={me} subject={subject} onSignOut={logout} biometricApplicable={employmentCategory !== 'EXTERNAL_OFFICER'} /></div>
         </header>
 
         {/* Desktop top bar */}
@@ -227,7 +227,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <Bell size={18} />
           </button>
-          <UserProfileMenu me={me} subject={subject} onSignOut={logout} />
+          <UserProfileMenu me={me} subject={subject} onSignOut={logout} biometricApplicable={employmentCategory !== 'EXTERNAL_OFFICER'} />
         </header>
 
         <main className="flex-1 overflow-y-auto pb-20 md:pb-0">

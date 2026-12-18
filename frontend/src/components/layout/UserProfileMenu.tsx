@@ -13,7 +13,7 @@ function initialsFor(name: string | null | undefined): string {
 }
 
 /** Top-right avatar dropdown (Profile / Sign Out) - fields come from the auth session (`me`), never hardcoded. */
-export function UserProfileMenu({ me, subject, onSignOut }: { me: CurrentUser | null; subject: string | null; onSignOut: () => void }) {
+export function UserProfileMenu({ me, subject, onSignOut, biometricApplicable = true }: { me: CurrentUser | null; subject: string | null; onSignOut: () => void; biometricApplicable?: boolean }) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const displayName = me?.name ?? subject ?? 'user'
@@ -65,7 +65,7 @@ export function UserProfileMenu({ me, subject, onSignOut }: { me: CurrentUser | 
             <User size={14} className="shrink-0 text-slate-400" />
             Profile
           </Link>
-          <Link
+          {biometricApplicable && <Link
             to="/profile/biometric-registration"
             role="menuitem"
             onClick={() => setOpen(false)}
@@ -73,7 +73,7 @@ export function UserProfileMenu({ me, subject, onSignOut }: { me: CurrentUser | 
           >
             <Fingerprint size={14} className="shrink-0 text-slate-400" />
             Biometric Registration
-          </Link>
+          </Link>}
           <Link
             to="/profile/devices"
             role="menuitem"

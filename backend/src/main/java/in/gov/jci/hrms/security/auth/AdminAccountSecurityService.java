@@ -48,7 +48,7 @@ public class AdminAccountSecurityService {
                 Map.of("event", "ACCOUNT_UNLOCKED", "method", "ADMIN", "reason", reason, "unlockedByUserId", actingAdminUserId));
 
         String officialEmail = user.getEmployee().getOfficialEmail();
-        if (OfficialEmailValidator.validate(officialEmail) == OfficialEmailValidator.Result.VALID) {
+        if (OfficialEmailValidator.validate(officialEmail) == OfficialEmailValidator.Result.VALID || user.getEmployee().isVerifiedExternalOfficialEmail(officialEmail)) {
             LoginSecurityEmails.Content email = LoginSecurityEmails.accountUnlocked(Instant.now(), "administrator action");
             emailService.send(officialEmail, email.subject(), email.html());
         }

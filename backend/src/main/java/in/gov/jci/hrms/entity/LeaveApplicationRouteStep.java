@@ -49,7 +49,7 @@ public class LeaveApplicationRouteStep {
         applicantDepartmentCode=resolution.applicantPost().getDepartment().getCode();
         postingCode=resolution.posting().code(); authorityEmployeeCode=employee.getEmployeeCode();
         authorityPostCode=post!=null?post.getPostCode():null;
-        authorityDesignationTitle=post!=null&&post.getDesignation()!=null?post.getDesignation().getTitle():null;
+        authorityDesignationTitle=post!=null&&post.getDesignation()!=null?post.getDesignation().getTitle():employee.getDesignation()!=null?employee.getDesignation().getTitle():null;
         authorityType=resolution.authority().resolutionType();
         functionalChargeCode="FUNCTIONAL_CHARGE".equals(authorityType)&&role!=null?role.getRoleCode():null;
         businessDate=date;

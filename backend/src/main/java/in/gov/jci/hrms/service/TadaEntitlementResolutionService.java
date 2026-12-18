@@ -46,6 +46,9 @@ import java.util.List;
 public class TadaEntitlementResolutionService {
 
     private final EmployeeRepository employeeRepository;
+    private in.gov.jci.hrms.repository.GradeScaleMasterRepository externalEntitlementScales;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setExternalEntitlementScales(in.gov.jci.hrms.repository.GradeScaleMasterRepository scales) { this.externalEntitlementScales=scales; }
     private final TadaPolicyRepository policyRepository;
     private final TadaJourneyEntitlementRepository journeyEntitlementRepository;
     private final TadaDaDurationSlabRepository durationSlabRepository;
@@ -76,6 +79,7 @@ public class TadaEntitlementResolutionService {
 
         Designation designation = employee.getDesignation();
         GradeScaleMaster gradeScale = designation != null ? designation.getGradeScale() : null;
+        if(employee.isExternalOfficer()) gradeScale=externalEntitlementScales==null?null:externalEntitlementScales.findByScaleCode(employee.getExternalTadaScaleCode()).orElse(null);
         String cityClass = employee.getRegionalOffice() != null ? employee.getRegionalOffice().getCityClass().name() : null;
 
         List<String> notes = new ArrayList<>();

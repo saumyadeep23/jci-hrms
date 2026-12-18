@@ -10,6 +10,7 @@ import type { EmploymentCategory, LeaveTypeMasterResponse, LeaveTypeMasterUpdate
 
 const ALL_CATEGORIES: EmploymentCategory[] = ['REGULAR', 'CASUAL', 'CONTRACTUAL', 'OUTSOURCED']
 const CATEGORY_LABELS: Record<EmploymentCategory, string> = {
+  EXTERNAL_OFFICER: 'External Officer (not eligible for leave)',
   REGULAR: 'Regular',
   CASUAL: 'Casual',
   CONTRACTUAL: 'Contractual',

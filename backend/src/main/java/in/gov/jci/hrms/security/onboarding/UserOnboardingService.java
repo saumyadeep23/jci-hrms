@@ -83,6 +83,8 @@ public class UserOnboardingService {
     }
 
     private CandidateStatus classify(Employee employee) {
+        if(employee.isExternalOfficer() && !employee.hasActiveExternalCharge(in.gov.jci.hrms.service.ExternalOfficerService.today()))
+            return CandidateStatus.EMPLOYEE_INELIGIBLE;
         OfficialEmailValidator.Result emailResult = OfficialEmailValidator.validate(employee.getOfficialEmail());
         if (OnboardingEmailPolicy.address(employee) == null && emailResult == OfficialEmailValidator.Result.MISSING) {
             return CandidateStatus.OFFICIAL_EMAIL_MISSING;
@@ -124,7 +126,9 @@ public class UserOnboardingService {
         }
 
         String username = OnboardingEmailPolicy.address(employee);
-        if (OnboardingEmailPolicy.personalAccount(username) && !additionalRoles.isEmpty()) {
+        if(employee.isExternalOfficer() && additionalRoles.stream().anyMatch(role -> ApplicationRole.SYSTEM_ADMIN.equals(role.roleCode())))
+            throw new BusinessRuleViolationException("External-officer appointments cannot grant System Administrator access");
+        if (OnboardingEmailPolicy.personalAccount(employee, username) && !additionalRoles.isEmpty()) {
             throw new BusinessRuleViolationException("Personal email accounts may only have USER access with SELF scope");
         }
         if (userRepository.existsByUsername(username)) {

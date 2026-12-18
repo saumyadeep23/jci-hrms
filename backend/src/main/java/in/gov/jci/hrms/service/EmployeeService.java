@@ -340,6 +340,7 @@ public class EmployeeService {
     @Transactional
     public void delete(Long id) {
         Employee employee = findEmployeeOrThrow(id);
+        if(employee.isExternalOfficer()) throw new BusinessRuleViolationException("Retain the external officer's identity and history; relinquish charge through the Charge Register");
         employee.setStatus(EmployeeStatus.TERMINATED);
         employee.setDeletedAt(Instant.now());
     }

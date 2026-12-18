@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { apiClient } from '../../../api/client'
 import { describeApiError, getFieldErrors } from '../../../lib/apiError'
@@ -20,7 +21,6 @@ import {
   errorInputClass,
 } from '../../../components/common/ui'
 import type {
-  DepartmentResponse,
   EmployeeResponse,
   FunctionalRoleAssignmentRequest,
   FunctionalRoleAssignmentResponse,
@@ -33,11 +33,14 @@ const TABS = [
   { key: 'incumbents', label: 'Active Role Incumbents' },
   { key: 'assign', label: 'Assign Concurrent Role' },
   { key: 'definitions', label: 'Role Definitions' },
+  { key: 'post-history', label: 'Post Authority History' },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
 
 /** The four roles that get their own summary card - the others are still visible in the full table below. */
-const SUMMARY_ROLE_CODES = ['HOD', 'CISO', 'CPIO', 'FAA'] as const
+const SUMMARY_ROLE_CODES = ['CHIEF_VIGILANCE_OFFICER', 'CISO', 'CPIO', 'FAA'] as const
+
+const POST_AUTHORITY_PATH = '/pims/post-management/authority'
 
 /** ZONAL_MGR's fixed jurisdiction list - UAT issue #2 replaced this from a free-text field. */
 const ZONE_OPTIONS = ['South Bengal', 'North Bengal', 'Bihar', 'Assam', 'Odisha', 'Andhra Pradesh'] as const
@@ -51,7 +54,7 @@ const ROLE_CATEGORY_TONE: Record<FunctionalRoleMasterResponse['roleCategory'], '
 
 /**
  * PIMS/ALMS Functional & Statutory Role Management Subsystem - assigns
- * non-sanctioned concurrent roles (HOD, CISO, CPIO, FAA, BOT_SEC,
+ * non-sanctioned concurrent roles (CISO, CPIO, FAA, BOT_SEC,
  * HINDI_OFFICER, VIGILANCE_OFFICER, ZONAL_MGR) to an employee alongside
  * their substantive post, with zero cadre headcount impact. Restricted to
  * HR_ADMIN/SUPER_ADMIN at the route level (see App.tsx).
@@ -63,8 +66,16 @@ export function FunctionalRolesMasterPage() {
     <div>
       <PageHeader
         title="Functional &amp; Statutory Roles"
-        description="Concurrent HoD, CISO, CPIO, FAA, and other ex-officio appointments - decoupled from sanctioned cadre headcount"
+        description="Manage CVO, CISO, CPIO, FAA, Vigilance Officer, Zonal Manager and other concurrent appointments."
       />
+
+      <Card className="mb-4 border-emerald-200 bg-emerald-50">
+        <p className="text-sm text-emerald-800">
+          Head of Organisation (MD / CMD), Directors, HoD, Regional Manager and DPC Manager are managed through{' '}
+          <Link to={POST_AUTHORITY_PATH} className="font-semibold underline">Post Authority Management</Link>.
+          {' '}Their authority follows the configured post and its effective incumbent, including additional charge.
+        </p>
+      </Card>
 
       <div className="mb-4 flex gap-2 overflow-x-auto">
         {TABS.map((t) => (
@@ -84,6 +95,7 @@ export function FunctionalRolesMasterPage() {
       {tab === 'incumbents' && <ActiveIncumbentsTab />}
       {tab === 'assign' && <AssignRoleTab onAssigned={() => setTab('incumbents')} />}
       {tab === 'definitions' && <RoleDefinitionsTab />}
+      {tab === 'post-history' && <ActiveIncumbentsTab key="post-history" postAuthorityHistory />}
     </div>
   )
 }
@@ -95,7 +107,7 @@ function useFunctionalRoles() {
   })
 }
 
-function ActiveIncumbentsTab() {
+function ActiveIncumbentsTab({ postAuthorityHistory = false }: { postAuthorityHistory?: boolean }) {
   const { show } = useToast()
   const queryClient = useQueryClient()
   const [relieving, setRelieving] = useState<FunctionalRoleAssignmentResponse | null>(null)
@@ -103,9 +115,9 @@ function ActiveIncumbentsTab() {
 
   const rolesQuery = useFunctionalRoles()
   const assignmentsQuery = useQuery({
-    queryKey: ['functional-role-assignments', 'active'],
+    queryKey: ['functional-role-assignments', postAuthorityHistory ? 'post-history' : 'active'],
     queryFn: async () =>
-      (await apiClient.get<FunctionalRoleAssignmentResponse[]>('/v1/master/functional-roles/assignments', { params: { activeOnly: true } })).data,
+      (await apiClient.get<FunctionalRoleAssignmentResponse[]>('/v1/master/functional-roles/assignments', { params: { activeOnly: !postAuthorityHistory } })).data,
   })
 
   const relieveMutation = useMutation({
@@ -124,10 +136,12 @@ function ActiveIncumbentsTab() {
     onError: (error) => show({ tone: 'error', message: describeApiError(error, 'Could not relieve this assignment.') }),
   })
 
-  const assignments = assignmentsQuery.data ?? []
+  const assignments = (assignmentsQuery.data ?? []).filter((assignment) =>
+    Boolean(assignment.managedThroughPostAuthority) === postAuthorityHistory)
   const summaryCounts = useMemo(() => {
     const counts = new Map<string, number>()
     for (const a of assignmentsQuery.data ?? []) {
+      if (a.managedThroughPostAuthority) continue
       counts.set(a.roleCode, (counts.get(a.roleCode) ?? 0) + 1)
     }
     return counts
@@ -135,24 +149,30 @@ function ActiveIncumbentsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {postAuthorityHistory && <Card>
+        <p className="text-sm text-slate-600">
+          Previous functional assignments for post-based authorities are retained here for reference, including ended tenures.
+          {' '}Manage current authority through Post Authority Management. Historical entries are retained pending reconciliation.
+        </p>
+      </Card>}
+      {!postAuthorityHistory && <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {SUMMARY_ROLE_CODES.map((code) => {
           const role = rolesQuery.data?.find((r) => r.roleCode === code)
           return (
             <Card key={code} className="text-center">
-              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">{role?.roleName ?? code}</p>
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">{role?.roleName ?? (code === 'CHIEF_VIGILANCE_OFFICER' ? 'CVO' : code)}</p>
               <p className="mt-1 text-2xl font-semibold text-slate-800">{summaryCounts.get(code) ?? 0}</p>
               <p className="text-xs text-slate-400">current incumbent{summaryCounts.get(code) === 1 ? '' : 's'}</p>
             </Card>
           )
         })}
-      </div>
+      </div>}
 
       <Card>
         {assignmentsQuery.isLoading && <LoadingState label="Loading assignments..." />}
         {assignmentsQuery.isError && <ErrorState message="Could not load functional role assignments." />}
         {assignments.length === 0 && !assignmentsQuery.isLoading && !assignmentsQuery.isError && (
-          <EmptyState message="No active concurrent role assignments." />
+          <EmptyState message={postAuthorityHistory ? 'No previous functional assignments for post-based authorities.' : 'No active concurrent role assignments.'} />
         )}
         {assignments.length > 0 && (
           <div className="overflow-x-auto">
@@ -165,6 +185,7 @@ function ActiveIncumbentsTab() {
                   <th className="py-2 pr-3">Jurisdiction</th>
                   <th className="py-2 pr-3">Office Order Ref</th>
                   <th className="py-2 pr-3">Effective From</th>
+                  {postAuthorityHistory && <th className="py-2 pr-3">Effective To</th>}
                   <th className="py-2 pr-3">Status</th>
                   <th className="py-2 pl-3" />
                 </tr>
@@ -182,11 +203,15 @@ function ActiveIncumbentsTab() {
                     <td className="py-2 pr-3">{jurisdictionLabel(a)}</td>
                     <td className="py-2 pr-3">{a.officeOrderRef}</td>
                     <td className="py-2 pr-3">{formatDate(a.validFrom)}</td>
+                    {postAuthorityHistory && <td className="py-2 pr-3">{a.validTo ? formatDate(a.validTo) : 'Open-ended'}</td>}
                     <td className="py-2 pr-3">
-                      <Badge tone={a.active ? 'success' : 'neutral'}>{a.active ? 'Active' : 'Relieved'}</Badge>
+                      {postAuthorityHistory
+                        ? <><Badge tone="neutral">Legacy entry ({a.active ? 'active' : 'relieved'})</Badge><p className="mt-1 text-xs text-slate-500">Managed through Post Authority Management</p></>
+                        : <Badge tone={a.active ? 'success' : 'neutral'}>{a.active ? 'Active' : 'Relieved'}</Badge>}
                     </td>
                     <td className="py-2 pl-3 text-right">
-                      {a.active && (
+                      {postAuthorityHistory && <Link to={POST_AUTHORITY_PATH} className="text-xs font-medium text-brand-forest underline">Post Authority Management</Link>}
+                      {a.active && !postAuthorityHistory && (
                         <button
                           type="button"
                           onClick={() => setRelieving(a)}
@@ -288,16 +313,13 @@ function AssignRoleTab({ onAssigned }: { onAssigned: () => void }) {
     queryKey: ['employees-for-functional-role-assign'],
     queryFn: async () => (await apiClient.get<Page<EmployeeResponse>>('/employees', { params: { size: 500 } })).data.content,
   })
-  const departmentsQuery = useQuery({
-    queryKey: ['departments-for-functional-role-assign'],
-    queryFn: async () => (await apiClient.get<Page<DepartmentResponse>>('/v1/departments', { params: { size: 200 } })).data.content,
-  })
   const officesQuery = useQuery({
     queryKey: ['offices-for-functional-role-assign'],
     queryFn: async () => (await apiClient.get<Page<RegionalOfficeResponse>>('/v1/offices', { params: { size: 200 } })).data.content,
   })
 
-  const selectedRole = rolesQuery.data?.find((r) => r.id === form.roleId)
+  const assignableRoles = (rolesQuery.data ?? []).filter((role) => role.active && !role.managedThroughPostAuthority)
+  const selectedRole = assignableRoles.find((r) => r.id === form.roleId)
   const selectedEmployee = (employeesQuery.data ?? []).find((e) => String(e.id) === form.employeeId)
   const employeeMatches = (employeesQuery.data ?? []).filter((e) => {
     const q = employeeSearch.toLowerCase()
@@ -337,17 +359,16 @@ function AssignRoleTab({ onAssigned }: { onAssigned: () => void }) {
   })
 
   const jurisdictionValid =
-    selectedRole?.roleCode === 'HOD'
-      ? form.departmentId !== ''
-      : selectedRole?.roleCode === 'CPIO' || selectedRole?.roleCode === 'FAA'
-        ? form.officeId !== ''
-        : selectedRole?.roleCode === 'ZONAL_MGR'
-          ? form.zoneCode !== ''
-          : true
+    selectedRole?.roleCode === 'CPIO' || selectedRole?.roleCode === 'FAA'
+      ? form.officeId !== ''
+      : selectedRole?.roleCode === 'ZONAL_MGR'
+        ? form.zoneCode !== ''
+        : true
 
   const formValid =
     form.employeeId !== '' &&
     form.roleId !== '' &&
+    selectedRole !== undefined &&
     form.officeOrderRef.trim() !== '' &&
     form.orderDate !== '' &&
     form.validFrom !== '' &&
@@ -356,6 +377,8 @@ function AssignRoleTab({ onAssigned }: { onAssigned: () => void }) {
 
   return (
     <Card>
+      {rolesQuery.isLoading && <LoadingState label="Loading available roles..." />}
+      {rolesQuery.isError && <ErrorState message="Could not load available functional roles." />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative sm:col-span-2">
           <label className="mb-1 block text-xs font-medium text-slate-600">Employee</label>
@@ -393,14 +416,15 @@ function AssignRoleTab({ onAssigned }: { onAssigned: () => void }) {
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Functional Role</label>
+          <label htmlFor="functional-role" className="mb-1 block text-xs font-medium text-slate-600">Functional Role</label>
           <select
+            id="functional-role"
             value={form.roleId}
             onChange={(e) => setForm((f) => ({ ...f, roleId: e.target.value, departmentId: '', officeId: '', zoneCode: '' }))}
             className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm ${errorInputClass(Boolean(fieldErrors?.roleId))}`}
           >
             <option value="">Select a role...</option>
-            {(rolesQuery.data ?? []).map((r) => (
+            {assignableRoles.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.roleName} ({r.roleCode})
               </option>
@@ -408,25 +432,6 @@ function AssignRoleTab({ onAssigned }: { onAssigned: () => void }) {
           </select>
           <FieldError message={fieldErrors?.roleId} />
         </div>
-
-        {selectedRole?.roleCode === 'HOD' && (
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Concerned Department *</label>
-            <select
-              value={form.departmentId}
-              onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))}
-              className={`w-full rounded-md border border-slate-300 px-3 py-2 text-sm ${errorInputClass(Boolean(fieldErrors?.departmentId))}`}
-            >
-              <option value="">Select a department...</option>
-              {(departmentsQuery.data ?? []).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-            <FieldError message={fieldErrors?.departmentId} />
-          </div>
-        )}
 
         {(selectedRole?.roleCode === 'CPIO' || selectedRole?.roleCode === 'FAA') && (
           <div>
@@ -555,6 +560,7 @@ function RoleDefinitionsTab() {
                   <th className="py-2 pr-3">Code</th>
                   <th className="py-2 pr-3">Role</th>
                   <th className="py-2 pr-3">Category</th>
+                  <th className="py-2 pr-3">Managed Through</th>
                   <th className="py-2 pr-3">Financial Delegation</th>
                   <th className="py-2 pr-3">Administrative Delegation</th>
                 </tr>
@@ -567,6 +573,9 @@ function RoleDefinitionsTab() {
                     <td className="py-2 pr-3">
                       <Badge tone={ROLE_CATEGORY_TONE[r.roleCategory]}>{r.roleCategory}</Badge>
                     </td>
+                    <td className="py-2 pr-3">{r.managedThroughPostAuthority
+                      ? <Link to={POST_AUTHORITY_PATH} className="text-brand-forest underline">Post Authority Management</Link>
+                      : 'Functional & Statutory Roles'}</td>
                     <td className="py-2 pr-3">
                       <Badge tone={r.hasFinancialDelegation ? 'success' : 'neutral'}>{r.hasFinancialDelegation ? 'Yes' : 'No'}</Badge>
                     </td>

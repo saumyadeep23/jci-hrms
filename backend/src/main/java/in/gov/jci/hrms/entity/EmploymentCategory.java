@@ -5,5 +5,6 @@ public enum EmploymentCategory {
     REGULAR,
     CASUAL,
     CONTRACTUAL,
-    OUTSOURCED
+    OUTSOURCED,
+    EXTERNAL_OFFICER
 }

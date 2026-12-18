@@ -72,8 +72,8 @@ class AparAuthorityDefaultsServiceTest {
     void suggestsReportingOfficer_fromSupervisorResolutionService() {
         Employee supervisor = employee(2L, "E2");
         PostMaster supervisorPost = new PostMaster("PC-2", "Manager Post", department, new Designation("Manager"), true);
-        when(supervisorResolutionService.resolveSupervisor(1L)).thenReturn(Optional.of(new SupervisorResolution(supervisor, supervisorPost)));
-        when(supervisorResolutionService.resolveSupervisor(2L)).thenReturn(Optional.empty());
+        when(supervisorResolutionService.resolveSupervisor(eq(1L), any())).thenReturn(Optional.of(new SupervisorResolution(supervisor, supervisorPost)));
+        when(supervisorResolutionService.resolveSupervisor(eq(2L), any())).thenReturn(Optional.empty());
         when(postAuthorityResolver.resolve(eq(PostAuthorityType.HOD), eq(PostAuthorityResolver.ScopeKey.department(5L)), any()))
                 .thenReturn(vacantHod());
 
@@ -90,8 +90,8 @@ class AparAuthorityDefaultsServiceTest {
         Employee reviewing = employee(3L, "E3");
         PostMaster p2 = new PostMaster("PC-2", "P2", department, new Designation("D2"), true);
         PostMaster p3 = new PostMaster("PC-3", "P3", department, new Designation("D3"), true);
-        when(supervisorResolutionService.resolveSupervisor(1L)).thenReturn(Optional.of(new SupervisorResolution(reporting, p2)));
-        when(supervisorResolutionService.resolveSupervisor(2L)).thenReturn(Optional.of(new SupervisorResolution(reviewing, p3)));
+        when(supervisorResolutionService.resolveSupervisor(eq(1L), any())).thenReturn(Optional.of(new SupervisorResolution(reporting, p2)));
+        when(supervisorResolutionService.resolveSupervisor(eq(2L), any())).thenReturn(Optional.of(new SupervisorResolution(reviewing, p3)));
         when(postAuthorityResolver.resolve(eq(PostAuthorityType.HOD), eq(PostAuthorityResolver.ScopeKey.department(5L)), any()))
                 .thenReturn(vacantHod());
 
@@ -102,7 +102,7 @@ class AparAuthorityDefaultsServiceTest {
 
     @Test
     void reviewingOfficerNotSuggested_whenReportingOfficerCannotBeResolved() {
-        when(supervisorResolutionService.resolveSupervisor(1L)).thenReturn(Optional.empty());
+        when(supervisorResolutionService.resolveSupervisor(eq(1L), any())).thenReturn(Optional.empty());
         when(postAuthorityResolver.resolve(eq(PostAuthorityType.HOD), eq(PostAuthorityResolver.ScopeKey.department(5L)), any()))
                 .thenReturn(vacantHod());
 
@@ -115,7 +115,7 @@ class AparAuthorityDefaultsServiceTest {
 
     @Test
     void suggestsAcceptingAuthority_viaPostAuthorityResolver_forHod() {
-        when(supervisorResolutionService.resolveSupervisor(1L)).thenReturn(Optional.empty());
+        when(supervisorResolutionService.resolveSupervisor(eq(1L), any())).thenReturn(Optional.empty());
         Employee hod = employee(9L, "E9");
         when(postAuthorityResolver.resolve(eq(PostAuthorityType.HOD), eq(PostAuthorityResolver.ScopeKey.department(5L)), any()))
                 .thenReturn(resolvedHod(hod));
@@ -129,7 +129,7 @@ class AparAuthorityDefaultsServiceTest {
 
     @Test
     void acceptingAuthorityNotSuggested_whenEmployeeIsTheirOwnHod_neverAutoSelfAccept() {
-        when(supervisorResolutionService.resolveSupervisor(1L)).thenReturn(Optional.empty());
+        when(supervisorResolutionService.resolveSupervisor(eq(1L), any())).thenReturn(Optional.empty());
         when(postAuthorityResolver.resolve(eq(PostAuthorityType.HOD), eq(PostAuthorityResolver.ScopeKey.department(5L)), any()))
                 .thenReturn(resolvedHod(employee)); // employee resolves as their own department's HOD
 
@@ -141,7 +141,7 @@ class AparAuthorityDefaultsServiceTest {
 
     @Test
     void acceptingAuthorityNotSuggested_whenHodVacantOrAmbiguous() {
-        when(supervisorResolutionService.resolveSupervisor(1L)).thenReturn(Optional.empty());
+        when(supervisorResolutionService.resolveSupervisor(eq(1L), any())).thenReturn(Optional.empty());
         when(postAuthorityResolver.resolve(eq(PostAuthorityType.HOD), eq(PostAuthorityResolver.ScopeKey.department(5L)), any()))
                 .thenReturn(vacantHod());
 

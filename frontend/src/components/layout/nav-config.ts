@@ -312,6 +312,10 @@ function flattenLeaves(entries: NavEntry[]): NavItem[] {
 }
 
 function passesEmploymentCategoryGate(item: NavItem, employmentCategory: EmploymentCategory | null): boolean {
+  if (employmentCategory === 'EXTERNAL_OFFICER' && [
+    '/leaves', '/ess/salary-slips', '/service-book', '/attendance', '/pf-statement', '/form16', '/loans',
+    '/self-service/leave/encashment', '/self-service/cea-claims', '/self-service/nps-declaration', '/self-service/tax-regime-declaration',
+  ].some(path => item.to === path || item.to.startsWith(path + '/'))) return false
   return item.requiresEmploymentCategory === undefined || item.requiresEmploymentCategory === employmentCategory
 }
 

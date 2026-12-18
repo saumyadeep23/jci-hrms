@@ -85,6 +85,9 @@ public class PostAuthorityResolver {
 
     private final PostAuthorityConfigurationRepository configurations;
     private final PostIncumbencyRepository incumbencies;
+    private ExternalOfficerChargeEligibility chargeEligibility;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setChargeEligibility(ExternalOfficerChargeEligibility service) { this.chargeEligibility=service; }
 
     public PostAuthorityResolver(PostAuthorityConfigurationRepository configurations,
                                   PostIncumbencyRepository incumbencies) {
@@ -142,7 +145,7 @@ public class PostAuthorityResolver {
                                             PostAuthorityConfiguration configuration) {
         PostMaster post = configuration.getPost();
         List<PostIncumbency> asOf = incumbencies.findByPostIdAsOf(post.getId(), businessDate).stream()
-                .filter(i -> i.getEmployee().getStatus() == EmployeeStatus.ACTIVE)
+                .filter(i -> i.getEmployee().getStatus() == EmployeeStatus.ACTIVE && (chargeEligibility!=null?chargeEligibility.eligible(i.getEmployee(),businessDate):!i.getEmployee().isExternalOfficer() || i.getEmployee().hasActiveExternalCharge(businessDate)))
                 .toList();
 
         List<PostIncumbency> substantive = asOf.stream()

@@ -3,6 +3,14 @@ import { dashboardNavItemsForRoles, flatNavItemsForRoles, isNavGroup, navEntries
 import { PIMS_FUNCTIONS } from '../pims/pims-navigation'
 
 const groups = (roles: string[], permissions: string[] = []) => navEntriesForRoles(roles, null, permissions).filter(isNavGroup)
+
+it('keeps external-officer tours and TA/DA while excluding personal salary and benefit actions', () => {
+  const paths = dashboardNavItemsForRoles(['USER'], 'EXTERNAL_OFFICER', []).map(item => item.to)
+  expect(paths).toContain('/tours')
+  expect(paths).toContain('/self-service/travel-claims')
+  expect(paths).toContain('/self-service/tada-entitlement')
+  for (const path of ['/leaves', '/ess/salary-slips', '/pf-statement', '/form16', '/loans', '/self-service/nps-declaration', '/self-service/cea-claims']) expect(paths).not.toContain(path)
+})
 const leaveGroup = (roles: string[], permissions: string[] = []) => groups(roles, permissions).find((g) => g.label === 'Leave Management')
 const leaveLinks = (roles: string[], permissions: string[] = []) => leaveGroup(roles, permissions)?.children.map((c) => c.to) ?? []
 const systemAdministrationGroup = (roles: string[], permissions: string[] = []) => groups(roles, permissions).find((g) => g.label === 'System Administration')

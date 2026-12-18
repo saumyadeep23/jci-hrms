@@ -93,6 +93,8 @@ public class LoginAuthService {
         if (user == null || user.getStatus() != UserAccountStatus.ACTIVE) {
             throw new InvalidCredentialsException();
         }
+        if(user.getEmployee().isExternalOfficer() && !user.getEmployee().hasExternalReimbursementAccess(in.gov.jci.hrms.service.ExternalOfficerService.today()))
+            throw new InvalidCredentialsException();
         // Password is passed through byte-for-byte - never trimmed or case-normalized (unlike the email above).
         if (!credentialService.verify(user.getId(), rawPassword)) {
             handleFailedAttempt(user, clientIp);
@@ -174,7 +176,7 @@ public class LoginAuthService {
 
     private void sendEmailIfPossible(ApplicationUser user, LoginSecurityEmails.Content content) {
         String officialEmail = user.getEmployee().getOfficialEmail();
-        if (OfficialEmailValidator.validate(officialEmail) == OfficialEmailValidator.Result.VALID) {
+        if (OfficialEmailValidator.validate(officialEmail) == OfficialEmailValidator.Result.VALID || user.getEmployee().isVerifiedExternalOfficialEmail(officialEmail)) {
             emailService.send(officialEmail, content.subject(), content.html());
         }
     }

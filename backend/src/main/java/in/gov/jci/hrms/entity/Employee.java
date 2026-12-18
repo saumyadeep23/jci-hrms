@@ -55,7 +55,34 @@ public class Employee implements Auditable {
     @Column(name = "employee_code", nullable = false, length = 50)
     private String employeeCode;
 
-    @Column(name = "cpf_ac_no", nullable = false, length = 20)
+    @Column(name = "external_officer", nullable = false)
+    private boolean externalOfficer;
+    @Column(name = "external_charge_closed", nullable = false)
+    private boolean externalChargeClosed;
+    @Column(name = "parent_organisation", length = 255)
+    private String parentOrganisation;
+    @Column(name = "parent_designation", length = 255)
+    private String parentDesignation;
+    @Column(name = "external_order_reference", length = 150)
+    private String externalOrderReference;
+    @Column(name = "external_order_document", length = 500)
+    private String externalOrderDocument;
+    @Column(name = "external_charge_from")
+    private LocalDate externalChargeFrom;
+    @Column(name = "external_charge_to")
+    private LocalDate externalChargeTo;
+    @Column(name = "external_reimbursement_until")
+    private LocalDate externalReimbursementUntil;
+    @Column(name = "verified_external_email", length = 255)
+    private String verifiedExternalEmail;
+    @Column(name = "external_email_verified_by", length = 255)
+    private String externalEmailVerifiedBy;
+    @Column(name = "external_email_verified_at")
+    private Instant externalEmailVerifiedAt;
+    @Column(name = "external_tada_scale_code", length = 50)
+    private String externalTadaScaleCode;
+
+    @Column(name = "cpf_ac_no", length = 20)
     private String cpfAcNo;
 
     /** GENUINE, or TEST_FIXTURE for an automated-test fixture quarantined by the controlled maintenance script (V116). Read-only for the application. */
@@ -298,6 +325,54 @@ public class Employee implements Auditable {
 
     public Long getId() {
         return id;
+    }
+
+    public boolean isExternalOfficer() { return externalOfficer; }
+    public boolean isExternalChargeClosed() { return externalChargeClosed; }
+    public String getParentOrganisation() { return parentOrganisation; }
+    public String getParentDesignation() { return parentDesignation; }
+    public String getExternalOrderReference() { return externalOrderReference; }
+    public String getExternalOrderDocument() { return externalOrderDocument; }
+    public LocalDate getExternalChargeFrom() { return externalChargeFrom; }
+    public LocalDate getExternalChargeTo() { return externalChargeTo; }
+    public LocalDate getExternalReimbursementUntil() { return externalReimbursementUntil; }
+    public String getExternalTadaScaleCode() { return externalTadaScaleCode; }
+    public boolean isVerifiedExternalOfficialEmail(String email) {
+        return externalOfficer && externalEmailVerifiedAt != null && email != null
+                && verifiedExternalEmail != null && verifiedExternalEmail.equalsIgnoreCase(email.trim());
+    }
+    public boolean hasActiveExternalCharge(LocalDate on) {
+        return !externalOfficer || (!externalChargeClosed && status == EmployeeStatus.ACTIVE && externalChargeFrom != null
+                && !on.isBefore(externalChargeFrom) && (externalChargeTo == null || !on.isAfter(externalChargeTo)));
+    }
+    public boolean hasExternalReimbursementAccess(LocalDate on) {
+        return hasActiveExternalCharge(on) || (externalOfficer && externalReimbursementUntil != null
+                && !on.isAfter(externalReimbursementUntil) && !on.isBefore(externalChargeFrom));
+    }
+    public void configureExternalOfficer(String organisation, String designation, String order, String document,
+                                         LocalDate from, LocalDate to, String tadaScale, String verifiedEmail, String verifiedBy) {
+        externalOfficer = true;
+        externalChargeClosed = false;
+        parentOrganisation = organisation;
+        parentDesignation = designation;
+        externalOrderReference = order;
+        externalOrderDocument = document;
+        externalChargeFrom = from;
+        externalChargeTo = to;
+        externalReimbursementUntil = null;
+        externalTadaScaleCode = tadaScale;
+        verifiedExternalEmail = verifiedEmail;
+        externalEmailVerifiedBy = verifiedBy;
+        externalEmailVerifiedAt = verifiedEmail == null ? null : Instant.now();
+        npsEligible = false;
+        epsEligible = false;
+        epsHigherPensionEligible = false;
+        cpfAcNo = null;
+    }
+    public void endExternalCharge(LocalDate end, LocalDate reimbursementUntil) {
+        externalChargeClosed = true;
+        externalChargeTo = end;
+        externalReimbursementUntil = reimbursementUntil;
     }
 
     public String getDataClassification() {
@@ -710,6 +785,17 @@ public class Employee implements Auditable {
     public Map<String, Object> auditSnapshot() {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("employeeCode", employeeCode);
+        snapshot.put("externalOfficer", externalOfficer);
+        snapshot.put("externalChargeClosed", externalChargeClosed);
+        snapshot.put("externalOrderDocument", externalOrderDocument);
+        snapshot.put("externalTadaScaleCode", externalTadaScaleCode);
+        snapshot.put("parentOrganisation", parentOrganisation);
+        snapshot.put("externalOrderReference", externalOrderReference);
+        snapshot.put("externalChargeFrom", externalChargeFrom);
+        snapshot.put("externalChargeTo", externalChargeTo);
+        snapshot.put("externalReimbursementUntil", externalReimbursementUntil);
+        snapshot.put("verifiedExternalEmail", verifiedExternalEmail);
+        snapshot.put("externalEmailVerifiedBy", externalEmailVerifiedBy);
         snapshot.put("firstName", firstName);
         snapshot.put("lastName", lastName);
         snapshot.put("personalEmail", personalEmail);

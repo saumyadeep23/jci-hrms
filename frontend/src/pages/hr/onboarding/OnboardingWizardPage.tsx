@@ -53,6 +53,7 @@ import { Step6Employment } from './steps/Step6Employment'
 import { Step7Family } from './steps/Step7Family'
 import { Step8Review } from './steps/Step8Review'
 import { Step9CompanyAccommodation } from './steps/Step9CompanyAccommodation'
+import { ExternalOfficerOnboardingPanel } from './ExternalOfficerOnboardingPanel'
 
 const STEP_LABELS = [
   'Personal Details',
@@ -69,6 +70,14 @@ const TOTAL_STEPS = STEP_LABELS.length
 
 /** PIMS_SPEC.md Section 4/5: the 8-step onboarding wizard with draft save/resume/finalize. */
 export function OnboardingWizardPage() {
+  const [mode, setMode] = useState<'employee' | 'external'>('employee')
+  return <>
+    <div className="mb-5 flex flex-wrap gap-2"><button type="button" onClick={() => setMode('employee')} className={`rounded-full px-4 py-2 text-sm ${mode === 'employee' ? 'bg-brand-forest text-white' : 'bg-slate-100'}`}>Employee Onboarding</button><button type="button" onClick={() => setMode('external')} className={`rounded-full px-4 py-2 text-sm ${mode === 'external' ? 'bg-brand-forest text-white' : 'bg-slate-100'}`}>External Officer / Reporting Authority</button></div>
+    {mode === 'external' ? <ExternalOfficerOnboardingPanel /> : <EmployeeOnboardingWizard />}
+  </>
+}
+
+function EmployeeOnboardingWizard() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()

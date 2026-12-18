@@ -616,6 +616,10 @@ public class EmployeeOnboardingService {
         if (employment == null) {
             return;
         }
+        if (employment.employmentCategory() == EmploymentCategory.EXTERNAL_OFFICER) {
+            errors.add("Use External Officer onboarding to record the appointment, email verification and reimbursement eligibility");
+            return;
+        }
         switch (employment.employmentCategory()) {
             case REGULAR -> {
                 if (employment.postId() == null) {

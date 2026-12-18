@@ -107,7 +107,8 @@ public class LateCondonationAuthorityResolver {
     private Map<Long, Employee> activeHolders(List<EmployeeFunctionalRoleAssignment> assignments) {
         Map<Long, Employee> holders = new LinkedHashMap<>();
         for (EmployeeFunctionalRoleAssignment a : assignments) {
-            if (a.getRole().isActive() && a.getEmployee().getStatus() == EmployeeStatus.ACTIVE) holders.putIfAbsent(a.getEmployee().getId(), a.getEmployee());
+            if (a.getRole().isActive() && a.getEmployee().getStatus() == EmployeeStatus.ACTIVE
+                    && (!a.getEmployee().isExternalOfficer() || a.getEmployee().hasActiveExternalCharge(ExternalOfficerService.today()))) holders.putIfAbsent(a.getEmployee().getId(), a.getEmployee());
         }
         return holders;
     }

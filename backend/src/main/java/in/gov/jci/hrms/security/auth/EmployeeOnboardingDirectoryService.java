@@ -45,7 +45,7 @@ public class EmployeeOnboardingDirectoryService {
         if (user == null) {
             return new EmployeeOnboardingSummaryResponse(employee.getId(), null, null, null, employee.getEmployeeCode(), employee.getFullName(),
                     employee.getDesignation().getTitle(), employee.getOfficialEmail(), location,
-                    "Not invited", null, false, employee.getPersonalEmail());
+                    "Not invited", null, false, employee.getPersonalEmail(), officialEligible(employee));
         }
         boolean hasPassword = credentialRepository.existsByUser_Id(user.getId());
         String status = hasPassword ? "Password set" : switch (user.getStatus()) {
@@ -55,6 +55,10 @@ public class EmployeeOnboardingDirectoryService {
         var invitation = invitationRepository.findTopByUser_IdOrderByIssuedAtDesc(user.getId()).orElse(null);
         return new EmployeeOnboardingSummaryResponse(employee.getId(), user.getId(), invitation == null ? null : invitation.getId(), invitation == null ? null : invitation.getStatus().name(), employee.getEmployeeCode(), employee.getFullName(),
                 employee.getDesignation().getTitle(), employee.getOfficialEmail(), location,
-                status, user.getStatus().name(), true, employee.getPersonalEmail());
+                status, user.getStatus().name(), true, employee.getPersonalEmail(), officialEligible(employee));
+    }
+    private boolean officialEligible(Employee e) {
+        return in.gov.jci.hrms.security.onboarding.OfficialEmailValidator.validate(e.getOfficialEmail()) == in.gov.jci.hrms.security.onboarding.OfficialEmailValidator.Result.VALID
+            || e.isVerifiedExternalOfficialEmail(e.getOfficialEmail());
     }
 }

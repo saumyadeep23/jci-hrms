@@ -30,6 +30,15 @@ public class LeaveSanctionAuthorityResolver {
     private final LeaveSanctionRuleRepository rules;
     private final LeaveApplicationRouteStepRepository steps;
     private final PostAuthorityResolver postAuthorityResolver;
+    private ReportingAuthorityService reportingAuthorities;
+    private ExternalOfficerChargeEligibility chargeEligibility;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setChargeEligibility(ExternalOfficerChargeEligibility service) { this.chargeEligibility=service; }
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setReportingAuthorities(ReportingAuthorityService service) { this.reportingAuthorities=service; }
+    private Optional<SupervisorResolutionService.SupervisorResolution> reporting(Long employeeId,LocalDate date) {
+        return reportingAuthorities==null?Optional.empty():reportingAuthorities.resolve(employeeId,date);
+    }
     public LeaveSanctionAuthorityResolver(EmployeeRepository e,PostIncumbencyRepository p,EmployeeFunctionalRoleAssignmentRepository f,
             FunctionalRoleMasterRepository functionalRoles,LeaveAuthorityPostAssignmentRepository authorityPosts,
             LeaveSanctionRuleRepository r,LeaveApplicationRouteStepRepository s,PostAuthorityResolver postAuthorityResolver){employees=e;incumbencies=p;roles=f;
@@ -76,7 +85,8 @@ public class LeaveSanctionAuthorityResolver {
             return resolvePostStructure(applicant, applicantPost, posting, rule, businessDate);
         }
         List<String> functionalRouting=new ArrayList<>();
-        Employee firstReporter=firstReportingOfficer(applicantPost,businessDate);
+        Employee firstReporter=reporting(employeeId,businessDate).map(SupervisorResolutionService.SupervisorResolution::employee)
+                .orElseGet(()->firstReportingOfficer(applicantPost,businessDate));
         boolean reporterIsVo=authorityRoleOverride==null&&roles.findActiveByEmployeeId(firstReporter.getId(),businessDate).stream()
                 .anyMatch(a->VO_CODES.contains(a.getRole().getRoleCode()));
         if(authorityRoleOverride!=null){authorityRole=functionalRoles.findByRoleCode(authorityRoleOverride)
@@ -88,7 +98,7 @@ public class LeaveSanctionAuthorityResolver {
         String effectiveScope=authorityRoleOverride!=null?"ORGANISATION":rule.getAuthorityScopeMode();
         Authority authority=resolveAuthority(authorityRole,effectiveScope,applicantPost,posting,businessDate);
         if(authority.employee().getId().equals(employeeId))fail("SELF_SANCTION_NOT_ALLOWED","Applicant resolves as own sanctioning authority.","REPORTING_HIERARCHY");
-        List<RouteNode> route=buildRoute(applicantPost,authority.employee(),businessDate);
+        List<RouteNode> route=buildRoute(applicant,applicantPost,authority.employee(),businessDate);
         return new Resolution(applicant,applicantPost,posting,rule,authority,List.copyOf(functionalRouting),route);
     }
 
@@ -98,7 +108,8 @@ public class LeaveSanctionAuthorityResolver {
         if (acceptingPost == null) {
             fail("ACCEPTING_AUTHORITY_POST_NOT_CONFIGURED", "Applicant POST has no accepting authority configured.", "REPORTING_HIERARCHY");
         }
-        if (applicantPost.getOperationalReportingPost() == null) {
+        var explicitReporter=reporting(applicant.getId(),date);
+        if (applicantPost.getOperationalReportingPost() == null && explicitReporter.isEmpty()) {
             fail("REPORTING_POST_NOT_RESOLVED", "Applicant POST has no operational reporting post.", "REPORTING_HIERARCHY");
         }
         PostMaster sanctionPost = "HO_BELOW_E3_POST_SANCTION".equals(rule.getRuleCode())
@@ -112,6 +123,12 @@ public class LeaveSanctionAuthorityResolver {
             stages[stages.length - 1] = sanctionPost;
         }
         for (int stage = 0; stage < stages.length; stage++) {
+            if(stage==0 && explicitReporter.isPresent()) {
+                var reporter=explicitReporter.get();
+                if(reporter.employee().getId().equals(applicant.getId())) fail("SELF_SANCTION_NOT_ALLOWED","Applicant is their own reporting authority.","REPORTING_HIERARCHY");
+                route.put(reporter.employee().getId(),new RouteNode(reporter.employee(),reporter.post(),"REPORTING_AUTHORITY"));
+                continue;
+            }
             PostMaster post = stages[stage];
             boolean finalStage = stage == stages.length - 1;
             if (post == null || (!finalStage && post.getId().equals(sanctionPost.getId()))) continue;
@@ -217,11 +234,15 @@ public class LeaveSanctionAuthorityResolver {
      * equivalent) keeps using the legacy LeaveAuthorityPostAssignment sanctioned-post mapping.
      */
     private Authority resolveAuthority(FunctionalRoleMaster role,String scope,PostMaster applicantPost,Posting posting,LocalDate date){
-        if(CVO.equals(role.getRoleCode())){List<EmployeeFunctionalRoleAssignment> holders=roles.findActiveByRoleCode(CVO,date).stream()
-                .filter(a->a.getRole().isActive()&&a.getEmployee().getStatus()==EmployeeStatus.ACTIVE).toList();
+        if(CVO.equals(role.getRoleCode())){
+            var effective=roles.findActiveByRoleCode(CVO,date);
+            if(effective.isEmpty() && date.isBefore(ExternalOfficerService.today())) effective=roles.findEffectiveByRoleCode(CVO,date);
+            List<EmployeeFunctionalRoleAssignment> holders=effective.stream()
+                .filter(a->a.getRole().isActive()&&a.getEmployee().getStatus()==EmployeeStatus.ACTIVE)
+                .filter(a->chargeEligibility!=null?chargeEligibility.eligible(a.getEmployee(),date):!a.getEmployee().isExternalOfficer()||a.getEmployee().hasActiveExternalCharge(date)).toList();
             if(holders.isEmpty())fail("FUNCTIONAL_CHARGE_NOT_ASSIGNED","No effective CVO functional-charge holder is assigned.","FUNCTIONAL_CHARGE");
             if(holders.size()!=1)fail("MULTIPLE_FUNCTIONAL_CHARGE_HOLDERS","Multiple effective CVO functional-charge holders are assigned.","FUNCTIONAL_CHARGE");
-            Employee holder=holders.get(0).getEmployee();return new Authority(holder,currentPost(holder.getId(),date),role,"FUNCTIONAL_CHARGE");}
+            Employee holder=holders.get(0).getEmployee();return new Authority(holder,null,role,"FUNCTIONAL_CHARGE");}
 
         Long officeId="APPLICANT_OFFICE".equals(scope)?posting.controllingOffice().getId():null;
         Optional<PostAuthorityType> postType=PostAuthorityRoleCodes.forRoleCode(role.getRoleCode());
@@ -264,19 +285,24 @@ public class LeaveSanctionAuthorityResolver {
         return currentIncumbent(post.getOperationalReportingPost(),date);
     }
 
-    private List<RouteNode> buildRoute(PostMaster applicantPost,Employee authority,LocalDate date){
+    private List<RouteNode> buildRoute(Employee applicant,PostMaster applicantPost,Employee authority,LocalDate date){
         List<RouteNode> result=new ArrayList<>(); Set<Long> visitedPosts=new HashSet<>(); Set<Long> visitedEmployees=new HashSet<>();
-        PostMaster post=applicantPost; visitedPosts.add(post.getId());
+        PostMaster post=applicantPost; visitedPosts.add(post.getId()); Employee current=applicant; visitedEmployees.add(applicant.getId());
         for(int depth=0;depth<MAX_ROUTE_DEPTH;depth++){
-            post=post.getOperationalReportingPost();
-            if(post==null)fail("REPORTING_CHAIN_BROKEN","Operational reporting chain ended before final authority.","REPORTING_HIERARCHY");
-            if(!post.isActive())fail("REPORTING_POST_NOT_RESOLVED","Operational reporting post is inactive.","REPORTING_HIERARCHY");
-            if(!visitedPosts.add(post.getId()))fail("REPORTING_CHAIN_CYCLE","Operational reporting-post cycle detected.","REPORTING_HIERARCHY");
-            Employee officer=currentIncumbent(post,date);
+            var configured=reporting(current.getId(),date); Employee officer;
+            if(configured.isPresent()) { officer=configured.get().employee(); post=configured.get().post(); }
+            else {
+                post=post==null?null:post.getOperationalReportingPost();
+                if(post==null)fail("REPORTING_CHAIN_BROKEN","Reporting chain ended before the policy's final authority. Configure the missing reporting mapping.","REPORTING_HIERARCHY");
+                if(!post.isActive())fail("REPORTING_POST_NOT_RESOLVED","Operational reporting post is inactive.","REPORTING_HIERARCHY");
+                if(!visitedPosts.add(post.getId()))fail("REPORTING_CHAIN_CYCLE","Operational reporting-post cycle detected.","REPORTING_HIERARCHY");
+                officer=currentIncumbent(post,date);
+            }
             if(!visitedEmployees.add(officer.getId()))fail("REPORTING_CHAIN_CYCLE","Duplicate/cyclic reporting officer detected.","REPORTING_HIERARCHY");
             boolean sanction=officer.getId().equals(authority.getId());
             result.add(new RouteNode(officer,post,sanction?"SANCTIONING_AUTHORITY":"REPORTING_AUTHORITY"));
             if(sanction)return List.copyOf(result);
+            current=officer;
         }
         fail("REPORTING_CHAIN_CYCLE","Reporting hierarchy exceeds safe depth.","REPORTING_HIERARCHY");return List.of();
     }
@@ -338,9 +364,9 @@ public class LeaveSanctionAuthorityResolver {
                 roles.findActiveByEmployeeId(employeeId,date).stream().map(a->a.getRole().getRoleName()).toList(),r.rule().getId(),
                 r.rule().getRuleCode(),r.rule().getVersion(),r.rule().getEffectiveFrom(),r.rule().getEffectiveTo(),r.rule().getSourceReference(),
                 r.authorityRole().getRoleName(),r.sanctionAuthority().getEmployeeCode(),r.sanctionAuthority().getFullName(),
-                r.sanctionAuthority().getDesignation().getTitle(),r.authority().post().getPostCode(),r.functionalRouting(),
+                r.sanctionAuthority().getDesignation().getTitle(),r.authority().post()==null?null:r.authority().post().getPostCode(),r.functionalRouting(),
                 r.route().stream().map(n->new LeaveSanctionRoutePreview.RouteStep(r.route().indexOf(n)+1,n.employee().getEmployeeCode(),
-                    n.employee().getFullName(),n.post().getPostCode(),n.post().getDesignation().getTitle(),n.type())).toList());}
+                    n.employee().getFullName(),n.post()==null?null:n.post().getPostCode(),n.post()==null?n.employee().getDesignation().getTitle():n.post().getDesignation().getTitle(),n.type())).toList());}
     public LeaveSanctionRoutePreview previewByEmployeeCode(String employeeCode, LocalDate date) {
         Employee employee = employees.findByEmployeeCode(employeeCode.trim())
                 .orElseThrow(() -> new BusinessRuleViolationException("No employee found with code " + employeeCode));

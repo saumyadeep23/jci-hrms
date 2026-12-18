@@ -56,6 +56,16 @@ public class TravelClaimCalculationService {
     private static final BigDecimal HUNDRED = new BigDecimal("100");
 
     private final TravelClaimRepository claimRepository;
+    private in.gov.jci.hrms.repository.GradeScaleMasterRepository externalEntitlementScales;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setExternalEntitlementScales(in.gov.jci.hrms.repository.GradeScaleMasterRepository scales) { this.externalEntitlementScales=scales; }
+
+    private GradeScaleMaster entitlementScale(Employee employee) {
+        if(employee.isExternalOfficer()) {
+            return externalEntitlementScales == null ? null : externalEntitlementScales.findByScaleCode(employee.getExternalTadaScaleCode()).orElse(null);
+        }
+        return employee.getDesignation() == null ? null : employee.getDesignation().getGradeScale();
+    }
     private final TravelClaimJourneyLegRepository legRepository;
     private final TravelClaimOvernightStayRepository stayRepository;
     private final TravelClaimCalculationSnapshotRepository snapshotRepository;
@@ -103,7 +113,7 @@ public class TravelClaimCalculationService {
 
         Calculation calc = new Calculation();
         Employee employee = claim.getEmployee();
-        GradeScaleMaster gradeScale = employee.getDesignation() != null ? employee.getDesignation().getGradeScale() : null;
+        GradeScaleMaster gradeScale = entitlementScale(employee);
         if (gradeScale == null) {
             calc.hasIncompleteInput = true;
             calc.warnings.add("No Pay Scale is recorded for this employee; no TA/DA entitlement can be resolved.");
@@ -463,7 +473,7 @@ public class TravelClaimCalculationService {
         TravelClaimCalculationSnapshot snapshot = new TravelClaimCalculationSnapshot();
         snapshot.setClaim(claim);
         snapshot.setSnapshotVersion(version);
-        var grade=claim.getEmployee().getDesignation()==null?null:claim.getEmployee().getDesignation().getGradeScale();
+        var grade=entitlementScale(claim.getEmployee());
         snapshot.setGradeScaleId(grade==null?null:grade.getId());
         if(claim.getTourStartDate()!=null) {
             var policy=resolver.resolveDaDuration(0,"OUTSTATION",claim.getTourStartDate());
@@ -498,7 +508,7 @@ public class TravelClaimCalculationService {
         m.put("accommodationInputFingerprint", TravelAccommodationCalculator.fingerprint(stays,
                 stay -> documents.existsByClaim_IdAndCategoryAndStay_Id(claim.getId(), "ACCOMMODATION_BILL", stay.getId())));
         var designation = employee.getDesignation();
-        m.put("gradeScaleCode", designation != null && designation.getGradeScale() != null ? designation.getGradeScale().getScaleCode() : null);
+        m.put("gradeScaleCode", employee.isExternalOfficer() ? employee.getExternalTadaScaleCode() : designation != null && designation.getGradeScale() != null ? designation.getGradeScale().getScaleCode() : null);
         var ro = employee.getRegionalOffice();
         m.put("postingCityClass", ro != null ? ro.getCityClass().name() : null);
         return m;

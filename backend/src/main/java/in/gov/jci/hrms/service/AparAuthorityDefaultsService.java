@@ -59,9 +59,9 @@ public class AparAuthorityDefaultsService {
                 .orElseThrow(() -> new EmployeeNotFoundException(employeeId));
         LocalDate date = asOf != null ? asOf : LocalDate.now();
 
-        OfficerSuggestion reporting = suggestReportingOfficer(employeeId);
+        OfficerSuggestion reporting = suggestReportingOfficer(employeeId,date);
         OfficerSuggestion reviewing = reporting.isSuggested()
-                ? suggestReportingOfficer(reporting.employeeId())
+                ? suggestReportingOfficer(reporting.employeeId(),date)
                 : notAvailable("REPORTING_OFFICER_NOT_RESOLVED",
                         "A Reviewing Officer cannot be suggested until a Reporting Officer is resolved.");
         OfficerSuggestion accepting = suggestAcceptingAuthority(employee, date);
@@ -69,10 +69,10 @@ public class AparAuthorityDefaultsService {
         return new AparInitiationDefaults(employeeId, reporting, reviewing, accepting);
     }
 
-    private OfficerSuggestion suggestReportingOfficer(Long forEmployeeId) {
-        return supervisorResolutionService.resolveSupervisor(forEmployeeId)
-                .map(r -> resolved(r.employee(), "POST_HIERARCHY",
-                        "Resolved from the sanctioned-post reporting hierarchy."))
+    private OfficerSuggestion suggestReportingOfficer(Long forEmployeeId,LocalDate date) {
+        return supervisorResolutionService.resolveSupervisor(forEmployeeId,date)
+                .map(r -> resolved(r.employee(), r.post()==null?"FUNCTIONAL_REPORTING_AUTHORITY":"POST_HIERARCHY",
+                        "Resolved from the effective reporting authority or sanctioned-post hierarchy."))
                 .orElseGet(() -> notAvailable("SUPERVISOR_NOT_RESOLVED",
                         "No supervisor could be resolved from the post-reporting hierarchy for this employee; HR must select one explicitly."));
     }

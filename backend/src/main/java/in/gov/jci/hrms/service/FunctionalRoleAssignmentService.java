@@ -25,12 +25,12 @@ import java.util.UUID;
 
 /**
  * PIMS/ALMS Functional & Statutory Role Management Subsystem - assigns
- * non-sanctioned concurrent roles (HOD, CISO, CPIO, FAA, BOT_SEC,
+ * non-sanctioned concurrent roles (CISO, CPIO, FAA, BOT_SEC,
  * HINDI_OFFICER, VIGILANCE_OFFICER, ZONAL_MGR) to an employee, on top of
  * whatever substantive post they already hold via PostIncumbency.
  *
  * Jurisdiction requirement per role is intentionally light-touch: only the
- * roles the frontend gives a specific selector (HOD -> department, CPIO/FAA
+ * roles the frontend gives a specific selector (CPIO/FAA
  * -> office, ZONAL_MGR -> zone) are required here. The other four roles
  * (CISO, BOT_SEC, HINDI_OFFICER, VIGILANCE_OFFICER)
  * are organization-wide appointments with no jurisdiction to validate.
@@ -76,8 +76,20 @@ public class FunctionalRoleAssignmentService {
     public FunctionalRoleAssignmentResponse create(FunctionalRoleAssignmentRequest request) {
         FunctionalRoleMaster role = roleMasterRepository.findById(request.roleId())
                 .orElseThrow(() -> new MasterDataNotFoundException("Functional Role", request.roleId()));
+        if (PostAuthorityRoleCodes.forRoleCode(role.getRoleCode()).isPresent()) {
+            throw new MasterDataValidationException(role.getRoleName()
+                    + " is managed through Post Authority Management. Configure the authority against a post"
+                    + " and maintain its effective incumbency instead of creating a functional role assignment.");
+        }
+        if (!role.isActive()) {
+            throw new MasterDataValidationException("Inactive functional roles cannot be assigned");
+        }
         Employee employee = employeeRepository.findById(request.employeeId())
                 .orElseThrow(() -> new EmployeeNotFoundException(request.employeeId()));
+        if (employee.isExternalOfficer() && (request.validFrom().isBefore(employee.getExternalChargeFrom())
+                || (employee.getExternalChargeTo() != null && (request.validTo() == null || request.validTo().isAfter(employee.getExternalChargeTo()))))) {
+            throw new MasterDataValidationException("Functional assignment must be within the external officer's authorised charge period");
+        }
 
         if (request.validTo() != null && request.validTo().isBefore(request.validFrom())) {
             throw new MasterDataValidationException("validTo must not be before validFrom");
@@ -124,14 +136,9 @@ public class FunctionalRoleAssignmentService {
         return FunctionalRoleAssignmentResponse.from(assignment);
     }
 
-    /** HOD needs a department, CPIO needs an office, ZONAL_MGR needs a zone code - the three roles the admin UI gives a dedicated jurisdiction selector for. */
+    /** CPIO/FAA require an office and ZONAL_MGR requires a zone; post-based authorities cannot be assigned here. */
     private void requireJurisdiction(String roleCode, Department department, RegionalOffice office, String zoneCode) {
         switch (roleCode) {
-            case "HOD" -> {
-                if (department == null) {
-                    throw new MasterDataValidationException("departmentId is required for the HOD role");
-                }
-            }
             case "CPIO", "FAA" -> {
                 if (office == null) {
                     throw new MasterDataValidationException("officeId is required for the " + roleCode + " role");

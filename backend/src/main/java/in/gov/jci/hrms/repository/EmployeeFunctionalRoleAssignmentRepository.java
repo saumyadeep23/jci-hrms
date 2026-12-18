@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.UUID;
 
 public interface EmployeeFunctionalRoleAssignmentRepository extends JpaRepository<EmployeeFunctionalRoleAssignment, UUID> {
+    /** Includes ended tenures when resolving an historical business date. */
+    @Query("SELECT a FROM EmployeeFunctionalRoleAssignment a WHERE a.role.roleCode=:roleCode AND a.validFrom<=:targetDate AND (a.validTo IS NULL OR a.validTo>=:targetDate)")
+    List<EmployeeFunctionalRoleAssignment> findEffectiveByRoleCode(@Param("roleCode") String roleCode,@Param("targetDate") LocalDate targetDate);
 
     /** DoaResolverService/SupervisorResolutionService HOD lookup - the active assignment(s) of roleCode for a department, as of targetDate. */
     @Query("SELECT a FROM EmployeeFunctionalRoleAssignment a WHERE a.role.roleCode = :roleCode "
