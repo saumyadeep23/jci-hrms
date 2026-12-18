@@ -82,7 +82,7 @@
     <dependency>
       <groupId>org.apache.pdfbox</groupId>
       <artifactId>pdfbox</artifactId>
-      <version>3.0.3</version>
+      <version>3.0.8</version>
     </dependency>
     <!-- ESS Salary Slip: imported Salary_slip.jrxml/Salary_slip_YTD.jrxml templates (reports/salary-slip),
          filled from an in-memory datasource mapped from the HRMS DB - never the legacy embedded Oracle SQL. -->
